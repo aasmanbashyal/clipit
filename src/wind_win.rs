@@ -1466,7 +1466,7 @@ mod tests {
     fn alt_shortcuts_reach_the_overlay_and_settings_without_taking_system_keys() {
         let hwnd = HWND::default();
         let mut msg = MSG { hwnd, message: WM_SYSKEYDOWN, lParam: LPARAM(1 << 29), ..Default::default() };
-        for key in [b'1', b'2', b'3', b'A'] {
+        for key in *b"123A" {
             msg.wParam = WPARAM(key as usize);
             for (event, expected) in [(WM_SYSKEYDOWN, WM_KEYDOWN), (WM_SYSKEYUP, WM_KEYUP)] {
                 msg.message = event;

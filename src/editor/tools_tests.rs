@@ -301,7 +301,7 @@ fn size_preview_geometry() {
     let rows = |tool: Tool, size: f32| {
         let mut d = vec![0u8; 100 * 60 * 4];
         let mut f = crate::uifb::Fb::new(&mut d, 100);
-        chrome::size_preview(&mut f, &ui, b, tool, size, C4::rgb(255, 0, 0), 1.0, 1);
+        chrome::size_preview(&mut f, &ui, b, (tool, size), C4::rgb(255, 0, 0), 1, 1.0);
         let col = (b.x + b.w / 2.0) as usize;
         (0..60).filter(|y| d[(y * 100 + col) * 4] > 128).count()
     };
@@ -313,7 +313,7 @@ fn size_preview_geometry() {
     // Pixelate: blocks of the size (two rows at most).
     let mut d = vec![0u8; 100 * 60 * 4];
     let mut f = crate::uifb::Fb::new(&mut d, 100);
-    chrome::size_preview(&mut f, &ui, b, Tool::Pixelate, 6.0, C4::rgb(255, 0, 0), 1.0, 1);
+    chrome::size_preview(&mut f, &ui, b, (Tool::Pixelate, 6.0), C4::rgb(255, 0, 0), 1, 1.0);
     let y = (b.y + 1.0) as usize;
     let row: Vec<u8> = (b.x as usize..b.x1() as usize).map(|x| d[(y * 100 + x) * 4]).collect();
     let edges = row.windows(2).filter(|w| w[0] != w[1]).count();

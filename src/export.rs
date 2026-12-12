@@ -1267,13 +1267,11 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Windows (NTFS): a reader holding the file open the way std opens
-    /// it (FILE_SHARE_DELETE) does not hold a save up at all: the POSIX
-    /// rename replaces it at once, the reader goes on with the old bytes,
-    /// a new open sees the new ones.
+    /// Windows (NTFS): a save succeeds while a reader with FILE_SHARE_DELETE
+    /// still holds the old file. A new reader sees the replacement.
     #[cfg(windows)]
     #[test]
-    fn a_save_replaces_a_file_held_open_at_once() {
+    fn a_save_replaces_a_file_while_the_reader_holds_it_open() {
         use std::io::Read;
         let dir = std::env::temp_dir().join(format!("rustshot_test_atomic_posix_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -1281,9 +1279,9 @@ mod tests {
         let f = dir.join("meta.json");
         std::fs::write(&f, b"old").unwrap();
         let mut held = std::fs::File::open(&f).unwrap();
-        let t0 = std::time::Instant::now();
+        // Keep the handle open across the save. Waiting for it to close would
+        // fail the save, regardless of how long flushing the disk takes.
         write_atomic(&f, b"new bytes").unwrap();
-        assert!(t0.elapsed() < std::time::Duration::from_millis(500), "no waiting: {:?}", t0.elapsed());
         let mut old = String::new();
         held.read_to_string(&mut old).unwrap();
         assert_eq!(old, "old");

@@ -16,9 +16,9 @@ pub fn acquire_or_signal() -> Instance {
     imp::acquire_or_signal()
 }
 
-/// Become the primary without ever signalling: `None` while another daemon
-/// holds the instance (used after an update, where the holder is the old
-/// daemon and must not be asked to capture).
+/// An on-demand screen clip must not signal another capture if a daemon
+/// acquired the instance in the meantime.
+#[cfg(windows)]
 pub fn try_acquire() -> Option<Instance> {
     imp::try_acquire()
 }
@@ -419,8 +419,7 @@ mod imp {
         }
     }
 
-    /// `acquire_or_signal` (`signal`) / `try_acquire` for an explicit
-    /// instance name (tests).
+    /// Acquire an explicit instance name, optionally signalling its owner (tests).
     #[cfg(test)]
     pub fn acquire_named(name: &str, signal: bool) -> Option<Instance> {
         acquire_mode(&path_for(Some(name)), signal)
@@ -584,11 +583,7 @@ mod imp {
         }
     }
 
-    pub fn try_acquire() -> Option<Instance> {
-        acquire_mode(&default_path(), false)
-    }
-
-    /// `try_acquire` on an explicit socket path (tests).
+    /// Acquire an explicit socket path without signalling its owner (tests).
     #[cfg(test)]
     pub fn try_acquire_at(path: &Path) -> Option<Instance> {
         acquire_mode(path, false)

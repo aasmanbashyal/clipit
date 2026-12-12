@@ -10,11 +10,13 @@ Docker, and leaves screenshots, recordings and logs to look at.
 .\docker\linux-test\run.ps1 -Mode x11 -Ref worktree   # uncommitted edits too
 ```
 
-The image (`rustshot-linux-test`, ~3 GB: Debian trixie from the pinned
-`rust:1.96` digest, plus sway 1.12 and xdg-desktop-portal-wlr 0.8.4 from
-Debian unstable, pinned to those versions, see the Dockerfile) is built on
-first use; `-Rebuild`
-rebuilds it. The repo is mounted read-only at `/src`; `run.sh` is read from
+The image (`rustshot-linux-test`, ~3 GB) builds on first use. Pass `-Rebuild`
+to rebuild it. The Dockerfile uses Debian trixie from the pinned `rust:1.96`
+digest and installs sway 1.12 and xdg-desktop-portal-wlr 0.8.4 from a dated
+Debian unstable snapshot. When updating either pin, choose a snapshot that
+contains both versions.
+
+The repo is mounted read-only at `/src`. The harness reads `run.sh` from
 the mount (editing it needs no rebuild) and puts `git archive <Ref>` (default
 `HEAD`, i.e. committed code, so a half-edited tree does not break the run)
 in `/work`. Build output is in the named volume `rustshot-target`, the cargo

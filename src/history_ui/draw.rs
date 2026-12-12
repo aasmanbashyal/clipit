@@ -1031,15 +1031,14 @@ fn paint_card(ui: &mut Ui, h: &mut History, lay: &Lay, it: &ItemLay, e: &Entry, 
         paint::outer_ring(&mut ui.fb, q, 10.0 * k, 2.0 * k, 2.0 * k, t.ac);
     }
     // Where the badges on the left end.
-    let left;
-    if multi {
+    let left = if multi {
         let cb = FRect { x: th.x + 8.0, y: th.y + 8.0, w: 20.0, h: 20.0 };
         checkbox(ui, cb, selected, t);
-        left = cb.x1();
+        cb.x1()
     } else {
         let bw = kind_badge(ui, e, th.x + 8.0, th.y + 8.0, t);
-        left = th.x + 8.0 + bw;
-    }
+        th.x + 8.0 + bw
+    };
     // The Edited tag on the right, cut (or left out) before it reaches
     // them.
     if e.meta.edited

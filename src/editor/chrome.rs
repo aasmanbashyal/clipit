@@ -913,13 +913,13 @@ fn value(f: &mut Fb, ui: &Ui, it: &Item, st: &BarState, k: f32) {
     let (nx, nz) = (r.x + ui.px(4.0), ui.px(26.0));
     let vw = tw(ui, 12.0, st.value);
     text(f, ui, 12.0, st.value, nx + (nz - vw) / 2.0, cy, ui.th.text.fade(k));
-    size_preview(f, ui, preview_box(ui, r), st.ptool, st.size, st.color, k, st.next_counter);
+    size_preview(f, ui, preview_box(ui, r), (st.ptool, st.size), st.color, st.next_counter, k);
 }
 
 /// `tool` at `size` (image px, as drawn), capped to `b`'s height:
 /// strokes a short line (a translucent one for the marker), pixelate a few
 /// blocks, text "Aa".
-pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, tool: Tool, size: f32, c: C4, k: f32, next_counter: u32) {
+pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, (tool, size): (Tool, f32), c: C4, next_counter: u32, k: f32) {
     let cap = b.h;
     let cy = b.y + b.h / 2.0;
     match tool {
