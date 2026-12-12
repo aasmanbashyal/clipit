@@ -84,7 +84,6 @@ save_path = "$esc"
 capture_hotkey = "Ctrl+Alt+Shift+F11"
 quit_hotkey = "Ctrl+Alt+Shift+F10"
 record_hotkey = "Ctrl+Alt+Shift+F7"
-check_updates = false
 rec_format = "$fmt"
 rec_countdown = false
 "@

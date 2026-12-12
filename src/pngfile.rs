@@ -629,6 +629,9 @@ pub fn encode(w: u32, h: u32, color: Color, data: &[u8]) -> Result<Vec<u8>, PngE
     ihdr[8] = 8;
     ihdr[9] = if color == Color::Rgba { 6 } else { 2 };
     chunk(&mut out, b"IHDR", &ihdr);
+    // Match the sRGB clipboard bitmap. Give color-managed viewers an
+    // explicit source space without converting the captured RGB bytes.
+    chunk(&mut out, b"sRGB", &[0]);
     for part in z.chunks(1 << 20) {
         chunk(&mut out, b"IDAT", part);
     }

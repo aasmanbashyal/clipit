@@ -56,6 +56,57 @@ impl Drop for Target {
     }
 }
 
+/// Compare a known strip on a real desktop to both screenshot paths.
+#[test]
+#[ignore = "briefly shows and captures a neutral test chart"]
+fn live_desktop_colors_match_the_chart() {
+    use windows::core::w;
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::Graphics::Gdi::{GetDC, ReleaseDC, SetPixelV, UpdateWindow};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    crate::capture::enable_dpi_awareness();
+    let (x, y, width, height) = (32, 64, 256, 48);
+    let colors: [u32; 4] = [0x10101, 1, 256, 65536];
+    let hwnd = unsafe {
+        let hwnd = CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+            w!("STATIC"), w!("Rustshot test chart"), WS_VISIBLE | WS_POPUP,
+            x, y, width, height, None, None, None, None,
+        ).unwrap();
+        let _ = UpdateWindow(hwnd);
+        let dc = GetDC(Some(hwnd));
+        for i in 0..width {
+            for j in 0..height {
+                let _ = SetPixelV(dc, i, j, COLORREF(colors[j as usize / 12] * i as u32));
+            }
+        }
+        let _ = GdiFlush();
+        ReleaseDC(Some(hwnd), dc);
+        let _ = windows::Win32::Graphics::Dwm::DwmFlush();
+        hwnd
+    };
+    std::thread::sleep(std::time::Duration::from_millis(100));
+    let size = (width as u32, height as u32);
+    let direct = crate::capture::gdi_capture(x, y, size.0, size.1);
+    let overlay = gdi::GdiScreen::capture((x, y), size, C4::rgb(0, 0, 0).with_alpha(0));
+    unsafe { DestroyWindow(hwnd).unwrap(); }
+    for (name, img) in [("direct", direct.unwrap()), ("overlay", overlay.unwrap().plain_pixels())] {
+        let mut max = [0u8; 4];
+        for (row, color) in colors.iter().enumerate() {
+            for i in 0..256 {
+                let got = img.get_pixel(i, row as u32 * 12 + 5);
+                let expected = (color * i).to_le_bytes();
+                for k in 0..3 {
+                    max[row] = max[row].max(got[k].abs_diff(expected[k]));
+                }
+            }
+        }
+        eprintln!("{name}: white {:?}, gray {:?}, maximum error on gray, red, green, blue {max:?}",
+            img.get_pixel(255, 5), img.get_pixel(128, 5));
+        assert!(max[0] <= 2 && max[1..].iter().all(|&v| v <= 4), "{name}: {max:?}");
+    }
+}
+
 /// Hand the edit's capture to GDI bitmaps (as `grab` does).
 fn attach(app: &mut App) {
     let e = edit_of(app);
@@ -215,6 +266,44 @@ fn gdi_damage_repaints_match() {
     }
 }
 
+#[test]
+fn neutral_overlay_and_untinted_export() {
+    let sel = FRect { x: 200.0, y: 160.0, w: 800.0, h: 400.0 };
+    for th in [theme::DARK, theme::LIGHT] {
+        let mut shot = synthetic_shot();
+        let grey = [200, 200, 200, 255];
+        shot.image = PixBuf::from_pixel(shot.size.0, shot.size.1, grey);
+        let i = (400 * shot.size.0 as usize + 500) * 4;
+        shot.image.as_raw_mut()[i..i + 4].copy_from_slice(&[16, 90, 230, 255]);
+        let mut app = preview_app_with(th, None, shot);
+        for selection in [None, Some(sel)] {
+            edit_of(&mut app).sel = selection;
+            let frame = settled(&mut app);
+            let [r, g, b, _] = frame.get_pixel(1250, 700);
+            assert_eq!((r, g), (g, b));
+            assert!(r < 200);
+            if selection.is_some() {
+                assert_eq!(frame.get_pixel(499, 400), grey);
+                assert_eq!(frame.get_pixel(500, 400), [16, 90, 230, 255]);
+            }
+        }
+        attach(&mut app);
+        let e = edit_of(&mut app);
+        let t = Target::new(e.shot.size.0, e.shot.size.1);
+        e.paint_gdi(t.dc, &[PxRect::image(e.shot.size)]);
+        let p = (700 * e.shot.size.0 as usize + 1250) * 4;
+        let px = &t.pixels()[p..p + 3];
+        assert!(px[0] == px[1] && px[1] == px[2] && px[0] < 200);
+        assert_eq!(&t.pixels()[i..i + 3], &[230, 90, 16]);
+        let png = e.export(sel).to_png().unwrap();
+        let image = PixBuf::from_png(&png).unwrap();
+        assert_eq!(image.get_pixel(299, 240), grey);
+        assert_eq!(image.get_pixel(300, 240), [16, 90, 230, 255]);
+        let reader = png::Decoder::new(std::io::Cursor::new(png)).read_info().unwrap();
+        assert_eq!(reader.info().srgb, Some(png::SrgbRenderingIntent::Perceptual));
+    }
+}
+
 /// Export from the bitmaps equals the crop of the composed image.
 #[test]
 fn gdi_export_matches_crop() {
@@ -246,6 +335,10 @@ fn gdi_export_matches_crop() {
     let e = edit_of(&mut app);
     e.objects.push(Obj::Counter { c: Pt::new(245.0, 300.0), n: 1, color: C4::rgb(240, 68, 56), d: 40.0, tail: None });
     e.objects.push(Obj::Counter { c: Pt::new(600.5, 400.25), n: 23, color: C4::new(250, 220, 0, 170), d: 52.0, tail: Some(Pt::new(700.0, 520.0)) });
+    let r = FRect { x: 395.0, y: 238.0, w: 260.0, h: 142.0 };
+    e.objects.push(Obj::NumberedRect {
+        r, badge: crate::objects::numbered::badge_rect(r, 123, 3.0, BIG), n: 123, color: C4::rgb(240, 68, 56), width: 3.0,
+    });
     e.objects.push(Obj::MarkerPath { pts: vec![Pt::new(300.0, 600.0), Pt::new(500.0, 640.0), Pt::new(800.0, 580.0)], color: C4::rgb(250, 220, 0).with_alpha(90), width: 18.0 });
     e.objects.push(Obj::RectFill { r: FRect { x: 820.0, y: 200.0, w: 300.0, h: 120.0 }, color: half, width: 5.0 });
     e.objects.push(Obj::EllipseFill { r: FRect { x: 1000.0, y: 500.0, w: 260.0, h: 140.0 }, color: C4::rgb(59, 130, 246), width: 3.0 });

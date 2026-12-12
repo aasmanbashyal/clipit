@@ -88,6 +88,8 @@ pub fn gdi_capture(x: i32, y: i32, w: u32, h: u32) -> Result<PixBuf> {
         bmi.bmiHeader.biBitCount = 32;
         bmi.bmiHeader.biCompression = BI_RGB.0;
         let mut buf = vec![0u8; (w as usize) * (h as usize) * 4];
+        // GetDIBits expects the source bitmap to be unselected.
+        let _ = SelectObject(mem, old);
         let got = GetDIBits(
             mem,
             bmp,
@@ -98,7 +100,6 @@ pub fn gdi_capture(x: i32, y: i32, w: u32, h: u32) -> Result<PixBuf> {
             DIB_RGB_COLORS,
         );
 
-        let _ = SelectObject(mem, old);
         let _ = DeleteObject(HGDIOBJ(bmp.0));
         let _ = DeleteDC(mem);
         let _ = ReleaseDC(None, screen);
@@ -106,6 +107,9 @@ pub fn gdi_capture(x: i32, y: i32, w: u32, h: u32) -> Result<PixBuf> {
         blit.map_err(|e| anyhow!("screen blit failed: {e}"))?;
         if got == 0 {
             return Err(anyhow!("GetDIBits failed"));
+        }
+        if let Some(filter) = color::Correction::current() {
+            filter.apply(&mut buf);
         }
         // GDI hands back BGRA with a meaningless alpha channel.
         for px in buf.as_chunks_mut::<4>().0 {

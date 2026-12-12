@@ -92,6 +92,7 @@ pub fn act_icon(a: Act) -> &'static str {
             Tool::Line => "line",
             Tool::Arrow => "arrow",
             Tool::Rect => "rect",
+            Tool::NumberedRect => "numbered-rect",
             Tool::Ellipse => "circle",
             Tool::Marker => "marker",
             Tool::Text => "text",
@@ -144,10 +145,11 @@ pub fn act_icon(a: Act) -> &'static str {
         Act::Save => "save",
         Act::SaveAs => "save-as",
         Act::SaveDesktop => "save-desktop",
+        Act::QuickSave(_) => "set-folder",
         Act::OpenWith => "set-external",
         Act::Share => "share",
-        Act::Upload => "cloud",
         Act::Pin => "pin",
+        Act::Settings => "settings",
         Act::Exit => "x",
         Act::Accept => "check",
         Act::Record => "video",
@@ -194,6 +196,7 @@ pub struct BarState<'a> {
     /// preview next to it draws.
     pub value: &'a str,
     pub ptool: Tool,
+    pub next_counter: u32,
     pub size: f32,
     /// The shape tool draws filled (the fill toggle is on).
     pub fill: bool,
@@ -835,9 +838,6 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
     if let Some(bg) = bg {
         fill(f, r, rad, bg.fade(k));
     }
-    if active {
-        ring(f, ui, r, rad, th.accent_ring.fade(k));
-    }
     let fg = if active {
         th.accent_fg
     } else if danger && hovered {
@@ -856,6 +856,12 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
         Act::SaveMenu => {
             let icon = ui.px(14.0);
             draw_icon(f, "chevron", cx - icon / 2.0, cy - icon / 2.0, icon, fg);
+        }
+        Act::QuickSave(folder) => {
+            let (icon, gap) = (ui.px(14.0), ui.px(6.0));
+            let x = cx - (icon + gap + tw(ui, 12.0, folder.name())) / 2.0;
+            draw_icon(f, "set-folder", x, cy - icon / 2.0, icon, fg);
+            text(f, ui, 12.0, folder.name(), x + icon + gap, cy, fg);
         }
         Act::Accept => {
             let (icon, gap) = (ui.px(20.0), ui.px(6.0));
@@ -907,13 +913,13 @@ fn value(f: &mut Fb, ui: &Ui, it: &Item, st: &BarState, k: f32) {
     let (nx, nz) = (r.x + ui.px(4.0), ui.px(26.0));
     let vw = tw(ui, 12.0, st.value);
     text(f, ui, 12.0, st.value, nx + (nz - vw) / 2.0, cy, ui.th.text.fade(k));
-    size_preview(f, ui, preview_box(ui, r), st.ptool, st.size, st.color, k);
+    size_preview(f, ui, preview_box(ui, r), st.ptool, st.size, st.color, k, st.next_counter);
 }
 
 /// `tool` at `size` (image px, as drawn), capped to `b`'s height:
 /// strokes a short line (a translucent one for the marker), pixelate a few
 /// blocks, text "Aa".
-pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, tool: Tool, size: f32, c: C4, k: f32) {
+pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, tool: Tool, size: f32, c: C4, k: f32, next_counter: u32) {
     let cap = b.h;
     let cy = b.y + b.h / 2.0;
     match tool {
@@ -953,11 +959,17 @@ pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, tool: Tool, size: f32, c: C4,
             let w = text_width(font, px, "Aa");
             f.draw_text(font, px, "Aa", b.x + (b.w - w) / 2.0, cy - text_height(font, px) / 2.0, c.fade(k));
         }
+        Tool::NumberedRect => {
+            let w = (cap * 1.45).min(b.w - ui.px(4.0));
+            let h = cap - ui.px(3.0);
+            let badge = FRect { x: b.x + (b.w - w) * 0.5, y: cy - h * 0.5, w, h };
+            crate::objects::numbered::draw_badge(&mut f.surf(), badge, next_counter, c.fade(k), size.min(ui.px(2.0)));
+        }
         Tool::Counter => {
-            // A mini tag: the diameter as drawn (capped to the box), "1".
+            // Preview the next label, including after a deletion or undo.
             let d = size.clamp(4.0, cap).round();
             let c0 = Pt::new((b.x + b.w / 2.0).round(), cy.round());
-            let tag = crate::objects::Obj::Counter { c: c0, n: 1, color: c.fade(k), d, tail: None };
+            let tag = crate::objects::Obj::Counter { c: c0, n: next_counter, color: c.fade(k), d, tail: None };
             tag.render_into(&mut f.surf(), None);
         }
         Tool::Magnify => {
@@ -1248,6 +1260,7 @@ pub fn act_tip(a: Act, km: &Keymap) -> (&'static str, Vec<String>) {
         Act::Tool(Tool::Line) => tr!("tip.line"),
         Act::Tool(Tool::Arrow) => tr!("tip.arrow"),
         Act::Tool(Tool::Rect) => tr!("tip.rectangle"),
+        Act::Tool(Tool::NumberedRect) => tr!("tip.numbered_rectangle"),
         Act::Tool(Tool::Ellipse) => tr!("tip.ellipse"),
         Act::Tool(Tool::Marker) => tr!("tip.marker"),
         Act::Tool(Tool::Text) => tr!("tip.text"),
@@ -1300,10 +1313,11 @@ pub fn act_tip(a: Act, km: &Keymap) -> (&'static str, Vec<String>) {
         Act::Save => tr!("tip.save"),
         Act::SaveAs => tr!("tip.save_as"),
         Act::SaveDesktop => tr!("tip.save_to_desktop"),
+        Act::QuickSave(_) => super::action_of(a).expect("quick save shortcut").label(),
         Act::OpenWith => tr!("tip.open_with"),
         Act::Share => tr!("tip.share"),
-        Act::Upload => tr!("tip.upload"),
         Act::Pin => tr!("tip.pin_to_screen"),
+        Act::Settings => tr!("tray.settings"),
         Act::Trim => tr!("tip.trim_to_content"),
         Act::Scroll => tr!("tip.scroll_capture"),
         Act::Exit => tr!("tip.close"),
@@ -1670,6 +1684,7 @@ mod tests {
             color: C4::rgb(240, 68, 56),
             value: "3",
             ptool: Tool::Line,
+            next_counter: 1,
             size: 3.0,
             fill: false,
             pop_k: 1.0,
@@ -1723,11 +1738,12 @@ mod tests {
             let bar = tb.pop.map_or(tb.bar, |p| super::super::toolbar::union(tb.bar, p));
             assert!(!hits(toggle, bar), "{sel:?}: the toggle {toggle:?} under the toolbar {bar:?}");
             let at = super::super::toolbar::label_keep_off(Some(&tb), sel);
-            assert_eq!(at.1, Some(toggle), "the label follows the toggle");
+            let controls = at.1.expect("the label follows the whole row");
+            assert!(controls.x <= toggle.x && controls.x1() >= toggle.x1());
             for show_pos in [true, false] {
                 let l = size_label_rect(&Ui { th: &DARK, s: 1.0, font: Some(crate::fonts::ui_font()) }, sel, show_pos, area, at);
                 assert!(!hits(l, bar), "{sel:?}: the label {l:?} under the toolbar {bar:?}");
-                assert!(!hits(l, toggle), "{sel:?}: the label {l:?} over the toggle {toggle:?}");
+                assert!(!hits(l, controls), "{sel:?}: the label {l:?} over the controls {controls:?}");
                 assert!(l.x >= area.x && l.x1() <= area.x1() && l.y >= area.y && l.y1() <= area.y1(), "{l:?} on the monitor");
                 let corner = FRect { x: sel.x - 6.0, y: sel.y - 6.0, w: 12.0, h: 12.0 };
                 assert!(!hits(l, corner), "{sel:?}: the label {l:?} on the corner handle");
@@ -1745,8 +1761,8 @@ mod tests {
         let r = FRect { x: 10.0, y: 10.0, w: 40.0, h: 20.0 };
         surface(&mut Fb::new(&mut d, 60), &ui(), r, 6.0, &ALL_LAYERS, 1.0);
         let c = px(&d, 60, 30, 20);
-        let exp = |v: u32| (v * 245 / 255) as i32;
-        assert!((c[0] as i32 - exp(0x1B)).abs() <= 1 && (c[2] as i32 - exp(0x20)).abs() <= 1, "{c:?}");
+        let expected = (u32::from(DARK.surface.r) * u32::from(DARK.surface.a) / 255) as u8;
+        assert!(c[..3].iter().all(|&v| v.abs_diff(expected) <= 1), "{c:?}");
         assert!(px(&d, 60, 10, 20)[0] > c[0] + 10, "1px inner border is lighter");
 
         let mut w = buf(60, 50, 255);
@@ -1762,7 +1778,8 @@ mod tests {
         let p = btn_rect(&tb, Act::Tool(Tool::Path));
         let active = px(&d, 800, a.x as usize + 3, a.y as usize + 16);
         let idle = px(&d, 800, p.x as usize + 3, p.y as usize + 16);
-        assert!(active[2] > idle[2] + 20 && active[2] > active[0], "{active:?} vs {idle:?}");
+        assert!(active[0] > idle[0] + 20, "{active:?} vs {idle:?}");
+        assert_eq!(active[..3], [active[0]; 3]);
     }
 
     #[test]
@@ -1793,7 +1810,7 @@ mod tests {
         let sr = FRect { x: 20.0, y: 20.0, w: 60.0, h: 40.0 };
         selection(&mut Fb::new(&mut d, 100), &ui(), sr, None, 1.0);
         let line = px(&d, 100, 19, 30);
-        assert!((line[0] as i32 - 0x8B).abs() <= 2 && line[2] > 240, "accent line: {line:?}");
+        assert!(line[..3].iter().all(|&v| v.abs_diff(DARK.accent.r) <= 2), "selection edge: {line:?}");
         assert_eq!(px(&d, 100, 20, 20)[0], 255, "handle centre is white");
     }
 
@@ -1802,8 +1819,9 @@ mod tests {
         let km = Keymap::defaults();
         for t in super::super::toolbar::TOOL_ORDER {
             let (_, keys) = act_tip(Act::Tool(t), &km);
-            let vk = keys[0].as_bytes()[0] as u32;
-            let a = km.resolve(vk, Default::default()).and_then(super::super::act_of);
+            let vk = keys.last().expect("tool shortcut").as_bytes()[0] as u32;
+            let mods = crate::wind::Mods { shift: keys.iter().any(|k| k == SHIFT), ..Default::default() };
+            let a = km.resolve(vk, mods).and_then(super::super::act_of);
             assert_eq!(a, Some(Act::Tool(t)), "{t:?}");
         }
         assert_eq!(act_tip(Act::Redo, &km).1, [MOD, SHIFT, "Z"]);
@@ -1811,7 +1829,7 @@ mod tests {
         assert_eq!(act_tip(Act::Exit, &km).1, ["Esc"]);
         let (km, _) = Keymap::from_config(&[("save".to_string(), "Alt+F2".to_string())].into_iter().collect());
         assert_eq!(act_tip(Act::Save, &km).1, [ALT, "F2"]);
-        let (km, _) = Keymap::from_config(&[("upload".to_string(), String::new())].into_iter().collect());
-        assert!(act_tip(Act::Upload, &km).1.is_empty());
+        let (km, _) = Keymap::from_config(&[("tool_numbered_rectangle".to_string(), String::new())].into_iter().collect());
+        assert!(act_tip(Act::Tool(Tool::NumberedRect), &km).1.is_empty());
     }
 }

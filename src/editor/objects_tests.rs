@@ -758,7 +758,7 @@ fn the_blur_button_holds_invert_too() {
 /// U / S and the alignment (a callout no alignment); its acts style the
 /// selection (one undo step) and the tool remembers them; the font list
 /// opens, picks, closes; Ctrl+B / I / U style the draft while typing
-/// (Ctrl+U does not upload), and the committed text keeps the style.
+/// (Ctrl+U toggles underline), and the committed text keeps the style.
 #[test]
 fn text_styles_from_the_mini_toolbar_and_the_keys() {
     use crate::text::{Align, Family, TextFmt};
@@ -819,7 +819,7 @@ fn text_styles_from_the_mini_toolbar_and_the_keys() {
     e.fmt_act(Act::ObjItalic);
     assert!(matches!(&e.objects[1], Obj::Callout { fmt, .. } if fmt.italic));
     assert!(e.mem.fmt(Tool::Callout).italic && !e.mem.fmt(Tool::Text).italic, "each tool its own");
-    // Typing: Ctrl+B / I / U style the draft; Ctrl+U is not Upload.
+    // Typing: Ctrl+B / I / U style the draft.
     let mut a = app();
     key(&mut a, 'T' as u32);
     click(&mut a, 500, 400);
@@ -828,7 +828,7 @@ fn text_styles_from_the_mini_toolbar_and_the_keys() {
     key_m(&mut a, 'I' as u32, CTRL);
     key_m(&mut a, 'U' as u32, CTRL);
     key_m(&mut a, 'U' as u32, CTRL);
-    assert!(ed(&mut a).tasks.is_empty() && !ed(&mut a).done, "no upload");
+    assert!(ed(&mut a).tasks.is_empty() && !ed(&mut a).done, "no export");
     assert_eq!(ed(&mut a).text.as_ref().unwrap().text, "Hi", "the keys type nothing");
     ed(&mut a).prepare(None, (0, 0), Instant::now());
     let m = ed(&mut a).obj.mini.clone().expect("the draft's bar");

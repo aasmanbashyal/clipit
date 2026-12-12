@@ -11,7 +11,6 @@ use crate::objects::Pt;
 use crate::rec_ui::Dib;
 use crate::theme::Theme;
 use std::cell::RefCell;
-use std::sync::Mutex;
 use std::time::Instant;
 use windows::core::{w, PCWSTR};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -27,8 +26,6 @@ const TICK_MS: u32 = 16;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 /// `WM_MOUSEMOVE`'s wParam: the left button is down.
 const MK_LBUTTON: usize = 0x0001;
-/// An action finished on another thread (an upload): its note is in [`LATER`].
-const WM_LATER: u32 = WM_APP + 1;
 
 struct Up {
     note: Note,
@@ -60,9 +57,6 @@ struct Win {
 thread_local! {
     static WIN: RefCell<Option<Win>> = const { RefCell::new(None) };
 }
-
-/// A note an action's thread finished with, for the UI thread.
-static LATER: Mutex<Option<Note>> = Mutex::new(None);
 
 fn lp_pt(lp: LPARAM) -> Pt {
     Pt::new((lp.0 & 0xFFFF) as u16 as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as u16 as i16 as f32)
@@ -115,15 +109,6 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
                 set_press(None);
                 LRESULT(0)
             }
-            WM_LATER => {
-                let note = LATER.lock().unwrap_or_else(|e| e.into_inner()).take();
-                if let Some(n) = note
-                    && !replace(n.clone())
-                {
-                    crate::tray::notify(&n.text);
-                }
-                LRESULT(0)
-            }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
         }
     }
@@ -158,14 +143,10 @@ fn click(p: Pt) {
         let w = w.borrow();
         let up = w.as_ref()?.up.as_ref()?;
         let a = act_at(up.layout.as_ref()?, p)?;
-        Some((a, up.note.clone(), up.th, w.as_ref()?.hwnd.0 as isize))
+        Some((a, up.note.clone(), up.th))
     });
-    let Some((a, note, th, hwnd)) = job else { return };
-    let next = super::run_note_action(&note, a, th, move |n| {
-        *LATER.lock().unwrap_or_else(|e| e.into_inner()) = Some(n);
-        let _ = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_LATER, WPARAM(0), LPARAM(0)) };
-    });
-    match next {
+    let Some((a, note, th)) = job else { return };
+    match super::run_note_action(&note, a, th) {
         Next::Keep => {}
         Next::Show(n) => {
             replace(n);
@@ -433,7 +414,7 @@ mod tests {
         let _guard = crate::wind::test_window_lock();
         let note = |t: &str| Note { ttl: std::time::Duration::from_millis(300), ..Note::plain(t, ToastKind::Info) };
         assert!(!replace(note("x")), "nothing up yet");
-        assert!(show(note("Uploading\u{2026}"), (0, 0), crate::theme::DARK));
+        assert!(show(note("Saving\u{2026}"), (0, 0), crate::theme::DARK));
         let hwnd = WIN.with(|w| w.borrow().as_ref().unwrap().hwnd);
         unsafe {
             let ex = ex_style(hwnd);
@@ -446,9 +427,9 @@ mod tests {
             assert!(IsWindowVisible(hwnd).as_bool());
             assert_ne!(windows::Win32::UI::Input::KeyboardAndMouse::GetFocus(), hwnd);
         }
-        assert!(replace(note("Link copied \u{b7} i.imgur.com/x.png")));
+        assert!(replace(note("Saved example.png")));
         let shown = WIN.with(|w| w.borrow().as_ref().unwrap().up.as_ref().map(|u| u.note.text.clone()));
-        assert_eq!(shown.as_deref(), Some("Link copied \u{b7} i.imgur.com/x.png"));
+        assert_eq!(shown.as_deref(), Some("Saved example.png"));
         hide();
         assert!(!unsafe { IsWindowVisible(hwnd) }.as_bool());
         assert!(!replace(note("x")), "gone");
@@ -462,7 +443,7 @@ mod tests {
         // Real windows: never alongside the other window tests.
         let _guard = crate::wind::test_window_lock();
         let img = std::sync::Arc::new(crate::pin::tests::sample_shot(320, 180));
-        let n = super::super::thumbnail(&[crate::export::Done::Copied], false, img, (12, 34), None).unwrap();
+        let n = super::super::thumbnail(&[crate::export::Done::Copied], img, (12, 34), None).unwrap();
         assert!(show(n.clone(), (0, 0), crate::theme::DARK));
         let hwnd = WIN.with(|w| w.borrow().as_ref().unwrap().hwnd);
         assert_eq!(ex_style(hwnd) & WS_EX_TRANSPARENT.0, 0, "it takes clicks");
@@ -522,7 +503,7 @@ mod tests {
         // Real windows: never alongside the other window tests.
         let _guard = crate::wind::test_window_lock();
         let path = std::path::PathBuf::from("C:\\shots\\rustshot-2026-10-10-2131.gif");
-        let n = super::super::recording_saved(&path, std::time::Duration::from_secs(42), 1_400_000, &[], true);
+        let n = super::super::recording_saved(&path, std::time::Duration::from_secs(42), 1_400_000, &[]);
         assert_eq!(n.ttl, super::super::ACTION_TTL);
         assert!(show(n.clone(), (0, 0), crate::theme::LIGHT));
         let hwnd = WIN.with(|w| w.borrow().as_ref().unwrap().hwnd);

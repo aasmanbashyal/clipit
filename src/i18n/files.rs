@@ -196,6 +196,9 @@ pub fn parse_into(text: &str, file: &str, forms: &mut [[Option<String>; 6]], p: 
             None => (k, None),
         };
         let Ok(i) = super::names().binary_search(&base) else {
+            if retired(base) {
+                continue;
+            }
             p.problems.push(format!("{}: {base} is not a key of this version", at()));
             continue;
         };
@@ -218,6 +221,13 @@ pub fn parse_into(text: &str, file: &str, forms: &mut [[Option<String>; 6]], p: 
             p.problems.push(format!("{}: {base} leaves out {{{miss}}}: English is used", at()));
             continue;
         }
+        // Published packs are checksum-verified. Normalize their older
+        // Settings caption here without changing the downloaded bytes.
+        let v = if base == "settings.window_title" {
+            v.replacen("Rustshot \u{2014} ", "Rustshot ", 1)
+        } else {
+            v
+        };
         forms[i][form.unwrap_or(5)] = Some(v);
     }
 }
@@ -231,4 +241,29 @@ pub fn lang_dirs() -> Vec<PathBuf> {
 /// its files are taken as they are, over the downloaded copy.
 pub fn override_lang_dir() -> Option<PathBuf> {
     crate::datadir::override_dir().map(|d| d.join("lang"))
+}
+
+/// Existing language packs are downloaded by their original digest. They
+/// include captions retired by this build. Skip only those obsolete entries
+/// so genuine translation errors are still reported.
+fn retired(key: &str) -> bool {
+    ["update.", "upload.", "s3.", "keystore.", "settings.s3.", "settings.upload.", "history.unupload."]
+        .iter().any(|prefix| key.starts_with(prefix))
+        || matches!(key,
+            "settings.section.upload" | "settings.section.s3" | "settings.error.secret_needs_bucket"
+            | "settings.general.updates" | "settings.general.check_for_updates_automatically.help" | "settings.general.check_for_updates_automatically"
+            | "settings.about.check_for_updates" | "settings.about.more_from_powernapps" | "settings.about.description"
+            | "settings.about.footer" | "settings.about.license" | "settings.about.link.powernapps"
+            | "tip.upload" | "editor.delete_from_history" | "editor.upload_gone"
+            | "editor.update_available" | "editor.uploaded_copied" | "editor.uploaded"
+            | "editor.upload_failed" | "history.upload" | "history.menu.copy_link"
+            | "history.menu.delete_upload" | "history.filter.uploaded" | "history.row.uploaded"
+            | "history.upload_failed" | "history.no_upload" | "history.link_copied"
+            | "history.uploading" | "history.deleting_upload" | "notice.act.copy_link"
+            | "notice.act.delete_upload" | "notice.upload_done" | "tray.delete_upload"
+            | "tray.check_for_updates" | "tray.recent_uploads" | "tray.gone"
+            | "tray.copy_link_failed" | "action.upload" | "export.upload"
+            | "err.imgur_video_size" | "err.s3_too_large" | "err.update_no_restart"
+            | "notice.act.upload_settings" | "notice.imgur_refused" | "settings.about.version"
+        )
 }

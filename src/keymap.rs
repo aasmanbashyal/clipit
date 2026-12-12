@@ -16,6 +16,7 @@ pub enum Action {
     ToolLine,
     ToolArrow,
     ToolRectangle,
+    ToolNumberedRectangle,
     ToolCircle,
     ToolMarker,
     ToolText,
@@ -41,11 +42,13 @@ pub enum Action {
     SaveAs,
     /// Save straight to the Desktop folder (no dialog, no daily folder).
     SaveDesktop,
+    SavePersonal,
+    SaveAngelswing,
+    SavePrompts,
     /// Open the capture with an app the user picks (the system's chooser).
     OpenWith,
     /// Hand the capture to the system's share sheet (Windows, macOS).
     Share,
-    Upload,
     /// Pin the selection to the screen (an always-on-top window).
     Pin,
     /// Tighten the selection to its content (its uniform margins cut;
@@ -86,8 +89,7 @@ pub enum Action {
     ZoomOut,
     ZoomFit,
     ZoomActual,
-    /// While typing a text or a callout (checked apart from the others:
-    /// Ctrl+U is Upload otherwise): bold, italic, underline on / off.
+    /// Bold, italic and underline while typing text or a callout.
     TextBold,
     TextItalic,
     TextUnderline,
@@ -124,12 +126,13 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 66] = [
+    pub const ALL: [Action; 69] = [
         Action::ToolSelect,
         Action::ToolPencil,
         Action::ToolLine,
         Action::ToolArrow,
         Action::ToolRectangle,
+        Action::ToolNumberedRectangle,
         Action::ToolCircle,
         Action::ToolMarker,
         Action::ToolText,
@@ -148,9 +151,11 @@ impl Action {
         Action::Save,
         Action::SaveAs,
         Action::SaveDesktop,
+        Action::SavePersonal,
+        Action::SaveAngelswing,
+        Action::SavePrompts,
         Action::OpenWith,
         Action::Share,
-        Action::Upload,
         Action::Pin,
         Action::Trim,
         Action::Undo,
@@ -257,6 +262,7 @@ impl Action {
             Action::ToolPencil => ("tool_pencil", tr!("action.tool_pencil"), &["P"]),
             Action::ToolLine => ("tool_line", tr!("action.tool_line"), &["L"]),
             Action::ToolArrow => ("tool_arrow", tr!("action.tool_arrow"), &["A"]),
+            Action::ToolNumberedRectangle => ("tool_numbered_rectangle", tr!("action.tool_numbered_rectangle"), &["Shift+N"]),
             Action::ToolRectangle => ("tool_rectangle", tr!("action.tool_rectangle"), &["R"]),
             Action::ToolCircle => ("tool_circle", tr!("action.tool_circle"), &["E"]),
             Action::ToolMarker => ("tool_marker", tr!("action.tool_marker"), &["M"]),
@@ -276,10 +282,12 @@ impl Action {
             Action::CopyColor => ("copy_color", tr!("action.copy_color"), &["H"]),
             Action::Save => ("save", tr!("action.save"), &["Ctrl+S"]),
             Action::SaveAs => ("save_as", tr!("action.save_as"), &["Ctrl+Shift+S"]),
+            Action::SavePersonal => ("save_personal", tr!("action.save_personal"), &["Alt+1"]),
+            Action::SaveAngelswing => ("save_angelswing", tr!("action.save_angelswing"), &["Alt+2"]),
+            Action::SavePrompts => ("save_prompts", tr!("action.save_prompts"), &["Alt+3"]),
             Action::SaveDesktop => ("save_desktop", tr!("action.save_desktop"), &["Ctrl+D"]),
             Action::OpenWith => ("open_with", tr!("action.open_with"), &["Ctrl+O"]),
             Action::Share => ("share", tr!("action.share"), &["Ctrl+Shift+E"]),
-            Action::Upload => ("upload", tr!("action.upload"), &["Ctrl+U"]),
             Action::Pin => ("pin", tr!("action.pin"), &["Ctrl+P"]),
             Action::Trim => ("trim", tr!("action.trim"), &["Shift+A"]),
             Action::Undo => ("undo", tr!("action.undo"), &["Ctrl+Z"]),
@@ -605,12 +613,13 @@ mod tests {
     #[test]
     fn defaults_match_spec_table() {
         let km = Keymap::defaults();
-        let want: [(Action, &[&str]); 62] = [
+        let want: [(Action, &[&str]); 65] = [
             (Action::ToolSelect, &["V"]),
             (Action::ToolPencil, &["P"]),
             (Action::ToolLine, &["L"]),
             (Action::ToolArrow, &["A"]),
             (Action::ToolRectangle, &["R"]),
+            (Action::ToolNumberedRectangle, &["Shift+N"]),
             (Action::ToolCircle, &["E"]),
             (Action::ToolMarker, &["M"]),
             (Action::ToolText, &["T"]),
@@ -629,9 +638,11 @@ mod tests {
             (Action::Save, &["Ctrl+S"]),
             (Action::SaveAs, &["Ctrl+Shift+S"]),
             (Action::SaveDesktop, &["Ctrl+D"]),
+            (Action::SavePersonal, &["Alt+1"]),
+            (Action::SaveAngelswing, &["Alt+2"]),
+            (Action::SavePrompts, &["Alt+3"]),
             (Action::OpenWith, &["Ctrl+O"]),
             (Action::Share, &["Ctrl+Shift+E"]),
-            (Action::Upload, &["Ctrl+U"]),
             (Action::Pin, &["Ctrl+P"]),
             (Action::Trim, &["Shift+A"]),
             (Action::Undo, &["Ctrl+Z"]),

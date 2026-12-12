@@ -43,15 +43,17 @@ function UninstKeyChecks($label, $inst, $version) {
     if (-not $k) { Check "$label uninstall key: present" $false; return }
     $exe = "$inst\rustshot.exe"
     $want = [ordered]@{
-        DisplayName = 'Rustshot'; Publisher = 'PowerNapps'; DisplayVersion = $version
+        DisplayName = 'Rustshot'; DisplayVersion = $version
         DisplayIcon = "$exe,0"; InstallLocation = $inst
         UninstallString = "`"$inst\uninstall.exe`""; QuietUninstallString = "`"$inst\uninstall.exe`" /S"
-        URLInfoAbout = 'https://powernapps.net/r/rustshot'; HelpLink = 'https://github.com/nappsllc/rustshot/issues'
-        URLUpdateInfo = 'https://github.com/nappsllc/rustshot/releases'; NoModify = 1; NoRepair = 1
+        NoModify = 1; NoRepair = 1
     }
     $bad = @()
     foreach ($n in $want.Keys) { if ("$($k.$n)" -ne "$($want[$n])") { $bad += "$n=[$($k.$n)] want [$($want[$n])]" } }
-    Check "$label uninstall key: name, publisher, version, icon, location, links, NoModify/NoRepair" ($bad.Count -eq 0) ($bad -join '; ')
+    foreach ($n in 'Publisher','URLInfoAbout','HelpLink','URLUpdateInfo') {
+        if ($k.PSObject.Properties[$n]) { $bad += "Unexpected $n" }
+    }
+    Check "$label uninstall key: local build details without upstream promotions" ($bad.Count -eq 0) ($bad -join '; ')
     $kb = [int](((Get-ChildItem $inst -Recurse -File | Measure-Object Length -Sum).Sum) / 1024)
     $type = (Get-Item 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\rustshot').GetValueKind('EstimatedSize')
     Check "$label uninstall key: EstimatedSize is a DWORD close to the install folder" ($type -eq 'DWord' -and $k.EstimatedSize -gt 0 -and [math]::Abs($k.EstimatedSize - $kb) -le [math]::Max(64, $kb / 10)) "EstimatedSize=$($k.EstimatedSize) KB ($type) folder=$kb KB"

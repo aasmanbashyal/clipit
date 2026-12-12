@@ -11,7 +11,7 @@
 //! one selected capture opens its details on the right (collapsed below
 //! 900 px), several get checkboxes and the bottom bar (Copy · Save to
 //! folder… · Delete). A card's hover strip and a row's hover buttons
-//! Edit, Copy, Save, Upload, Pin; double-click edits (a recording opens).
+//! Edit, Copy, Save, Pin; double-click edits (a recording opens).
 //! The empty state, "History is off" and the "Clear history?" question
 //! are the board's other states.
 //!
@@ -76,17 +76,13 @@ pub enum Act {
     Copy(Vec<String>),
     Save(String),
     SaveAs(String),
-    Upload(String),
     Pin(String),
     ShowInFolder(String),
     CopyPath(String),
-    CopyLink(String),
     /// Open the capture with an app the user picks.
     OpenWith(String),
     /// Hand the capture (or the recording) to the share sheet.
     Share(String),
-    /// Delete the upload (after "Delete upload?").
-    DeleteUpload(String),
     Delete(Vec<String>),
     SaveToFolder(Vec<String>),
     /// "Clear history" (and the saved files with it).
@@ -145,8 +141,6 @@ pub struct History {
     pub thumb_clock: u64,
     /// "Delete N captures?" (more than one selected) asks first.
     pub ask_delete: Option<Vec<String>>,
-    /// "Delete upload?" (the entry whose upload goes).
-    pub ask_unupload: Option<String>,
     /// The pointer between frames (press, marquee, double-click).
     pub ptr: window::Pointer,
     /// The search field has the keyboard (keys are its); focus it next frame.
@@ -187,7 +181,6 @@ impl History {
             thumbs: HashMap::new(),
             thumb_clock: 0,
             ask_delete: None,
-            ask_unupload: None,
             ptr: Default::default(),
             search_focused: false,
             focus_search: false,
@@ -346,7 +339,7 @@ impl History {
     /// Esc: closes a menu or the question, else clears the search, else
     /// the selection. Returns whether it did something.
     pub fn escape(&mut self) -> bool {
-        if self.menu.take().is_some() || self.clear.take().is_some() || self.ask_delete.take().is_some() || self.ask_unupload.take().is_some() {
+        if self.menu.take().is_some() || self.clear.take().is_some() || self.ask_delete.take().is_some() {
             return true;
         }
         if !self.search.text.is_empty() {
@@ -396,13 +389,7 @@ impl History {
 
     /// A question is open ("Clear history?", "Delete N captures?").
     pub fn asking(&self) -> bool {
-        self.clear.is_some() || self.ask_delete.is_some() || self.ask_unupload.is_some()
-    }
-
-    /// Whether entry `id`'s upload can be deleted (an S3 object, or an
-    /// Imgur upload whose deletehash was kept).
-    pub fn can_unupload(&self, id: &str) -> bool {
-        self.entry(id).is_some_and(|e| e.meta.uploaded.is_some() && e.meta.upload.as_ref().is_some_and(crate::uploads::Info::deletable))
+        self.clear.is_some() || self.ask_delete.is_some()
     }
 
     /// Delete `ids`: one at once, several after "Delete N captures?".
@@ -417,15 +404,6 @@ impl History {
 
     /// The question's title, text, checkbox (Clear only) and button.
     pub fn dialog_texts(&self) -> (String, String, Option<String>, &'static str) {
-        if let Some(id) = &self.ask_unupload {
-            let link = self.entry(id).and_then(|e| e.meta.uploaded.clone()).unwrap_or_default();
-            return (
-                tr!("history.unupload.title").into(),
-                tr!("history.unupload.text", link = crate::uploads::short_link(&link)),
-                None,
-                tr!("history.unupload.button"),
-            );
-        }
         if let Some(ids) = &self.ask_delete {
             let n = ids.len();
             return (
@@ -441,9 +419,6 @@ impl History {
 
     /// The question's button (or Enter).
     pub fn dialog_ok(&mut self) -> Vec<Act> {
-        if let Some(id) = self.ask_unupload.take() {
-            return vec![Act::DeleteUpload(id)];
-        }
         if let Some(ids) = self.ask_delete.take() {
             return vec![Act::Delete(ids)];
         }
@@ -457,7 +432,6 @@ impl History {
     pub fn dialog_cancel(&mut self) {
         self.clear = None;
         self.ask_delete = None;
-        self.ask_unupload = None;
     }
 }
 
@@ -518,17 +492,14 @@ pub struct Done {
     pub text: String,
     pub kind: crate::editor::style::ToastKind,
     pub changed: bool,
-    /// Shown in the notice window instead of the toast, where there is
-    /// one (Imgur's refusal, with Open Upload settings).
-    pub note: Option<Box<crate::notice::Note>>,
 }
 
 fn ok(text: impl Into<String>) -> Done {
-    Done { text: text.into(), kind: crate::editor::style::ToastKind::Success, changed: false, note: None }
+    Done { text: text.into(), kind: crate::editor::style::ToastKind::Success, changed: false }
 }
 
 fn fail(text: impl Into<String>) -> Done {
-    Done { text: text.into(), kind: crate::editor::style::ToastKind::Error, changed: false, note: None }
+    Done { text: text.into(), kind: crate::editor::style::ToastKind::Error, changed: false }
 }
 
 pub(super) fn ok_done() -> Done {
@@ -539,8 +510,7 @@ pub(super) fn fail_done(text: impl Into<String>) -> Done {
     fail(text)
 }
 
-/// Copy, Save, Save As, Upload, Pin of entry `id` (on a worker thread:
-/// encoding and uploading take a while). Uploads wait for their link.
+/// Run the selected local action on a worker thread.
 pub fn run_export(store: &Store, id: &str, task: crate::export::Task, cfg: &Config) -> Done {
     use crate::export::Task;
     let Some(e) = store.get(id) else { return fail(tr!("history.gone")) };
@@ -589,23 +559,9 @@ pub fn run_export(store: &Store, id: &str, task: crate::export::Task, cfg: &Conf
             }).is_ok();
         }
     }
-    if let Some(rx) = res.upload {
-        return match rx.recv() {
-            Ok(Ok(url)) => {
-                let copied = cfg.copy_url_after_upload && crate::export::copy_text_to_clipboard(&url).is_ok();
-                let _ = crate::uploads::finished_in(store, id, &url);
-                Done { changed: true, ..ok(if copied { tr!("editor.uploaded_copied") } else { tr!("editor.uploaded") }) }
-            }
-            Ok(Err(err)) => match crate::notice::refused_text(&err) {
-                Some(text) => Done { note: Some(Box::new(crate::notice::upload_failed_note(&err))), ..fail(text) },
-                None => fail(tr!("editor.upload_failed", e = err)),
-            },
-            Err(_) => fail(tr!("history.upload_failed")),
-        };
-    }
-    match crate::notice::compose(&res.done, false) {
-        Some(n) => Done { text: n.text, kind: n.kind, changed, note: None },
-        None => Done { text: String::new(), ..ok("") },
+    match crate::notice::compose(&res.done) {
+        Some(n) => Done { text: n.text, kind: n.kind, changed },
+        None => ok(""),
     }
 }
 
@@ -643,16 +599,6 @@ fn file_to_hand(store: &Store, id: &str, cfg: &Config, what: &str) -> Result<std
     }
     let img = picture(store, &e).map_err(|err| fail(tr!("history.read_failed", e = format!("{err:#}"))))?;
     crate::open_with::file_for(&img, None, cfg).map_err(|err| fail(tr!("history.what_failed", what, e = format!("{err:#}"))))
-}
-
-/// Delete entry `id`'s upload where it went (Imgur over `http`, S3
-/// through `s3`; fakes in tests), then forget its link and record.
-pub fn delete_upload(store: &Store, id: &str, client_id: &str, http: crate::uploads::DeleteFn, s3: crate::uploads::S3DeleteFn) -> Done {
-    let Some(e) = store.get(id) else { return fail(tr!("history.gone")) };
-    let (Some(link), Some(info)) = (e.meta.uploaded.clone(), e.meta.upload.clone()) else { return fail(tr!("history.no_upload")) };
-    let rec = crate::uploads::Record { link, info, entry: Some(id.to_string()) };
-    let (text, kind) = crate::uploads::delete_record(store, &rec, client_id, http, s3);
-    Done { text, kind, changed: true, note: None }
 }
 
 /// Save every capture of `ids` as a PNG into `dir` (named by when they

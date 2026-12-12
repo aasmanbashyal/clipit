@@ -15,8 +15,6 @@ from the installer and portable builds in these ways:
   itself.
 - **Launch at login is the package's startup task** ("Rustshot hotkeys"),
   which Windows can also turn off or fix by policy.
-- **No update check.** The Store handles updates, and *Check for updates*
-  says so.
 
 Related: [docs/STORES.md](../STORES.md) (the submission steps),
 [PRIVACY.md](../../PRIVACY.md), `packaging/windows/AppxManifest.xml.in`.
@@ -78,7 +76,7 @@ RECORD
 SHARE
 • Copy to the clipboard, or save as PNG, JPEG or BMP into dated folders with your own file-name pattern.
 • Save As, Save to Desktop, Open with any app, the Windows share sheet, or drag the thumbnail into another app.
-• Optional uploads to Imgur or to your own S3-compatible storage, with the link copied for you, only when you choose Upload.
+• Use Quick save to send a screenshot straight to one of three folders.
 • Pin a capture on top of every window to compare against it.
 
 HISTORY
@@ -91,7 +89,7 @@ MADE TO STAY OUT OF THE WAY
 • Choose Rustshot for MS-SCREENCLIP in Windows Settings › Apps › Default apps, and Win+Shift+S and Print Screen open it, even when it isn't running. With the tray icon off, nothing of Rustshot runs in the background until then.
 
 PRIVACY
-No account, no telemetry, no ads. Captures and recordings stay on your PC unless you choose Upload. The microphone and camera are used only while you record with them turned on.
+No account, no telemetry, no ads. Rustshot saves captures and recordings locally. The microphone and camera are used only while you record with them turned on.
 
 Rustshot is open source under the Apache License 2.0. Source code, issues and the user guide: github.com/nappsllc/rustshot
 ```
@@ -115,7 +113,7 @@ Camera background blur computed on your PC
 Rotate, flip, resize and add a presentation canvas in the Edit window
 History keeps 30 days of captures, searchable and re-editable
 Pin captures on top of every window
-Optional upload to Imgur or your own S3-compatible storage
+Quick save shortcuts for three folders
 Dark and light themes, any accent color, every key remappable
 Win+Shift+S and Print Screen can open Rustshot once you choose it in Default apps
 ```
@@ -294,7 +292,7 @@ Partner Center › Submission options › *Restricted capabilities*: the text
 for **runFullTrust**.
 
 ```text
-Rustshot is a desktop screenshot and screen recording tool packaged from a Win32 app (Windows.FullTrustApplication). Full trust is needed to: register global hotkeys (RegisterHotKey) that work while other apps have focus; capture the screen with GDI and DXGI Desktop Duplication, including other apps' windows and every monitor; draw its capture overlay as a topmost layered window over the whole desktop; show a notification-area (tray) icon; record system sound through WASAPI loopback; recognize text with the Windows.Media.Ocr API on the user's selection; and write captures to the user's Pictures folder. Nothing is captured until the user presses a hotkey or chooses Capture, and nothing leaves the PC unless the user chooses Upload.
+Rustshot is a desktop screenshot and screen recording tool packaged from a Win32 app (Windows.FullTrustApplication). It needs full trust to register global hotkeys (RegisterHotKey) while other apps have focus, capture windows and monitors with GDI and DXGI Desktop Duplication, draw a topmost overlay across the desktop, show a tray icon, record system audio through WASAPI loopback, recognize text with Windows.Media.Ocr and save files to the user's Pictures folder. The user starts each capture. Rustshot processes captures locally.
 ```
 
 The microphone and webcam are ordinary device capabilities (no restricted
@@ -321,7 +319,7 @@ PERMISSIONS
 
 NETWORK (internetClient)
 • No telemetry and no update check (the Store updates it).
-• Uploads go to Imgur or the user's own S3-compatible storage only when the user chooses Upload (Ctrl+U) or Copy link.
+• Share opens the Windows share sheet. The app the user picks handles the file.
 • Language files and the camera blur model are downloaded on demand from this version's GitHub release (github.com/nappsllc/rustshot), each checked against a SHA-256 built into the app; Settings › General › "Download language and blur files" turns this off.
 
 Privacy policy: https://github.com/nappsllc/rustshot/blob/main/PRIVACY.md
@@ -335,13 +333,8 @@ not a social network). Suggested answers:
 | Question (paraphrased) | Answer | Why |
 |---|---|---|
 | Violence, blood, fear, sexual content, nudity, crude humor, profanity, drugs, alcohol, tobacco, gambling | No | The app has no content of its own; it shows only what the user captures. |
-| Does the app let users interact or exchange content with other users (text, voice, images)? | **Yes**, to be safe | Upload puts a user's capture on Imgur, or on their own storage, at a public link that they can share. There's no chat, feed or other users' content inside the app, but the upload is user-generated content leaving the device. Answering No could be read as hiding that, and Yes doesn't change the age rating. |
+| Does the app let users interact or exchange content with other users (text, voice, images)? | Review the current questionnaire wording | Rustshot has no chat, feed or hosting service. Users can pass a capture to another app through the Windows share sheet. |
 | Does the app share the user's location with other users? | No | |
 | Does the app allow purchases of digital goods? | No | Free, no in-app purchases. |
 | Does the app offer unrestricted internet access (a browser or search engine)? | No | It only opens the project's own links (GitHub, the privacy policy) in the user's browser. |
-| Does the app collect or share personal information? | No | No account and no telemetry. Uploads happen only when the user chooses them and go only to the host the user picked (see PRIVACY.md). |
-
-Expected result: **IARC 3+ / ESRB Everyone / PEGI 3**, with the interactive
-element *Users Interact* (or *Shares Info*, depending on the authority) for
-the upload. If a rating authority adds an element you didn't expect, that's
-the reason; the age rating stays the same.
+| Does the app collect or share personal information? | No | No account or telemetry. See PRIVACY.md for how Rustshot stores captures and handles sharing. |

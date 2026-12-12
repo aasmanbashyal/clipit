@@ -1,9 +1,10 @@
 //! Win32 export backend: clipboard (CF_DIB/CF_PNG/CF_UNICODETEXT), native
-//! save dialog, local time, and the WinHTTP Imgur upload.
+//! save dialog, local time and optional data downloads via WinHTTP.
 
 use super::*;
 
 use std::mem::size_of;
+use std::time::Duration;
 use windows::Win32::System::SystemInformation::GetLocalTime;
 
 /// Local (year, month, day, hour, min, sec) wall-clock time.
@@ -234,160 +235,19 @@ pub fn save_dialog(dir: &Path, suggested: &str) -> Option<PathBuf> {
     Some(PathBuf::from(String::from_utf16_lossy(&file[..len])))
 }
 
-pub fn do_upload(png: &[u8], client_id: &str) -> Result<String, String> {
-    upload_winhttp(png, client_id)
-}
-
-/// Imgur upload over WinHTTP: the OS TLS stack, no Rust HTTP/TLS dependency.
-fn upload_winhttp(png: &[u8], client_id: &str) -> Result<String, String> {
-    let headers = format!(
-        "Authorization: Client-ID {client_id}\r\nContent-Type: application/octet-stream"
-    );
-    let (status, text) = winhttp(
-        "POST",
-        "api.imgur.com",
-        "/3/image?title=rustshot&description=rustshot%20capture",
-        &headers,
-        png,
-    )?;
-    // A rate limit or a refused client ID: the notices offer Settings.
-    if let Some(e) = crate::imgur::refused_error(Some(status), &text) {
-        return Err(e);
-    }
-    crate::uploads::note_reply(&text, crate::uploads::UpKind::Image);
-    extract_json_string(&text, "link").ok_or_else(|| format!("no link in response: {}", crate::uploads::redact(&text)))
-}
-
-/// HTTPS DELETE (an upload, by its deletehash); returns (status, body).
-#[cfg_attr(test, allow(dead_code))] // tests never delete
-pub fn http_delete(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<(u32, String), String> {
-    let headers = headers.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\r\n");
-    winhttp("DELETE", host, path, &headers, &[])
-}
-
-/// HTTPS POST of `body` with `headers`; returns (status, body). Long
-/// send/receive timeouts (5 min): a recording can be tens of MB.
-#[cfg_attr(test, allow(dead_code))] // tests never upload
-pub fn http_post(host: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<(u32, String), String> {
-    let headers = headers.iter().map(|(k, v)| format!("{k}: {v}")).collect::<Vec<_>>().join("\r\n");
-    let resp = winhttp_send("POST", host, path, &headers, body, true, 300_000)?;
-    read_all(&resp).map(|t| (resp.status, t))
-}
-
 /// HTTPS GET; a non-2xx status is an `Err("HTTP <code>")`.
+#[cfg(not(test))]
 pub fn http_get(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<String, String> {
     let headers = headers
         .iter()
         .map(|(k, v)| format!("{k}: {v}"))
         .collect::<Vec<_>>()
         .join("\r\n");
-    let (status, text) = winhttp("GET", host, path, &headers, &[])?;
-    if (200..300).contains(&status) {
-        Ok(text)
-    } else {
-        Err(format!("HTTP {status}"))
+    let response = winhttp_get(host, path, &headers, true)?;
+    if !(200..300).contains(&response.status) {
+        return Err(format!("HTTP {}", response.status));
     }
-}
-
-/// The most of an S3 reply read.
-const S3_MAX_RESPONSE: usize = 1024 * 1024;
-
-/// One HTTPS request for S3 (`crate::s3`): any port, the body streamed
-/// with `WinHttpWriteData` (a file is read as it is sent), no redirects
-/// (a signed request is for its own host only), the response headers
-/// kept (a part's `ETag`). Long timeouts: a part can be tens of MB.
-#[cfg_attr(test, allow(dead_code))] // tests use a mock transport
-pub fn http_request(r: &crate::s3::HttpReq) -> Result<crate::s3::HttpResp, String> {
-    use std::ptr;
-    use windows::Win32::Networking::WinHttp::{
-        WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
-        WINHTTP_OPTION_REDIRECT_POLICY_NEVER, WINHTTP_QUERY_FLAG_NUMBER, WINHTTP_QUERY_RAW_HEADERS_CRLF,
-        WINHTTP_QUERY_STATUS_CODE, WinHttpConnect, WinHttpOpen, WinHttpOpenRequest, WinHttpQueryHeaders,
-        WinHttpReceiveResponse, WinHttpSendRequest, WinHttpSetOption, WinHttpSetTimeouts, WinHttpWriteData,
-    };
-    use windows::core::PCWSTR;
-
-    let err = |step: &str| format!("{step}: {}", std::io::Error::last_os_error());
-    let (host, port) = r.host_port();
-    let total = r.body.len();
-    let total = u32::try_from(total).map_err(|_| "a request body over 4 GB".to_string())?;
-    let headers = r
-        .headers
-        .iter()
-        .filter(|(k, _)| !k.eq_ignore_ascii_case("host") && !k.eq_ignore_ascii_case("content-length"))
-        .map(|(k, v)| format!("{k}: {v}"))
-        .collect::<Vec<_>>()
-        .join("\r\n");
-    unsafe {
-        let agent = wide(concat!("rustshot/", env!("CARGO_PKG_VERSION")));
-        let session = Handle(WinHttpOpen(PCWSTR(agent.as_ptr()), WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, PCWSTR::null(), PCWSTR::null(), 0));
-        if session.0.is_null() {
-            return Err(err("WinHttpOpen"));
-        }
-        let _ = WinHttpSetTimeouts(session.0, 15_000, 15_000, 300_000, 300_000);
-        let host_w = wide(host);
-        let conn = Handle(WinHttpConnect(session.0, PCWSTR(host_w.as_ptr()), port, 0));
-        if conn.0.is_null() {
-            return Err(err("WinHttpConnect"));
-        }
-        let method = wide(r.method);
-        let object = wide(&r.path);
-        let req = Handle(WinHttpOpenRequest(conn.0, PCWSTR(method.as_ptr()), PCWSTR(object.as_ptr()), PCWSTR::null(), PCWSTR::null(), ptr::null(), WINHTTP_FLAG_SECURE));
-        if req.0.is_null() {
-            return Err(err("WinHttpOpenRequest"));
-        }
-        let never = WINHTTP_OPTION_REDIRECT_POLICY_NEVER.to_ne_bytes();
-        WinHttpSetOption(Some(req.0), WINHTTP_OPTION_REDIRECT_POLICY, Some(&never)).map_err(|e| format!("WinHttpSetOption: {e}"))?;
-        let hw: Vec<u16> = headers.encode_utf16().collect();
-        let hw = if hw.is_empty() { None } else { Some(&hw[..]) };
-        WinHttpSendRequest(req.0, hw, None, 0, total, 0).map_err(|e| format!("WinHttpSendRequest: {e}"))?;
-        r.body.for_each_chunk(1 << 20, &mut |c| {
-            let mut done = 0usize;
-            while done < c.len() {
-                let mut wrote = 0u32;
-                let rest = &c[done..];
-                WinHttpWriteData(req.0, Some(rest.as_ptr() as *const _), rest.len() as u32, &mut wrote).map_err(|e| format!("WinHttpWriteData: {e}"))?;
-                if wrote == 0 {
-                    return Err("WinHttpWriteData: nothing written".into());
-                }
-                done += wrote as usize;
-            }
-            Ok(())
-        })?;
-        WinHttpReceiveResponse(req.0, ptr::null_mut()).map_err(|e| format!("WinHttpReceiveResponse: {e}"))?;
-        let mut status = 0u32;
-        let mut size = std::mem::size_of::<u32>() as u32;
-        WinHttpQueryHeaders(req.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some(&mut status as *mut u32 as *mut _), &mut size, ptr::null_mut())
-            .map_err(|e| format!("WinHttpQueryHeaders: {e}"))?;
-        // The raw header block: its size first, then the block.
-        let mut len = 0u32;
-        let _ = WinHttpQueryHeaders(req.0, WINHTTP_QUERY_RAW_HEADERS_CRLF, PCWSTR::null(), None, &mut len, ptr::null_mut());
-        let mut raw = vec![0u16; (len as usize).div_ceil(2) + 1];
-        let mut len = (raw.len() * 2) as u32;
-        let headers = match WinHttpQueryHeaders(req.0, WINHTTP_QUERY_RAW_HEADERS_CRLF, PCWSTR::null(), Some(raw.as_mut_ptr() as *mut _), &mut len, ptr::null_mut()) {
-            Ok(()) => {
-                raw.truncate(len as usize / 2);
-                crate::s3::parse_header_block(&String::from_utf16_lossy(&raw))
-            }
-            Err(_) => Vec::new(),
-        };
-        let resp = Response { req, _conn: conn, _session: session, status };
-        // S3 answers with small XML: a reply past 1 MiB is not one.
-        let mut out: Vec<u8> = Vec::new();
-        let mut buf = vec![0u8; 16 * 1024];
-        loop {
-            let n = read_some(&resp, &mut buf)?;
-            if n == 0 {
-                break;
-            }
-            out.extend_from_slice(&buf[..n]);
-            if out.len() > S3_MAX_RESPONSE {
-                return Err("the server's reply is too large for an S3 reply".into());
-            }
-        }
-        let body = String::from_utf8_lossy(&out).into_owned();
-        Ok(crate::s3::HttpResp { status, headers, body })
-    }
+    read_all(&response)
 }
 
 /// Owned WinHTTP handle.
@@ -416,17 +276,8 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// Send one HTTPS request over WinHTTP and wait for the response headers.
-/// With `follow_redirects` false, a 3xx is returned as is (see `download_to`).
-fn winhttp_send(
-    method: &str,
-    host: &str,
-    path: &str,
-    headers: &str,
-    body: &[u8],
-    follow_redirects: bool,
-    io_ms: i32,
-) -> Result<Response, String> {
+/// With automatic redirects off, the asset fetcher validates each hop.
+fn winhttp_get(host: &str, path: &str, headers: &str, follow_redirects: bool) -> Result<Response, String> {
     use std::ptr;
     use windows::Win32::Networking::WinHttp::{
         WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, WINHTTP_FLAG_SECURE, WINHTTP_OPTION_REDIRECT_POLICY,
@@ -439,7 +290,7 @@ fn winhttp_send(
     let err = |step: &str| format!("{step}: {}", std::io::Error::last_os_error());
 
     unsafe {
-        let agent = wide(crate::update::USER_AGENT);
+        let agent = wide(crate::release_data::USER_AGENT);
         let session = Handle(WinHttpOpen(
             PCWSTR(agent.as_ptr()),
             WINHTTP_ACCESS_TYPE_DEFAULT_PROXY,
@@ -450,7 +301,7 @@ fn winhttp_send(
         if session.0.is_null() {
             return Err(err("WinHttpOpen"));
         }
-        let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, io_ms, io_ms);
+        let _ = WinHttpSetTimeouts(session.0, 10_000, 10_000, 30_000, 30_000);
 
         let host = wide(host);
         let conn = Handle(WinHttpConnect(session.0, PCWSTR(host.as_ptr()), 443, 0));
@@ -458,7 +309,7 @@ fn winhttp_send(
             return Err(err("WinHttpConnect"));
         }
 
-        let method = wide(method);
+        let method = wide("GET");
         let object = wide(path);
         let request = Handle(WinHttpOpenRequest(
             conn.0,
@@ -482,12 +333,7 @@ fn winhttp_send(
         // header block length.
         let headers: Vec<u16> = headers.encode_utf16().collect();
         let headers = if headers.is_empty() { None } else { Some(&headers[..]) };
-        let (data, len) = if body.is_empty() {
-            (None, 0)
-        } else {
-            (Some(body.as_ptr() as *const _), body.len() as u32)
-        };
-        WinHttpSendRequest(request.0, headers, data, len, len, 0)
+        WinHttpSendRequest(request.0, headers, None, 0, 0, 0)
             .map_err(|e| format!("WinHttpSendRequest: {e}"))?;
         WinHttpReceiveResponse(request.0, ptr::null_mut())
             .map_err(|e| format!("WinHttpReceiveResponse: {e}"))?;
@@ -567,19 +413,8 @@ fn content_length(resp: &Response) -> Option<u64> {
     Some(len)
 }
 
-/// One HTTPS request over WinHTTP; returns (status code, response body).
-fn winhttp(
-    method: &str,
-    host: &str,
-    path: &str,
-    headers: &str,
-    body: &[u8],
-) -> Result<(u32, String), String> {
-    let resp = winhttp_send(method, host, path, headers, body, true, 30_000)?;
-    read_all(&resp).map(|t| (resp.status, t))
-}
-
 /// The whole response body, as text.
+#[cfg(not(test))]
 fn read_all(resp: &Response) -> Result<String, String> {
     let mut out: Vec<u8> = Vec::new();
     let mut buf = vec![0u8; 16 * 1024];
@@ -587,6 +422,9 @@ fn read_all(resp: &Response) -> Result<String, String> {
         let n = read_some(resp, &mut buf)?;
         if n == 0 {
             break;
+        }
+        if out.len() + n > 4 * 1024 * 1024 {
+            return Err("data release metadata too large".into());
         }
         out.extend_from_slice(&buf[..n]);
     }
@@ -596,27 +434,27 @@ fn read_all(resp: &Response) -> Result<String, String> {
 const MAX_REDIRECTS: usize = 5;
 
 /// Download a release asset to `dest`. Starts only at a URL that passes
-/// `update::is_safe_download_url`; redirects are followed by hand and each
-/// hop must pass `update::is_allowed_download_hop`. `progress(got, total)`
-/// returning false cancels (error `update::CANCELLED`). A partial file is
+/// `release_data::is_safe_download_url`; redirects are followed by hand and each
+/// hop must pass `release_data::is_allowed_download_hop`. `progress(got, total)`
+/// returning false cancels (error `release_data::CANCELLED`). A partial file is
 /// deleted on any failure. `max`: at most this many bytes (checked at
 /// every chunk). Each read times out after 30 s; a download slower than
-/// `update::STALL_BYTES` per `STALL_SECS`, or past
-/// `update::download_time_limit`, fails.
+/// `release_data::STALL_BYTES` per `STALL_SECS`, or past
+/// `release_data::download_time_limit`, fails.
 pub fn download_to(
     url: &str,
     dest: &Path,
     max: Option<u64>,
     progress: &dyn Fn(u64, Option<u64>) -> bool,
 ) -> Result<(), String> {
-    use crate::update::{is_allowed_download_hop, is_safe_download_url, split_https_url};
+    use crate::release_data::{is_allowed_download_hop, is_safe_download_url, split_https_url};
     if !is_safe_download_url(url) {
         return Err("refusing to download from an unexpected URL".into());
     }
     let mut current = url.to_string();
     for _ in 0..=MAX_REDIRECTS {
         let (host, path) = split_https_url(&current).ok_or("unexpected download URL")?;
-        let resp = winhttp_send("GET", host, path, "", &[], false, 30_000)?;
+        let resp = winhttp_get(host, path, "", false)?;
         match resp.status {
             301 | 302 | 303 | 307 | 308 => {
                 let next = location(&resp).ok_or("redirect without a Location")?;
@@ -644,7 +482,7 @@ fn write_body(
     max: Option<u64>,
     progress: &dyn Fn(u64, Option<u64>) -> bool,
 ) -> Result<(), String> {
-    use crate::update::{STALL_BYTES, STALL_SECS, download_time_limit};
+    use crate::release_data::{STALL_BYTES, STALL_SECS, download_time_limit};
     use std::io::Write;
     use std::time::{Duration, Instant};
     let total = content_length(resp);
@@ -662,7 +500,7 @@ fn write_body(
     let mut buf = vec![0u8; 64 * 1024];
     let mut got = 0u64;
     if !progress(0, total) {
-        return Err(crate::update::CANCELLED.into());
+        return Err(crate::release_data::CANCELLED.into());
     }
     loop {
         let n = read_some(resp, &mut buf)?;
@@ -688,23 +526,13 @@ fn write_body(
             window = (now, got);
         }
         if !progress(got, total) {
-            return Err(crate::update::CANCELLED.into());
+            return Err(crate::release_data::CANCELLED.into());
         }
     }
     if total.is_some_and(|t| got != t) {
         return Err("download ended early".into());
     }
     file.sync_all().map_err(wr)
-}
-
-/// Minimal `"key": "value"` extraction; avoids pulling in a JSON crate.
-fn extract_json_string(body: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let i = body.find(&needle)? + needle.len();
-    let rest = &body[i..];
-    let q1 = rest.find('"')?;
-    let q2 = rest[q1 + 1..].find('"')? + q1 + 1;
-    Some(rest[q1 + 1..q2].to_string())
 }
 
 #[cfg(test)]
@@ -725,15 +553,6 @@ mod tests {
         // Bottom-up: the top-left pixel is the first of the last row.
         assert_eq!(&d[124 + 8..124 + 12], &[255, 255, 255, 0]);
         assert_eq!(&d[124..128], &[30, 20, 10, 255]);
-    }
-
-    #[test]
-    fn json_extract() {
-        let body = r#"{"data":{"link":"https://i.imgur.com/abc.png","id":"abc"}}"#;
-        assert_eq!(
-            extract_json_string(body, "link").as_deref(),
-            Some("https://i.imgur.com/abc.png")
-        );
     }
 
     #[test]

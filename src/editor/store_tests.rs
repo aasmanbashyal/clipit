@@ -206,7 +206,7 @@ fn store_screenshots_in(dir: &std::path::Path) {
     save(&mut a, "store-overlay-dark.png");
 
     // 2. Light: an ellipse, a blurred name, a loupe on the chart and a
-    // text note; Save's tooltip.
+    // text note; Copy's tooltip.
     let sel = FRect { x: 480.0, y: 560.0, w: 1210.0, h: 380.0 };
     let mut a = app(theme::LIGHT, sel);
     let e = edit_of(&mut a);
@@ -216,7 +216,7 @@ fn store_screenshots_in(dir: &std::path::Path) {
     e.objects.push(Obj::Magnify { src: Pt::new(942.0, 662.0), dst: Pt::new(1575.0, 820.0), radius: 70.0, zoom: 2.0, color: C4::rgb(92, 108, 230), width: 3.0 });
     e.objects.push(Obj::Text { fmt: Default::default(), pos: Pt::new(760.0, 604.0), text: "Refunds peaked on Saturday".into(), color: red, size: 22.0 });
     e.dirty = true;
-    tip(&mut a, Act::Save);
+    tip(&mut a, Act::Copy);
     save(&mut a, "store-overlay-light.png");
 
     // 3. Text mode: the recognized words, two lines selected.

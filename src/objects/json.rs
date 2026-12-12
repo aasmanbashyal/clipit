@@ -457,7 +457,7 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
             Obj::Path { .. } => "pencil",
             Obj::Line { .. } => "line",
             Obj::Arrow { .. } => "arrow",
-            Obj::Rect { .. } | Obj::RectFill { .. } => "rect",
+            Obj::Rect { .. } | Obj::RectFill { .. } | Obj::NumberedRect { .. } => "rect",
             Obj::Ellipse { .. } | Obj::EllipseFill { .. } => "ellipse",
             Obj::Marker { .. } | Obj::MarkerPath { .. } => "marker",
             Obj::Text { .. } => "text",
@@ -484,6 +484,15 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
                 w.pt("b", *b);
                 w.color("color", *color);
                 w.num("width", *width);
+            }
+            // Older readers retain the outline by ignoring the extra fields.
+            Obj::NumberedRect { r, badge, n, color, width } => {
+                w.rect("r", *r);
+                w.color("color", *color);
+                w.num("width", *width);
+                w.bool("fill", false);
+                w.num("n", *n as f32);
+                w.rect("badge", *badge);
             }
             Obj::Rect { r, color, width } | Obj::Ellipse { r, color, width } => {
                 w.rect("r", *r);
@@ -543,7 +552,7 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
             Obj::Cursor { at, img } => {
                 w.pt("at", *at);
                 let png = img.to_png().unwrap_or_default();
-                w.str("png", &crate::uploads::b64_encode(&png));
+                w.str("png", &crate::base64::encode(&png));
             }
         }
         out.push('}');
@@ -901,6 +910,9 @@ fn objects_of(top: &[(String, V)]) -> Result<Vec<Obj>> {
             "rect" | "ellipse" => {
                 let (r, color, width) = (f.rect("r")?, f.color("color")?, f.num("width")?);
                 match (ty, f.bool_or("fill", false)?) {
+                    ("rect", false) if f.get("badge").is_some() => Obj::NumberedRect {
+                        r, color, width, badge: f.rect("badge")?, n: f.num("n")?.clamp(1.0, 1.0e6).round() as u32,
+                    },
                     ("rect", false) => Obj::Rect { r, color, width },
                     ("rect", true) => Obj::RectFill { r, color, width },
                     (_, false) => Obj::Ellipse { r, color, width },
@@ -953,7 +965,7 @@ fn objects_of(top: &[(String, V)]) -> Result<Vec<Obj>> {
             "cursor" => {
                 let png = f.str("png")?;
                 let img = (png.len() <= MAX_CURSOR_B64)
-                    .then(|| crate::uploads::b64_decode(png))
+                    .then(|| crate::base64::decode(png))
                     .flatten()
                     // the size from the header first: never a big decode
                     .filter(|b| b.len() >= 24 && (16..24).step_by(4).all(|o| u32::from_be_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]]) <= MAX_CURSOR_SIDE))

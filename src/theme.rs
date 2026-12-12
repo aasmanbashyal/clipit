@@ -58,30 +58,30 @@ pub struct Theme {
 
 pub const DARK: Theme = Theme {
     dark: true,
-    surface: rgba(0x1B1C20, 960),
+    surface: rgba(0x141414, 986),
     border: rgba(0xFFFFFF, 90),
     separator: rgba(0xFFFFFF, 100),
-    icon: rgb(0xA3A7B3),
-    icon_hover: rgb(0xECEEF3),
+    icon: rgb(0xB6B6B6),
+    icon_hover: rgb(0xF2F2F2),
     bg_hover: rgba(0xFFFFFF, 60),
     bg_pressed: rgba(0xFFFFFF, 110),
     field_bg: rgba(0x000000, 220),
-    text: rgb(0xECEEF3),
-    text_muted: rgb(0x9296A3),
-    accent: rgb(0x8B93FF),
-    accent_bg: rgba(0x8B93FF, 180),
-    accent_bg_hover: rgba(0x8B93FF, 240),
-    accent_ring: rgba(0x8B93FF, 300),
-    accent_fg: rgb(0xB7BCFF),
-    tooltip_bg: rgba(0x0E0F12, 970),
-    tooltip_text: rgb(0xF2F3F6),
+    text: rgb(0xF2F2F2),
+    text_muted: rgb(0xA5A5A5),
+    accent: rgb(0xDADADA),
+    accent_bg: rgba(0xDADADA, 180),
+    accent_bg_hover: rgba(0xDADADA, 240),
+    accent_ring: rgba(0xDADADA, 300),
+    accent_fg: rgb(0xFAFAFA),
+    tooltip_bg: rgba(0x090909, 970),
+    tooltip_text: rgb(0xF7F7F7),
     key_bg: rgba(0xFFFFFF, 140),
-    key_text: rgb(0xC4C7D0),
+    key_text: rgb(0xD6D6D6),
     danger_bg: rgba(0xFF6B6B, 160),
     danger_fg: rgb(0xFF8F8F),
     success: rgb(0x4ADE9A),
     error: rgb(0xFF7A7A),
-    dim: rgba(0x07080B, 580),
+    dim: rgba(0x000000, 580),
     rim: rgba(0xFFFFFF, 220),
     sel_outer: rgba(0x000000, 400),
     sel_inner: rgba(0x000000, 280),
@@ -119,7 +119,7 @@ pub const LIGHT: Theme = Theme {
     danger_fg: rgb(0xC62828),
     success: rgb(0x1E9E63),
     error: rgb(0xD64545),
-    dim: rgba(0x07080B, 460),
+    dim: rgba(0x000000, 460),
     rim: rgba(0x000000, 180),
     sel_outer: rgba(0xFFFFFF, 550),
     sel_inner: rgba(0xFFFFFF, 350),
@@ -149,7 +149,7 @@ impl Theme {
         self
     }
 
-    /// Dim opacity for the configured `contrast_opacity` (default 148 = 58 %);
+    /// Dim opacity for the configured `contrast_opacity` (zero preserves the desktop);
     /// the light theme dims 46/58 as much so the light bar still floats.
     pub fn dim_alpha(&self, cfg_opacity: u8) -> u8 {
         if self.dark {
@@ -186,10 +186,16 @@ pub fn resolve_with(cfg: &Config, probe: impl FnOnce() -> Option<bool>) -> Theme
     }
 }
 
-/// The accent swatches of Settings → General: (name, `ui_color` / dark
-/// shade, light-theme shade). Periwinkle is the theme's own (`ui_color`
-/// empty).
-pub const ACCENTS: [(&str, C4, C4); 2] = [("Teal", rgb(0x5CC8C2), rgb(0x16897F)), ("Amber", rgb(0xF2A65A), rgb(0xB8661A))]; // (the names are ids)
+/// The accent swatches of Settings → General: (control ID, `ui_color` / dark
+/// shade, light-theme shade). Empty `ui_color` uses the default for each theme.
+pub const ACCENTS: &[(&str, C4, C4)] = &[
+    ("accent_teal",   rgb(0x5CC8C2), rgb(0x16897F)),
+    ("accent_amber",  rgb(0xF2A65A), rgb(0xB8661A)),
+    ("accent_rose",   rgb(0xFA839F), rgb(0xB52B57)),
+    ("accent_violet", rgb(0xB99AFF), rgb(0x7540BD)),
+    ("accent_blue",   rgb(0x71B4FF), rgb(0x1665B5)),
+    ("accent_green",  rgb(0x82CF80), rgb(0x28753B)),
+];
 
 #[cfg(windows)]
 fn os_prefers_dark() -> Option<bool> {
@@ -301,8 +307,13 @@ mod tests {
     }
 
     #[test]
-    fn default_accent_is_periwinkle() {
-        assert_eq!(resolve_with(&cfg("dark", ""), || None).accent, C4::rgb(0x8B, 0x93, 0xFF));
+    fn dark_defaults_are_neutral_and_light_keeps_its_accent() {
+        let th = resolve_with(&cfg("dark", ""), || None);
+        for c in [th.surface, th.icon, th.icon_hover, th.text, th.text_muted, th.accent, th.accent_bg,
+                  th.accent_fg, th.accent_ring, th.tooltip_bg, th.tooltip_text, th.key_text] {
+            assert_eq!((c.r, c.b), (c.g, c.g), "{c:?}");
+        }
+        assert!(th.surface.r <= 20 && th.text_muted.r >= 155);
         assert_eq!(resolve_with(&cfg("light", ""), || None).accent, C4::rgb(0x5B, 0x63, 0xF5));
     }
 

@@ -6,8 +6,8 @@
 //!
 //! Numbered tags: a click places the next number, a drag moves the tag
 //! until the release, Ctrl+drag leaves it at the press point and draws a
-//! pointer tail to the pointer. The next number is one more than the tags
-//! there are: undoing tag 3 makes the next one 3 again, redoing it brings
+//! pointer tail to the pointer. Number from the largest visible tag:
+//! undoing tag 3 makes the next one 3 again, redoing it brings
 //! it back (and the next is 4).
 
 use super::{constrain_square, marker_color, tools, App, Edit, Interact, State, Tool};
@@ -29,7 +29,7 @@ impl Edit {
         let tool = self.tool.unwrap_or(Tool::Line);
         let cur = match tool {
             Tool::Line | Tool::Arrow if mods.shift || mods.ctrl => self.snap_point(start, p, true),
-            Tool::Rect | Tool::Ellipse | Tool::Pixelate | Tool::Blur | Tool::Invert if mods.shift => constrain_square(start, p),
+            Tool::Rect | Tool::NumberedRect | Tool::Ellipse | Tool::Pixelate | Tool::Blur | Tool::Invert if mods.shift => constrain_square(start, p),
             _ => p,
         };
         match tool {
@@ -62,9 +62,18 @@ impl Edit {
         }
     }
 
-    /// The number the next tag gets: one more than the tags there are.
+    /// Preserve other labels when one is deleted or moved in the stack.
     pub(super) fn next_counter(&self) -> u32 {
-        self.objects.iter().filter(|o| matches!(o, Obj::Counter { .. })).count() as u32 + 1
+        let numbers = self.objects.iter().filter_map(|o| match o {
+            Obj::Counter { n, .. } | Obj::NumberedRect { n, .. } => Some(*n),
+            _ => None,
+        });
+        let largest = numbers.clone().max().unwrap_or(0);
+        largest.checked_add(1).unwrap_or_else(|| {
+            // An imported document can already contain u32::MAX.
+            let used: std::collections::BTreeSet<_> = numbers.collect();
+            (1..=u32::MAX).find(|n| !used.contains(n)).unwrap_or(1)
+        })
     }
 
     /// The fill toggle: the current shape tool draws filled or outlined

@@ -106,7 +106,7 @@ function V67CloseSettingsApp {
 # package's redirected copy (a packaged process reads that one when it
 # made its own).
 function V67Config($pfn, $showTray) {
-    $text = "show_tray = $(if ($showTray) { 'true' } else { 'false' })`ntray_off_mode_seen = true`nscreenclip_hint = false`ncheck_updates = false`nshow_thumbnail = false`n"
+    $text = "show_tray = $(if ($showTray) { 'true' } else { 'false' })`ntray_off_mode_seen = true`nscreenclip_hint = false`nshow_thumbnail = false`n"
     foreach ($dir in "$env:APPDATA\rustshot", "$env:LOCALAPPDATA\Packages\$pfn\LocalCache\Roaming\rustshot") {
         New-Item -ItemType Directory -Force $dir | Out-Null
         Set-Content "$dir\config.toml" $text -NoNewline

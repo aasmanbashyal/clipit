@@ -442,7 +442,7 @@ mod tests {
             ring_w: 2,
             ring_pal: false,
             ring_colors: &RING,
-            accent: C4::rgb(0x8b, 0x93, 0xff),
+            accent: crate::theme::DARK.accent,
             source: RecSource::Region,
             countdown: true,
             gif_max: 30,

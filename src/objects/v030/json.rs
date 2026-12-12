@@ -181,7 +181,7 @@ pub fn to_json(objs: &[Obj]) -> String {
             Obj::Path { .. } => "pencil",
             Obj::Line { .. } => "line",
             Obj::Arrow { .. } => "arrow",
-            Obj::Rect { .. } | Obj::RectFill { .. } => "rect",
+            Obj::Rect { .. } | Obj::NumberedRect { .. } | Obj::RectFill { .. } => "rect",
             Obj::Ellipse { .. } | Obj::EllipseFill { .. } => "ellipse",
             Obj::Marker { .. } | Obj::MarkerPath { .. } => "marker",
             Obj::Text { .. } => "text",
@@ -209,7 +209,7 @@ pub fn to_json(objs: &[Obj]) -> String {
                 w.color("color", *color);
                 w.num("width", *width);
             }
-            Obj::Rect { r, color, width } | Obj::Ellipse { r, color, width } => {
+            Obj::Rect { r, color, width } | Obj::NumberedRect { r, color, width, .. } | Obj::Ellipse { r, color, width } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);

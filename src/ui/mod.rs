@@ -1,5 +1,5 @@
-//! Immediate-mode control kit for the decorated windows (update dialog,
-//! Settings): drawn with `uifb` + the baked Inter font + theme tokens, in
+//! Immediate-mode controls for decorated windows such as Settings.
+//! Drawn with `uifb`, the baked Inter font and the theme tokens in
 //! the toolbar/popover visual language of `editor/chrome.rs`.
 //!
 //! One frame: feed the window's events into an [`Input`], build a [`Ui`]

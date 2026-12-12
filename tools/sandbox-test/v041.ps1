@@ -91,7 +91,6 @@ function Checks041($exe) {
 save_path = "$esc"
 capture_hotkey = "Ctrl+Alt+Shift+F11"
 quit_hotkey = "Ctrl+Alt+Shift+F10"
-check_updates = false
 show_thumbnail = false
 screenclip_hint = false
 history = false

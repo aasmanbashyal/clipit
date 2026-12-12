@@ -6,8 +6,7 @@ use std::os::windows::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::CloseHandle;
 use windows::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CreateProcessW, DETACHED_PROCESS, OpenProcess, PROCESS_INFORMATION,
-    PROCESS_SYNCHRONIZE, STARTUPINFOW, WaitForSingleObject,
+    CREATE_NEW_PROCESS_GROUP, CreateProcessW, DETACHED_PROCESS, PROCESS_INFORMATION, STARTUPINFOW,
 };
 use windows::core::{PCWSTR, PWSTR};
 
@@ -153,17 +152,6 @@ pub fn system_exe(name: &str) -> Option<PathBuf> {
     (n > 0 && n < buf.len()).then(|| PathBuf::from(std::ffi::OsString::from_wide(&buf[..n])).join(name))
 }
 
-/// Wait up to `timeout_ms` for process `pid` to exit. Returns at once when
-/// the process does not exist or cannot be opened.
-pub fn wait_pid(pid: u32, timeout_ms: u32) {
-    unsafe {
-        if let Ok(h) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
-            let _ = WaitForSingleObject(h, timeout_ms);
-            let _ = CloseHandle(h);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -225,30 +213,24 @@ mod tests {
     }
 
     #[test]
-    fn spawns_and_waits() {
-        // `cmd /c exit` starts and ends at once; wait_pid on a gone (or never
-        // valid) pid returns promptly.
+    fn spawns_detached_processes() {
         let cmd = system_exe("cmd.exe").unwrap();
         assert!(cmd.is_file());
         spawn_detached(&cmd, &[OsStr::new("/c"), OsStr::new("exit 0")], &[]).unwrap();
         spawn_detached(&cmd, &[OsStr::new("/c"), OsStr::new("exit 0")], &[(OsStr::new("RUSTSHOT_X"), OsStr::new("1"))])
             .unwrap();
-        let t = std::time::Instant::now();
-        wait_pid(0, 10_000);
-        wait_pid(u32::MAX - 2, 10_000);
-        assert!(t.elapsed() < std::time::Duration::from_secs(2));
         assert!(spawn_detached(&cmd.with_file_name("rustshot-no-such.exe"), &[], &[]).is_err());
     }
 
     #[test]
     fn env_block_is_sorted_double_nul_terminated_and_overrides() {
         let os = |s: &str| OsString::from(s);
-        let base = vec![(os("Path"), os(r"C:\x")), (os("b"), os("2")), (os("rustshot_wait_pid"), os("old")), (os("A"), os("1"))];
-        let block = env_block(base, &[(OsStr::new("RUSTSHOT_WAIT_PID"), OsStr::new("42"))]).unwrap();
+        let base = vec![(os("Path"), os(r"C:\x")), (os("b"), os("2")), (os("rustshot_test"), os("old")), (os("A"), os("1"))];
+        let block = env_block(base, &[(OsStr::new("RUSTSHOT_TEST"), OsStr::new("42"))]).unwrap();
         assert_eq!(&block[block.len() - 2..], &[0, 0]);
         let text = String::from_utf16(&block[..block.len() - 2]).unwrap();
         let entries: Vec<&str> = text.split('\0').collect();
-        assert_eq!(entries, ["A=1", "b=2", r"Path=C:\x", "RUSTSHOT_WAIT_PID=42"]);
+        assert_eq!(entries, ["A=1", "b=2", r"Path=C:\x", "RUSTSHOT_TEST=42"]);
         // An empty environment is still a valid (double-NUL) block.
         assert_eq!(env_block(Vec::new(), &[]).unwrap(), [0, 0]);
         for (k, v) in [("", "v"), ("A=B", "v"), ("A\0", "v"), ("A", "v\0")] {

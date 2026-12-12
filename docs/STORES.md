@@ -6,18 +6,10 @@ job below runs only after its repository variable `PUBLISH_<X>` is `true`
 (Settings › Secrets and variables › Actions). Set the switch last, after a
 manual first submission where noted.
 
-## In-app updates vs. stores
-- Store builds never update themselves: an MSIX package (Microsoft Store or
-  sideload), Flathub, Snap and the Mac App Store build have no daily check,
-  and *Check for updates* says the store handles updates. Nothing to declare
-  in the listings beyond that.
-- winget installs the NSIS `setup.exe`, so it updates in-app like the
-  installer (silent `setup.exe /S /RELAUNCH`); winget upgrades keep working.
-- Direct downloads (installer, portable, AppImage, tarball) update in-app
-  only from releases that carry `SHA256SUMS`: `release.yml` writes it from
-  every asset. Keep that step, and never edit or re-upload an asset after
-  publishing without regenerating `SHA256SUMS` (the updater refuses on a
-  mismatch or missing entry).
+## Updates
+Rustshot has no built-in app updater. Users install new versions through
+their store, package manager or a new download. Keep `SHA256SUMS` in the
+release for verification of optional language and camera blur files.
 
 ## Before any store: screenshots
 - [ ] Capture `docs/screenshots/overlay-dark.png` (and `overlay-light.png`) from
@@ -174,8 +166,7 @@ ever links libavcodec or accepts the runtime's library. The snap stages
    Manager) → secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (file contents).
 7. Before the first upload, run the sandboxed build locally and verify:
    capture works after granting Screen Recording, hotkeys fire, Save to
-   Pictures works, **Upload works** (it spawns `/usr/bin/curl`; if blocked,
-   the uploader must move to NSURLSession before submitting).
+   Pictures works and the app can copy a capture to the clipboard.
 8. Set `PUBLISH_MAS=true`; submit each uploaded build for review in App Store Connect.
 
 ## Developer ID (dmg) — needed for Homebrew

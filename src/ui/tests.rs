@@ -895,14 +895,14 @@ fn primary_button_is_accent_filled() {
         ui.place(r(20.0, 80.0, 100.0, 32.0)).button("s", "Go", false);
     });
     let p = h.img.get_pixel(24, 36);
-    assert_eq!([p[0], p[1], p[2]], [0x8B, 0x93, 0xFF]);
+    assert_eq!([p[0], p[1], p[2]], [0xDA, 0xDA, 0xDA]);
     let s = h.img.get_pixel(24, 96);
     assert!(s[2] < 60, "secondary is a faint tint: {s:?}");
 }
 
 // ---- gallery ----
 
-/// Every control in its main states (the Settings/update-dialog vocabulary).
+/// Every control in its main states (the Settings controls).
 fn gallery(ui: &mut Ui) {
     let mut st = Gallery::default();
     gallery_with(ui, &mut st);
@@ -952,7 +952,7 @@ fn gallery_with(ui: &mut Ui, g: &mut Gallery) {
     ui.area(left, |ui| {
         ui.heading("Buttons");
         ui.row(|ui| {
-            ui.button("update", "Update", true);
+            ui.button("apply", "Apply", true);
             ui.button("skip", "Skip this version", false);
         });
         ui.row(|ui| {
@@ -968,7 +968,7 @@ fn gallery_with(ui: &mut Ui, g: &mut Gallery) {
         });
         ui.row(|ui| {
             ui.toggle("t2", &mut g.off);
-            ui.label("Check for updates");
+            ui.label("Show icon in tray");
         });
         ui.row(|ui| {
             ui.enabled = false;
@@ -1013,7 +1013,7 @@ fn gallery_with(ui: &mut Ui, g: &mut Gallery) {
             ["Undo", "Ctrl+Z"],
             ["Redo", "Ctrl+Shift+Z, Ctrl+Y"],
             ["Copy", "Ctrl+C"],
-            ["Upload", "Ctrl+U"],
+            ["Numbered rectangle", "Shift+N"],
         ];
         let rows: Vec<Row> = names.iter().enumerate().map(|(i, c)| Row { cells: c, error: i == 4 || i == 5 }).collect();
         let cols = [Col { title: "Description", frac: 0.55 }, Col { title: "Key", frac: 0.45 }];
@@ -1048,7 +1048,7 @@ fn gallery_state(k: f32) -> impl FnOnce(&mut Input, &mut FocusState) {
 /// Keyboard focus ring on Cancel, pressed primary.
 fn states(input: &mut Input, focus: &mut FocusState) {
     focus.focus("cancel");
-    focus.active = Some(id_of("update"));
+    focus.active = Some(id_of("apply"));
     input.held = true;
     input.mouse = Pt::new(60.0, 72.0);
 }
@@ -1185,7 +1185,7 @@ fn paragraph_wraps_to_the_width_and_height() {
 #[test]
 fn title_bar_colours_follow_the_theme() {
     let d = crate::ui::paint::WTok::of(&DARK).frame();
-    assert_eq!(d, crate::wind::FrameColors { dark: true, caption: [0x1B, 0x1C, 0x20], text: [0xEC, 0xEE, 0xF3], border: [0x1B, 0x1C, 0x20] });
+    assert_eq!(d, crate::wind::FrameColors { dark: true, caption: [0x14, 0x14, 0x14], text: [0xF2, 0xF2, 0xF2], border: [0x14, 0x14, 0x14] });
     let l = crate::ui::paint::WTok::of(&LIGHT).frame();
     assert_eq!(l, crate::wind::FrameColors { dark: false, caption: [0xFA, 0xFA, 0xFC], text: [0x15, 0x17, 0x1E], border: [0xFA, 0xFA, 0xFC] });
     // A light desktop does not turn a dark Rustshot's bar light.

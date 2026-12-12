@@ -82,7 +82,7 @@ pub(super) enum Queued {
 
 /// The acts that export the capture: they wait for Redact.
 pub(super) fn exports(a: Act) -> bool {
-    matches!(a, Act::Copy | Act::Save | Act::SaveAs | Act::SaveDesktop | Act::OpenWith | Act::Upload | Act::Pin | Act::Accept)
+    matches!(a, Act::Copy | Act::Save | Act::SaveAs | Act::SaveDesktop | Act::QuickSave(_) | Act::OpenWith | Act::Pin | Act::Accept)
 }
 
 /// Text mode: the words (capture px, reading order) and the selection.

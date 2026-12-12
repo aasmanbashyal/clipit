@@ -1,15 +1,13 @@
 ; Rustshot NSIS installer (per-user, no admin required).
 ; Build: makensis packaging\installer.nsi   (optionally /DPRODUCT_VERSION=x.y.z)
 ; Output: dist\rustshot-<version>-setup.exe
-; In-app updates run it as "setup.exe /S /RELAUNCH" (see .onInit and
-; .onInstSuccess); interactive installs are unaffected by that path.
+; A silent install can optionally restart the tray app with /S /RELAUNCH.
 !ifndef PRODUCT_VERSION
   !define PRODUCT_VERSION "0.6.7"
 !endif
 !define PRODUCT_NAME "rustshot"
 !define PRODUCT_DISPLAY "Rustshot"
 !define PRODUCT_EXE "rustshot.exe"
-!define PRODUCT_PUBLISHER "PowerNapps"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 
 Unicode true
@@ -63,16 +61,6 @@ UninstPage instfiles
 Section "${PRODUCT_DISPLAY} (required)" SecMain
   SectionIn RO
   SetOutPath "$INSTDIR"
-  ${If} ${Silent}
-    ; Silent update: move the old exe aside (allowed while it runs: the old
-    ; daemon after the wait in .onInit, or a Settings window that started
-    ; this update with the tray icon off) so File succeeds. The next start
-    ; deletes rustshot.exe.old.
-    Delete "$INSTDIR\${PRODUCT_EXE}.old"
-    ${If} ${FileExists} "$INSTDIR\${PRODUCT_EXE}"
-      Rename "$INSTDIR\${PRODUCT_EXE}" "$INSTDIR\${PRODUCT_EXE}.old"
-    ${EndIf}
-  ${EndIf}
   File "..\target\release\${PRODUCT_EXE}"
   File "..\LICENSE"
   File "..\THIRD_PARTY_NOTICES.md"
@@ -90,19 +78,19 @@ Section "${PRODUCT_DISPLAY} (required)" SecMain
   ; The way to Settings with the tray icon off (no background process).
   CreateShortcut "$SMPROGRAMS\${PRODUCT_DISPLAY}\${PRODUCT_DISPLAY} Settings.lnk" "$INSTDIR\${PRODUCT_EXE}" "settings" "$INSTDIR\${PRODUCT_EXE}" 0
   CreateShortcut "$SMPROGRAMS\${PRODUCT_DISPLAY}\Uninstall.lnk" "$INSTDIR\uninstall.exe" "" "$INSTDIR\uninstall.exe" 0
-  ; Settings > Apps > Installed apps. The key name stays "rustshot", so an
-  ; install or update over any older version (the in-app update runs this
-  ; section too) rewrites every value here.
+  ; Keep the original uninstall key so Windows lists only one installation.
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayName" "${PRODUCT_DISPLAY}"
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayVersion" "${PRODUCT_VERSION}"
-  WriteRegStr HKCU "${UNINST_KEY}" "Publisher" "${PRODUCT_PUBLISHER}"
+  DeleteRegValue HKCU "${UNINST_KEY}" "Publisher"
   WriteRegStr HKCU "${UNINST_KEY}" "UninstallString" '"$INSTDIR\uninstall.exe"'
   WriteRegStr HKCU "${UNINST_KEY}" "QuietUninstallString" '"$INSTDIR\uninstall.exe" /S'
   WriteRegStr HKCU "${UNINST_KEY}" "DisplayIcon" "$INSTDIR\${PRODUCT_EXE},0"
   WriteRegStr HKCU "${UNINST_KEY}" "InstallLocation" "$INSTDIR"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLInfoAbout" "https://powernapps.net/r/rustshot"
-  WriteRegStr HKCU "${UNINST_KEY}" "HelpLink" "https://github.com/nappsllc/rustshot/issues"
-  WriteRegStr HKCU "${UNINST_KEY}" "URLUpdateInfo" "https://github.com/nappsllc/rustshot/releases"
+  ; An older installation may have stored upstream links.
+  DeleteRegValue HKCU "${UNINST_KEY}" "URLInfoAbout"
+  DeleteRegValue HKCU "${UNINST_KEY}" "HelpLink"
+  DeleteRegValue HKCU "${UNINST_KEY}" "URLUpdateInfo"
+  ClearErrors
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoModify" 1
   WriteRegDWORD HKCU "${UNINST_KEY}" "NoRepair" 1
   ; What is installed, in KB, measured once the files above are written.
@@ -156,26 +144,27 @@ Function .onInit
       Sleep 100
       IntOp $2 $2 + 1
     ${LoopUntil} $2 >= 100
+    ${If} $0 != 0
+      SetErrorLevel 1
+      Abort "Close Rustshot before installing."
+    ${EndIf}
   ${EndIf}
 FunctionEnd
 
 ; "/S /RELAUNCH": start the new daemon after a successful silent install.
-; "--after-update" makes it wait for (never signal) a still-running old
-; daemon, then exit quietly if that one never goes away.
 Function .onInstSuccess
   ${If} ${Silent}
     ${GetParameters} $0
     ClearErrors
     ${GetOptions} $0 "/RELAUNCH" $1
     ${IfNot} ${Errors}
-      ; "/FORCE": the daemon that updated ran with --force (the tray icon
-      ; off but kept running); the new one does too.
+      ; Preserve an explicit request to run with the tray icon off.
       ClearErrors
       ${GetOptions} $0 "/FORCE" $1
       ${If} ${Errors}
-        Exec '"$INSTDIR\${PRODUCT_EXE}" daemon --after-update'
+        Exec '"$INSTDIR\${PRODUCT_EXE}" daemon'
       ${Else}
-        Exec '"$INSTDIR\${PRODUCT_EXE}" daemon --after-update --force'
+        Exec '"$INSTDIR\${PRODUCT_EXE}" daemon --force'
       ${EndIf}
     ${EndIf}
   ${EndIf}
@@ -194,7 +183,7 @@ Section "-un.Main"
   Delete "$INSTDIR\LICENSE"
   Delete "$INSTDIR\THIRD_PARTY_NOTICES.md"
   Delete "$INSTDIR\NOTICE"
-  ; In-app update downloads (files only; see update_install::update_dir).
+  ; Remove any legacy installer downloads.
   Delete "$LOCALAPPDATA\${PRODUCT_NAME}\update\*"
   RMDir "$LOCALAPPDATA\${PRODUCT_NAME}\update"
   RMDir "$INSTDIR"

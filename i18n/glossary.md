@@ -14,12 +14,12 @@ Languages and tags: [languages.md](languages.md).
 
 **Tone.** Short, plain, calm. State what happened or what to do; no
 exclamation marks, no "please" in buttons, no "successfully", no jokes.
-"Uploaded — link copied", not "Great! Your image was uploaded successfully!".
+For a completed action, a short message such as "Image copied" is enough.
 
 **Case.** Sentence case for everything: buttons, menu items, titles,
-section names ("Copy link after upload", not "Copy Link After Upload").
+section names ("Copy to clipboard after capture").
 Capitalize what your language capitalizes anyway (German nouns), proper
-names (Rustshot, Imgur, GitHub) and the window name **History** where it
+names (Rustshot, GitHub) and the window name **History** where it
 names the window (see §3). A few English strings use title case by
 accident ("Save As…", "Day of Month"): translate them in sentence case.
 
@@ -41,8 +41,8 @@ usually shorter in characters; their glyphs are wider, so still check.
 **Punctuation.**
 - `…` (one character, U+2026) at the end of a button or menu item means
   "opens a dialog or asks for more" ("Set up…", "Clear history…"). Keep it
-  wherever English has it, and do not add it elsewhere. In "Uploading…",
-  "Looking…" it means "in progress": keep it too.
+  wherever English has it, and do not add it elsewhere. In "Looking…"
+  it indicates progress. Keep it there too.
 - `·` (U+00B7) separates parts of one line ("Saved · name.png",
   "Objects · 3"). Keep it, with a space on each side.
 - `›` (U+203A) builds a path through menus or settings ("Settings ›
@@ -94,24 +94,17 @@ What they hold:
 | `{time}`, `{date}`, `{day}`, `{weekday}`, `{month}`, `{year}`, `{length}`, `{left}` | clock time, a formatted date, a day number or a whole day text, an abbreviated weekday/month (from `date.*`), a year, a recording's length, seconds left |
 | `{w}`, `{h}`, `{x}`, `{y}`, `{sw}`, `{sh}` | pixel sizes and positions |
 | `{link}`, `{url}`, `{host}` | a web address or host name |
-| `{bucket}`, `{key_id}` | an S3 bucket name, an access key ID |
-| `{place}` | where a secret is kept: one of the `keystore.*` names |
-| `{what}` | a lower-case noun: `rec.what.system_sound`, `rec.what.microphone`, or an action ("Upload") |
+| `{what}` | a lower-case noun such as `rec.what.system_sound` or `rec.what.microphone` |
 | `{text}`, `{query}`, `{head}` | user text (a text object, a search), a notice's first line |
 | `{format}`, `{fps}`, `{height}`, `{color}`, `{o}`, `{mode}`, `{dll}`, `{asset}`, `{save}`, `{by_hand}` | a file format (PNG), frames per second, video height (1080), a color (`#ff8800`), an opacity, a Unix file mode, a DLL name, a download's file name, a `cam.save_*` fragment, `settings.capture.trim.by_menu` |
 
 **Fragments.** Keys whose English starts in lower case are pieces that
-the app puts into another message (`{e}`, `{why}`, `{what}`, `{place}`,
+the app puts into another message (`{e}`, `{why}`, `{what}`,
 `{save}`, `{by_hand}`), or the words after key caps in the overlay hints
 (`editor.hint.copy` = "copy" after `Enter`). Keep them lower case where
 your language allows, no full stop, and make them read well in **every**
-message that takes them: "Upload failed: {e}", "Could not save {path}:
-{e}". For languages with grammatical case, choose frames that keep the
-inserted noun in the nominative ("Gespeichert in: {place}" rather than
-a construction needing the dative), since `{place}` is the same text in
-"Saved to {place}", "Stored in {place}" and "Not stored; goes to {place}".
-The `keystore.*` names include the article in English ("the macOS
-Keychain"); drop or keep articles to suit those frames.
+message that takes them. For languages with grammatical case, choose
+phrasing that keeps the inserted noun in the nominative.
 
 **Plurals.** Keys with `[one]` / `[other]` in English are counts. Write
 one line per form of your language's `@plural` rule (the table in
@@ -173,7 +166,8 @@ a clock time (`{time}`, formatted by the app) after a day.
 | **pin** / **pin to screen** / **pinned screenshot** | A capture shown in a small always-on-top window that stays on screen; "Close all pins". | Translate as a verb "pin (to the screen)" and a noun for the floating window. Not a pushpin/PIN code. |
 | **History** | (1) The **History window** (the app's list of past captures; window title "Rustshot — History"; Settings section "History"). (2) the history kept ("Keep a history of captures", "Clear history"). | Translate. As the window's name it is a proper name: capitalize it where your language capitalizes names, and use the same word in "Open History", "History settings", "removes it from History". |
 | **History entry** | One capture's record in History. | Translate. |
-| **Edit window** | The separate window that reopens a capture from History with all its objects; its window title is the file name first, "name.png — Rustshot", so the unsaved-changes marker attaches to the file. "Edit" is also the History button. | Translate. Window titles are "Rustshot — <window>" (Settings, History) and "{name} — Rustshot" (Edit), with an em dash in every language. |
+| **Settings** | The window for configuring Rustshot. | Use "Rustshot Settings" with a space between the product name and the translated window name. |
+| **Edit window** | Reopens a capture from History with all its objects. The file name comes first so the unsaved-changes marker attaches to it. | Translate "Edit" on the History button. Keep the window title format "{name} — Rustshot". |
 | **canvas** / **Canvas…** | The Edit window's dialog that adds space around the picture: padding, a background (solid color or presentation), corners, shadow. "No canvas". | Translate as image editors do ("Arbeitsfläche", "zone de travail"). |
 | **presentation (background)** | A canvas background style: the screenshot set on a decorative backdrop for slides and posts. | Translate the adjective/noun meaning "for presenting", not "slideshow". |
 | **padding** | The space the canvas adds on each side. | Translate. |
@@ -181,13 +175,8 @@ a clock time (`{time}`, formatted by the app) after a day.
 | **Save at** / **Screen pixels** / **1×** | The resolution a capture is saved at on HiDPI screens: every physical pixel, or one pixel per logical point (1×), or a custom scale. | Translate "Save at" as a short label ("Speichern mit", "Enregistrer en"). Keep "1×". |
 | **accept** / **Accept on select** | The default action (copy or save, as set) done at once; Enter accepts. | Translate ("übernehmen", "valider"). |
 | **save** / **Save as…** / **Save to Desktop** / **Save to** | Save to the Save to folder; Save as asks where; Desktop = the OS's Desktop folder. | Translate with the OS's words. "Desktop" is the folder name your OS shows. |
-| **copy** / **clipboard** / **Copy link** | Copy the image (or text, or the upload's link) to the clipboard. | Translate with the OS's words. |
-| **upload** / **uploaded** / **Delete upload** | Send a capture to Imgur or S3 and get a link; Delete upload removes it from the server (the link stops working). | Translate ("hochladen"). Keep "Delete upload" distinct from deleting the capture. |
-| **link** | The web address of an upload. | Translate (the common word: Link, lien, enlace). |
+| **copy** / **clipboard** | Copy an image or text to the clipboard. | Translate with the OS's words. |
 | **share** / **share sheet** | The OS's share dialog (Windows, macOS). | Translate with the OS's own word for Share. |
-| **Imgur** | Image hosting service. | Never translate. "Imgur client ID": translate "client ID" only. |
-| **S3** / **S3-compatible** / **S3 storage** | Amazon S3 or any compatible object store (Cloudflare R2, MinIO…). | Keep "S3". Translate "storage", "compatible". |
-| **bucket**, **endpoint**, **region**, **access key ID**, **secret access key**, **key prefix**, **public URL base**, **path-style URLs** | S3 settings, in the provider's terms. | Use the words AWS's own localized console/documentation uses in your language; if it keeps the English word ("Bucket"), keep it. "Cloudflare R2", "r2.dev", "auto" stay as they are. |
 | **tray** / **tray icon** / **menu bar** | The icon in the Windows notification area / Linux tray, the macOS menu bar, and its menu. | Use the term your OS uses in its own UI (Windows: notification area / system tray word of your language). |
 | **shortcut** / **hotkey** / **key binding** | A key combination. English uses "shortcut" (Settings › Shortcuts, "Change shortcuts…") and "hotkey" (messages) for the same thing. | One word for both in your language, the one Windows uses for keyboard shortcuts ("Tastenkombination", "raccourci clavier"). |
 | **global (shortcut)** | Works in every app, Rustshot in the background. | Translate. |
@@ -213,7 +202,7 @@ a clock time (`{time}`, formatted by the app) after a day.
 | **renderer** / **GDI** / **Software** | How the overlay draws. | Translate "renderer", "Software" only if your language translates it; keep "GDI". |
 | **HDR** / **SDR** / **tone-map** | High dynamic range captures and converting them. | Keep HDR/SDR; translate "tone-map" with the imaging term ("Tonemapping" is fine). |
 | **pattern** / **token** (file names) | The file name pattern and its date/time pieces ("Day of Month", "Full Date (%Y-%m-%d)"). | Translate the names; keep every `%Y`, `%m`, `%d` code and the ranges "(01-31)" exactly. |
-| **config.toml**, `rustshot settings`, `rustshot update` | The config file and commands. | Never translate; keep backticks. |
+| **config.toml**, `rustshot settings` | The config file and Settings command. | Keep the spelling and backticks. |
 | **GitHub**, **github.com**, **Wayland**, **X display**, **portal**, **tesseract**, **MJPG**, **IBAN**, **URL**, **IP**, **JPEG**, **PNG**, **MP4**, **GIF**, **RUSTSHOT_DATA_DIR** | Names, formats, technical terms. | Never translate. "portal" (the Linux screen-sharing dialog) may be translated as a common noun. |
 | **Launch at login** (Settings) / **Start at login** (tray) | The same option, two labels. | Translate each; the error messages quote them ("Could not change Launch at login"), so keep each one identical to its label. |
 | **Download language and blur files** | Settings › General: fetch these files from the release when needed. | Translate. |
@@ -233,12 +222,8 @@ your translation of that label, letter for letter:
 | `settings.overlay.redact_style.help` | "Quick Redact", "Solid" = `settings.redact.solid` |
 | `settings.saving.save_at.help` | "History" |
 | `settings.file_names.daily_subfolders.help` | "Save to" = `settings.saving.save_to` |
-| `settings.upload.upload_recordings_automatically.help` | "Copy link" = `history.menu.copy_link` |
-| `settings.s3.used_when` | "Upload › Upload to" = `settings.section.upload` › `settings.upload.upload_to`; "S3-compatible" = `settings.upload.s3` |
-| `settings.s3.public_warning` | "Public URL" = `settings.s3.public_url_base` |
 | `settings.error.autostart` | "Launch at login" = `settings.general.launch_at_login` |
 | `tray.autostart_failed` | "Start at login" = `tray.start_at_login` |
-| `s3.no_secret_for` | "Settings › Upload" |
 | `i18n.downloads_off` | "Settings › General" |
 | `screenclip.guide.steps` | "Open Default apps" = `screenclip.guide.open`; "Choose defaults by link type" (Windows' label) |
 | `settings.keys.group.*` | the action words as in `action.*` / `tip.*` (Undo, Redo, Copy, Save, Share, Pin, Zoom, Rotate, Flip); "Selected objects" as in the Edit window; "Capture" and "UI size" headings are `settings.section.capture` / `settings.overlay.ui_size` |

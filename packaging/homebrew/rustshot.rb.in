@@ -4,7 +4,7 @@ cask "rustshot" do
 
   url "https://github.com/nappsllc/rustshot/releases/download/v#{version}/rustshot-#{version}-macos-universal.dmg"
   name "Rustshot"
-  desc "Screenshot capture with annotation, upload and global hotkeys"
+  desc "Screenshot capture with numbered rectangles, quick save and global hotkeys"
   homepage "https://github.com/nappsllc/rustshot"
 
   depends_on macos: ">= :big_sur"

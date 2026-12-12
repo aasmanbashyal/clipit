@@ -35,8 +35,6 @@ enum Cmd {
     Show(Note, (i32, i32), Theme, Sender<bool>),
     Replace(Note, Sender<bool>),
     Hide(Sender<()>),
-    /// An action finished on another thread (an upload).
-    Later(Note),
     /// Tests: what is up (text, takes clicks, the X window).
     #[cfg(test)]
     Query(Sender<Option<(String, bool, c_ulong)>>),
@@ -53,8 +51,7 @@ fn sender() -> Option<Sender<Cmd>> {
         }
         let (tx, rx) = mpsc::channel();
         let (ok_tx, ok_rx) = mpsc::channel();
-        let me = tx.clone();
-        let spawned = std::thread::Builder::new().name("notice".into()).spawn(move || run(rx, me, ok_tx));
+        let spawned = std::thread::Builder::new().name("notice".into()).spawn(move || run(rx, ok_tx));
         (spawned.is_ok() && ok_rx.recv_timeout(Duration::from_secs(5)).unwrap_or(false)).then(|| Mutex::new(tx))
     });
     tx.as_ref().map(|m| m.lock().unwrap_or_else(|e| e.into_inner()).clone())
@@ -113,10 +110,9 @@ struct State {
     d: Disp,
     win: Win,
     up: Option<Up>,
-    tx: Sender<Cmd>,
 }
 
-fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, ok: Sender<bool>) {
+fn run(rx: Receiver<Cmd>, ok: Sender<bool>) {
     let opened = Disp::open().and_then(|d| {
         let mut win = Win::with_kind(&d, true, None, Kind::Overlay)?;
         win.set_name(TITLE, "NOTIFICATION");
@@ -131,7 +127,7 @@ fn run(rx: Receiver<Cmd>, tx: Sender<Cmd>, ok: Sender<bool>) {
         }
     };
     let _ = ok.send(true);
-    let mut st = State { d, win, up: None, tx };
+    let mut st = State { d, win, up: None };
     loop {
         // Idle: wait for a note; up: tick the fade every 16 ms.
         let cmd = if st.up.is_some() {
@@ -171,11 +167,6 @@ impl State {
             Cmd::Hide(r) => {
                 self.take_down();
                 let _ = r.send(());
-            }
-            Cmd::Later(note) => {
-                if !self.replace(note.clone()) {
-                    crate::tray::notify(&note.text);
-                }
             }
             #[cfg(test)]
             Cmd::Query(r) => {
@@ -251,10 +242,7 @@ impl State {
         let Some(up) = self.up.as_ref() else { return };
         let Some(a) = up.layout.as_ref().and_then(|l| act_at(l, p)) else { return };
         let (note, th) = (up.note.clone(), up.th);
-        let tx = self.tx.clone();
-        match super::run_note_action(&note, a, th, move |n| {
-            let _ = tx.send(Cmd::Later(n));
-        }) {
+        match super::run_note_action(&note, a, th) {
             Next::Keep => {}
             Next::Show(n) => {
                 self.replace(n);
@@ -364,13 +352,13 @@ mod tests {
         let note = |t: &str| Note { ttl: Duration::from_millis(400), ..Note::plain(t, ToastKind::Info) };
         hide();
         assert!(!replace(note("x")), "nothing up yet");
-        assert!(show(note("Uploading\u{2026}"), (10, 10), crate::theme::DARK));
+        assert!(show(note("Saving\u{2026}"), (10, 10), crate::theme::DARK));
         let (text, clicks, win) = query().expect("up");
-        assert_eq!((text.as_str(), clicks), ("Uploading\u{2026}", false), "a plain note lets clicks through");
+        assert_eq!((text.as_str(), clicks), ("Saving\u{2026}", false), "a plain note lets clicks through");
         assert_ne!(win, 0);
-        assert!(replace(note("Link copied \u{b7} i.imgur.com/x.png")));
-        assert_eq!(query().map(|q| q.0).as_deref(), Some("Link copied \u{b7} i.imgur.com/x.png"));
-        let rec = super::super::recording_saved(std::path::Path::new("/tmp/a.gif"), Duration::from_secs(3), 1000, &[], false);
+        assert!(replace(note("Saved example.png")));
+        assert_eq!(query().map(|q| q.0).as_deref(), Some("Saved example.png"));
+        let rec = super::super::recording_saved(std::path::Path::new("/tmp/a.gif"), Duration::from_secs(3), 1000, &[]);
         assert!(replace(rec));
         assert_eq!(query().map(|q| q.1), Some(true), "buttons: it takes clicks");
         hide();

@@ -141,8 +141,8 @@ pub enum Controls {
     /// Minimize, maximize/restore and close: resizable windows (History,
     /// Edit).
     MinMaxClose,
-    /// Minimize and close: fixed-size windows (Settings, the launcher, the
-    /// update dialog). Windows still shows a disabled maximize button
+    /// Minimize and close for fixed-size windows like Settings and the
+    /// launcher. Windows still shows a disabled maximize button
     /// between them, as for every fixed-size window with a minimize box.
     MinClose,
     /// Close only: modal questions (a dialog to the window manager).
@@ -531,7 +531,7 @@ pub fn request(hwnd: Hwnd, drv: &mut dyn Driver) {
     }
 }
 
-/// Idle cadence (hotkey/upload polling, caret blink).
+/// Idle cadence (hotkey polling, caret blink).
 pub const SLOW_TICK_MS: u64 = 150;
 /// Cadence while an animation runs.
 pub const FAST_TICK_MS: u64 = 16;
@@ -615,7 +615,7 @@ pub(crate) fn forget_tick(hwnd: Hwnd) {
 
 /// Test helper: drives `inner` and closes its window once it has drawn a
 /// frame and `ms` have passed since it was created (smoke tests of the
-/// real Settings window and update dialog).
+/// real Settings window).
 #[cfg(all(test, not(target_os = "macos")))]
 pub(crate) struct AutoClose<'a> {
     inner: &'a mut dyn Driver,

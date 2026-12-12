@@ -4,7 +4,7 @@
 //! setups keep their per-monitor scaling.
 //!
 //! The overlay works from its own config ([`UiSize::apply`]); the windows
-//! that have none (Settings, the update dialog, the post-capture notice,
+//! that have none (Settings, the post-capture notice,
 //! macOS' recording bar and camera bubble) read the process-wide value
 //! ([`apply`]), which the daemon sets from the config on start and on
 //! every reload.

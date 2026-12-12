@@ -651,7 +651,7 @@ fn with_slot(hwnd: Hwnd, f: impl FnOnce(&mut WinSlot)) -> bool {
 
 pub use window::{resize, run_window, scale};
 
-/// The decorated window proper (`run_window`: update dialog, Settings).
+/// The decorated window used by Settings and the codec dialog.
 mod window {
     use super::*;
 

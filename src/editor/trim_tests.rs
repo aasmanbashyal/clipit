@@ -318,7 +318,7 @@ fn the_export_has_the_border_and_the_history_original_not() {
 }
 
 /// Settings › Saving "Save at 1×": a 200 % capture goes out at half its
-/// pixels (Copy, Save, Upload, Pin), the history keeps all of them.
+/// pixels (Copy, Save, Pin), the history keeps all of them.
 #[test]
 fn save_at_one_x_halves_the_export_and_the_history_keeps_it_all() {
     let mut s = shot();

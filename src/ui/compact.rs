@@ -47,59 +47,31 @@ pub struct Tok {
     pub key_tx: C4,
 }
 
-const fn hex(v: u32) -> C4 {
-    rgba(v, 1000)
-}
-
 impl Tok {
+    /// Share the window palette with History, Edit and the native title bar.
     pub fn of(th: &Theme) -> Tok {
-        let (ac, acbg, acrg, acfg) = (th.accent, th.accent_bg, th.accent_ring, th.accent_fg);
-        if th.dark {
-            Tok {
-                win: hex(0x1B1C20),
-                side: hex(0x181A1F),
-                sep: rgba(0xFFFFFF, 80),
-                bd: rgba(0xFFFFFF, 90),
-                ic: hex(0xA3A7B3),
-                ich: hex(0xECEEF3),
-                hv: rgba(0xFFFFFF, 60),
-                sf2: rgba(0xFFFFFF, 50),
-                ac,
-                acbg,
-                acrg,
-                acfg,
-                tx: hex(0xECEEF3),
-                tx2: hex(0x9296A3),
-                tx3: hex(0x6C7080),
-                er: hex(0xFF7A7A),
-                er_bg: rgba(0xFF7A7A, 140),
-                tg_off: rgba(0xFFFFFF, 140),
-                key_bg: rgba(0xFFFFFF, 120),
-                key_tx: hex(0xD4D7DF),
-            }
-        } else {
-            Tok {
-                win: hex(0xFAFAFC),
-                side: hex(0xF1F2F5),
-                sep: rgba(0x000000, 80),
-                bd: rgba(0x000000, 90),
-                ic: hex(0x5F6473),
-                ich: hex(0x15171E),
-                hv: rgba(0x000000, 60),
-                sf2: rgba(0x000000, 35),
-                ac,
-                acbg,
-                acrg,
-                acfg,
-                tx: hex(0x15171E),
-                tx2: hex(0x737889),
-                tx3: hex(0x9A9EAB),
-                er: hex(0xD64545),
-                er_bg: rgba(0xD64545, 110),
-                tg_off: rgba(0x000000, 160),
-                key_bg: rgba(0x000000, 70),
-                key_tx: hex(0x3B3F4B),
-            }
+        let w = super::paint::WTok::of(th);
+        Tok {
+            win: w.win,
+            side: w.rail,
+            sep: w.sep,
+            bd: w.bd,
+            ic: w.ic,
+            ich: w.ich,
+            hv: w.hv,
+            sf2: w.sf2,
+            ac: w.ac,
+            acbg: w.acbg,
+            acrg: w.acrg,
+            acfg: w.acfg,
+            tx: w.tx,
+            tx2: w.tx2,
+            tx3: w.tx3,
+            er: w.er,
+            er_bg: w.erbg,
+            tg_off: if th.dark { rgba(0xFFFFFF, 160) } else { rgba(0, 160) },
+            key_bg: w.key_bg,
+            key_tx: w.key_fg,
         }
     }
 }
@@ -261,7 +233,8 @@ impl Ui<'_> {
         let cx = if *on { t.x1() - self.px(9.0) } else { t.x + self.px(9.0) };
         let cy = t.y + t.h / 2.0;
         self.fb.fill_circle(cx, cy + self.px(1.0), kr + self.px(0.5), C4::new(0, 0, 0, 70).fade(k));
-        self.fb.fill_circle(cx, cy, kr, C4::rgb(255, 255, 255).fade(k));
+        let knob = if *on && self.theme.dark { tok.win } else { C4::rgb(255, 255, 255) };
+        self.fb.fill_circle(cx, cy, kr, knob.fade(k));
         if show_focus(self, id) {
             focus_ring(self, t, 9.0);
         }
@@ -322,7 +295,6 @@ impl Ui<'_> {
             let hov = self.hovered(*s);
             if on {
                 fill(self, *s, 5.0, tok.acbg.fade(k));
-                ring(self, *s, 5.0, tok.acrg.fade(k));
             } else if hov {
                 fill(self, *s, 5.0, tok.hv.fade(k));
             }
@@ -450,7 +422,7 @@ impl Ui<'_> {
             fill(self, b, 4.0, tok.ac.fade(k));
             let is = self.px(12.0);
             let o = self.px(2.0);
-            draw_icon(&mut self.fb, "check", b.x + o, b.y + o, is, C4::rgb(0x0E, 0x10, 0x20).fade(k));
+            draw_icon(&mut self.fb, "check", b.x + o, b.y + o, is, C4::rgb(16, 16, 16).fade(k));
         } else {
             let lw = (1.5 * self.k).max(1.0);
             let c = if hov { tok.tx2 } else { tok.tg_off };
@@ -556,7 +528,6 @@ impl Ui<'_> {
             let hov = self.hovered(*r);
             if on {
                 fill(self, *r, 8.0, tok.acbg.fade(f));
-                ring(self, *r, 8.0, tok.acrg.fade(f));
             } else if hov {
                 fill(self, *r, 8.0, tok.hv.fade(f));
             }

@@ -20,7 +20,7 @@ use chrome::ToastKind;
 use toolbar::{Act, Dev, Toolbar};
 use std::sync::atomic::{AtomicI32, Ordering};
 use crate::chan::Receiver;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod toolbar;
@@ -139,8 +139,6 @@ impl Pending {
         Self { record: true, ..Self::editor() }
     }
 }
-
-pub type UploadSlot = Arc<Mutex<Option<Receiver<Result<String, String>>>>>;
 
 /// `base` with `objs` baked in over the whole image (the spotlights dim
 /// all of it), exactly as the overlay exports a selection of that size:
@@ -347,10 +345,8 @@ pub enum Background {
     Forced,
     /// Started for one capture with no daemon around (Win+Shift+S / Print
     /// Screen with the tray icon off): no global hotkeys but the
-    /// while-recording ones, no update check; it quits once the capture
-    /// and everything it opened (pins, Edit and other windows, the
-    /// thumbnail, a recording, an upload) are gone. Turning the tray icon
-    /// on makes it the daemon.
+    /// while-recording ones. It quits when the capture and its windows
+    /// close. Turning on the tray icon makes it the daemon.
     OnDemand,
 }
 
@@ -380,11 +376,10 @@ pub fn run(
     kind: RunKind,
     pending: Option<Pending>,
     exit_code: Arc<AtomicI32>,
-    upload_slot: UploadSlot,
     instance: Option<crate::instance::Guard>,
     bg: Background,
 ) -> i32 {
-    // Settings, the update dialog and the notice follow the UI size too.
+    // Settings and the notice follow the UI size too.
     publish_ui_size(cfg.ui_scale);
     crate::fetch::set_allowed(cfg.download_data);
     if cfg.snap_windows && !cfg!(test) {
@@ -394,10 +389,6 @@ pub fn run(
     #[cfg(windows)]
     if !cfg!(test) {
         crate::hdr::win::warm_up();
-    }
-    // A forced daemon is relaunched forced by an update.
-    if kind == RunKind::Daemon && bg == Background::Forced {
-        crate::update_install::set_forced(true);
     }
     let hot = match kind {
         RunKind::Daemon if bg == Background::OnDemand => Some(Hotkeys::new(&without_globals(&cfg))),
@@ -410,20 +401,11 @@ pub fn run(
         crate::tray::spawn(h.sender(), cfg.show_tray);
     }
     if let Some(h) = &hot {
-        // The update worker asks us to go idle (`RestartWhenIdle`), then to
-        // quit once the new version starts (`Restart`).
-        crate::update_ui::set_quit_sender(h.sender());
         // A save in the Settings window makes us reload the config.
         crate::settings_ui::set_daemon(h.sender());
         // The launcher's Capture comes here.
         crate::launcher::set_daemon(h.sender());
     }
-    let updates = match kind {
-        // Nothing else checks with the tray icon off: one check, if due.
-        RunKind::Daemon if bg == Background::OnDemand => crate::update::spawn_once(cfg.check_updates),
-        RunKind::Daemon => crate::update::spawn_checker(cfg.check_updates),
-        RunKind::OneShot => None,
-    };
     let font = AnnotFont::load();
     let ui_font = Some(fonts::ui_font());
     let mut app = App {
@@ -437,13 +419,7 @@ pub fn run(
         pending,
         st: State::Hidden,
         exit_code,
-        upload_slot,
         ocr: Vec::new(),
-        updates,
-        update_pending: None,
-        restart_pending: false,
-        updating: false,
-        idle_reply: None,
         edits: crate::edit_ui::windows(),
         quit_pending: false,
         font,
@@ -461,7 +437,6 @@ pub fn run(
         // Tests never write the user's history.
         history_root: (!cfg!(test)).then(crate::history::find_root).flatten(),
         last_entry: None,
-        upload_entry: None,
         rec_poster: None,
         trim_job: None,
         scroll: None,
@@ -502,6 +477,8 @@ enum State {
     Hidden,
     /// Interactive editor is up.
     Edit(Box<Edit>),
+    /// The topmost overlay is hidden until Settings closes.
+    Settings(Box<Edit>),
     /// Window is hidden; running export tasks (may show a file dialog).
     Finish(Box<FinishJob>),
 }
@@ -551,10 +528,10 @@ struct HistShot {
 }
 
 /// Whether an export with `tasks` is a capture the history keeps: a
-/// picture that was copied, saved, uploaded or pinned (not Copy text or
+/// picture that was copied, saved or pinned (not Copy text or
 /// the CLI's raw output alone).
 fn history_keeps(tasks: &[Task]) -> bool {
-    tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::Upload | Task::Pin))
+    tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_) | Task::Pin))
 }
 
 struct App {
@@ -573,22 +550,9 @@ struct App {
     pending: Option<Pending>,
     st: State,
     exit_code: Arc<AtomicI32>,
-    upload_slot: UploadSlot,
     /// Copy text: the recognitions in flight (each delivers its result).
     ocr: Vec<OcrJob>,
-    /// Results from the background update checker (daemon only).
-    updates: Option<Receiver<crate::update::Release>>,
-    /// A newer release found; shown in the update dialog once no capture is up.
-    update_pending: Option<crate::update::Release>,
-    /// An installed update asked us to quit (`HotEvent::Restart`); done
-    /// once no capture is open.
-    restart_pending: bool,
-    /// An update is installing (`HotEvent::RestartWhenIdle`): no new capture.
-    updating: bool,
-    /// Told (once) as soon as we are idle; the worker installs only then.
-    idle_reply: Option<crate::chan::Sender<()>>,
-    /// This process's Edit windows: quitting asks those with unsaved
-    /// edits, an update's restart waits for them.
+    /// The process asks about unsaved edits in these windows before quitting.
     edits: &'static crate::edit_ui::Windows,
     /// Quit was asked while Edit windows ask "Save changes?".
     quit_pending: bool,
@@ -615,9 +579,8 @@ struct App {
     wait_pins: bool,
     /// The history folder (`None`: not kept; tests).
     history_root: Option<std::path::PathBuf>,
-    /// The last capture's history entry, and the one whose upload runs.
+    /// The last capture’s history entry.
     last_entry: Option<String>,
-    upload_entry: Option<String>,
     /// The running recording's poster and source, for its entry.
     rec_poster: Option<Box<HistShot>>,
     /// The trim window after a recording (Trim after recording: Ask).
@@ -666,7 +629,7 @@ impl App {
         }
     }
 
-    /// Run hotkey/upload polling and advance the state machine until stable.
+    /// Poll hotkeys and advance the state machine until stable.
     fn pump(&mut self) {
         while let Some(ev) = self.hot.as_mut().and_then(|h| h.poll()) {
             if !self.on_hot(ev) {
@@ -678,7 +641,6 @@ impl App {
             let news = h.take_news();
             tell_hotkey_failures(&news, theme::resolve(&self.cfg));
         }
-        self.poll_upload();
         self.poll_ocr();
         crate::qr_ui::show_done();
         // Text mode's words or Quick Redact's finds arrived.
@@ -689,23 +651,6 @@ impl App {
             self.repaint();
         }
         self.poll_delay();
-        if let Some(rx) = &self.updates {
-            while let Ok(r) = rx.try_recv() {
-                // macOS has no dialog (windows need the main thread): the
-                // release is announced on stderr and in the next capture.
-                #[cfg(target_os = "macos")]
-                eprintln!("Rustshot {} is available — run `rustshot update`", r.version);
-                self.update_pending = Some(r);
-            }
-        }
-        // Never over a capture in progress: the dialog would take its focus.
-        #[cfg(not(target_os = "macos"))]
-        if matches!(self.st, State::Hidden)
-            && self.pending.is_none()
-            && let Some(r) = self.update_pending.take()
-        {
-            crate::update_ui::offer(crate::update_ui::DialogState::Available(r));
-        }
         if self.notice.as_ref().is_some_and(|t| t.expired(Instant::now())) {
             self.notice = None;
         }
@@ -735,6 +680,16 @@ impl App {
                     break;
                 }
                 State::Finish(job) => self.run_finish(*job),
+                State::Settings(mut edit) => {
+                    if crate::settings_ui::is_open() {
+                        self.st = State::Settings(edit);
+                    } else {
+                        edit.painted = None;
+                        self.show_overlay(&edit);
+                        self.st = State::Edit(edit);
+                    }
+                    break;
+                }
                 State::Edit(edit) => {
                     let mut edit = *edit;
                     // Windows only delivers keys to the foreground window;
@@ -763,21 +718,13 @@ impl App {
         }
         // Quitting once the Edit windows have answered.
         self.quit_gate();
-        // An update waits for us to go idle before it installs.
-        self.idle_gate();
-        // An update is restarting us: quit as soon as no capture is open
-        // (never under the user's open capture or export).
-        if self.restart_due() {
-            self.request_exit(0);
-        }
         // On demand, or the tray icon was turned off: gone once the
         // capture and what it opened are.
         if self.leaving() {
             match self.linger(Instant::now()) {
                 Linger::Gone => self.request_exit(0),
                 Linger::Finishing if !self.finishing_said => {
-                    // Only work in the background is left (an upload from an
-                    // Edit window): it finishes first.
+                    // Let background exports finish before the process exits.
                     self.finishing_said = true;
                     say(tr!("editor.finishing"), ToastKind::Info, theme::resolve(&self.cfg), false);
                 }
@@ -791,14 +738,14 @@ impl App {
     }
 
     /// What keeps a [`App::leaving`] run: something open, or only
-    /// background work ([`crate::busy`], a one-off update check), waited
+    /// background work ([`crate::busy`]), waited
     /// for up to [`LINGER_CAP`].
     fn linger(&mut self, now: Instant) -> Linger {
         if self.lingering() {
             self.finishing_since = None;
             return Linger::Open;
         }
-        if crate::busy::count() == 0 && !crate::update::checking() {
+        if crate::busy::count() == 0 {
             return Linger::Gone;
         }
         let since = *self.finishing_since.get_or_insert(now);
@@ -812,8 +759,8 @@ impl App {
     }
 
     /// Something of this process is still up or about to be: a capture,
-    /// recording, export, upload or countdown, a pin, an Edit, History,
-    /// Settings, launcher or update window, the thumbnail or a notice.
+    /// recording, export or countdown, a pin, an Edit, History,
+    /// Settings, the launcher, the thumbnail or a notice.
     fn lingering(&self) -> bool {
         !self.idle()
             || self.delay.active()
@@ -825,11 +772,10 @@ impl App {
             || crate::history_ui::is_open()
             || crate::launcher::is_open()
             || crate::qr_make::is_open()
-            || crate::update_ui::is_open()
     }
 
     /// `rustshot daemon --force` reached this run: an on-demand one
-    /// becomes the daemon (its global hotkeys, the update check), forced
+    /// becomes the daemon (its global hotkeys), forced
     /// (it stays with the tray icon off); a stopping one stays.
     fn become_daemon(&mut self) {
         if self.kind != RunKind::Daemon {
@@ -840,11 +786,9 @@ impl App {
         {
             let failed = h.reload(&self.cfg);
             tell_hotkey_failures(&failed, theme::resolve(&self.cfg));
-            self.updates = crate::update::spawn_checker(self.cfg.check_updates);
         }
         self.bg = Background::Forced;
         self.stopping = false;
-        crate::update_install::set_forced(true);
     }
 
     /// Handle one daemon event; false once we are quitting.
@@ -861,15 +805,6 @@ impl App {
             }
             HotEvent::Relaunch => return self.relaunch(crate::tray::is_visible()),
             HotEvent::BecomeDaemon => self.become_daemon(),
-            HotEvent::Restart => self.restart_pending = true,
-            HotEvent::RestartWhenIdle(reply) => {
-                self.updating = true;
-                self.idle_reply = Some(reply);
-            }
-            HotEvent::RestartAborted => {
-                self.updating = false;
-                self.idle_reply = None;
-            }
             // A file that stopped parsing is not taken as "all defaults".
             HotEvent::ReloadConfig => match crate::config::read_at(&crate::config::config_path()) {
                 Ok(cfg) => self.reload_config(cfg.unwrap_or_default()),
@@ -887,7 +822,6 @@ impl App {
                 self.delay.cancel(&mut self.delay_show);
             }
             HotEvent::Launch(_) if self.rec.is_some() => eprintln!("rustshot: a recording is running; capture ignored"),
-            HotEvent::Launch(_) if self.updating || self.restart_pending => eprintln!("rustshot: an update is installing; capture ignored"),
             HotEvent::Launch(plan) => {
                 self.delay_show.th = theme::resolve(&self.cfg);
                 if let Some(p) = self.delay.start(plan, Instant::now(), &mut self.delay_show) {
@@ -898,18 +832,6 @@ impl App {
                     }
                 }
             }
-            HotEvent::UploadDelete(tag) => match crate::uploads::ask_delete(tag) {
-                Some(n) => {
-                    #[cfg(not(test))]
-                    let at = capture::cursor_pos();
-                    #[cfg(test)]
-                    let at = (0, 0);
-                    if !crate::notice::show(n, at, theme::resolve(&self.cfg)) {
-                        crate::tray::notify(tr!("editor.delete_from_history"));
-                    }
-                }
-                None => crate::tray::notify(tr!("editor.upload_gone")),
-            },
             // History opens over anything (a recording, another window).
             HotEvent::History => crate::history_ui::show(),
             // The pill's buttons from the tray or a while-recording chord.
@@ -937,12 +859,9 @@ impl App {
             {
                 eprintln!("rustshot: a recording is running; capture ignored");
             }
-            // No new capture while an update installs or restarts us.
-            HotEvent::Capture | HotEvent::Record | HotEvent::CaptureFull | HotEvent::CaptureWindow | HotEvent::RepeatLast | HotEvent::CaptureText | HotEvent::ReadQr
-                if self.updating || self.restart_pending =>
-            {
-                eprintln!("rustshot: an update is installing; capture ignored");
-            }
+            // A relaunch or capture hotkey while the gear has paused
+            // the overlay should bring even a minimised Settings back.
+            HotEvent::Capture if matches!(self.st, State::Settings(_)) => open_settings(),
             _ if !matches!(self.st, State::Hidden) => {} // a capture is open
             HotEvent::Capture => self.pending = Some(Pending::editor()),
             HotEvent::CaptureFull => self.pending = Some(Pending::full()),
@@ -959,10 +878,10 @@ impl App {
     /// Rustshot started again (the Start menu, the exe, `rustshot`): a
     /// capture, as always. With the tray icon hidden it is the only way
     /// back in, so it opens Settings; it does too when no capture can
-    /// start now (a recording runs, an update installs), rather than
+    /// start now (a recording runs), rather than
     /// doing nothing. Returns `on_hot`'s "keep running".
     fn relaunch(&mut self, tray_visible: bool) -> bool {
-        let busy = self.rec.is_some() || self.updating || self.restart_pending;
+        let busy = self.rec.is_some();
         if tray_visible && !busy {
             return self.on_hot(HotEvent::Capture);
         }
@@ -971,13 +890,13 @@ impl App {
     }
 
     /// The delayed capture's countdown: its capture once it is due (not
-    /// over an open one, a recording or an update); a one-shot run that
+    /// over an open one or a recording); a one-shot run that
     /// was called off exits (2, as a cancelled capture).
     fn poll_delay(&mut self) {
         if !self.delay.active() {
             return;
         }
-        let busy = !matches!(self.st, State::Hidden) || self.pending.is_some() || self.rec.is_some() || self.updating || self.restart_pending;
+        let busy = !matches!(self.st, State::Hidden) || self.pending.is_some() || self.rec.is_some();
         let now = Instant::now();
         match self.delay.poll(now, &mut self.delay_show) {
             Some(p) if !busy => self.pending = Some(p),
@@ -987,7 +906,7 @@ impl App {
         }
     }
 
-    /// A launch found a capture open (or a recording, an update): say so
+    /// A launch found a capture open (or a recording): say so
     /// over the capture, else in a balloon.
     fn say_capture_open(&mut self) {
         let text = tr!("editor.capture_open");
@@ -1303,7 +1222,6 @@ impl App {
         let code = match end {
             rec_ui::End::Saved { path, warnings } => {
                 println!("saved: {}", path.display());
-                let mut entry = None;
                 if let (Some(root), Some(p)) = (self.history_root.clone(), poster) {
                     let gif = path.extension().is_some_and(|e| e.eq_ignore_ascii_case("gif"));
                     let a = self.rec_area.unwrap_or((0, 0, 0, 0));
@@ -1320,20 +1238,14 @@ impl App {
                         file: Some(path.clone()),
                         ..Default::default()
                     };
-                    entry = crate::history::record_recording(&self.cfg, &root, Some(p.original), meta);
+                    crate::history::record_recording(&self.cfg, &root, Some(p.original), meta);
                 }
                 for w in &warnings {
                     eprintln!("warning: {w}");
                 }
                 if daemon {
                     let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-                    let mut note = crate::notice::recording_saved(&path, length, bytes, &warnings, crate::notice::upload_configured(&self.cfg));
-                    // Upload recordings automatically: the link is ready for Copy link.
-                    if self.cfg.upload_recordings && note.actions.contains(&crate::notice::NoteAct::CopyLink) {
-                        crate::rec_upload::start(&path, entry.clone());
-                    }
-                    // Copy link files its record with the entry.
-                    note.entry = entry;
+                    let note = crate::notice::recording_saved(&path, length, bytes, &warnings);
                     let at = self.rec_area.map_or((0, 0), |a| (a.0 + a.2 as i32 / 2, a.1 + a.3 as i32 / 2));
                     if !crate::notice::show(note, at, theme::resolve(&self.cfg)) {
                         crate::tray::notify_saved(&path, &warnings);
@@ -1435,8 +1347,7 @@ impl App {
     }
 
     /// Take `cfg` (Settings saved it): the next capture uses it, the global
-    /// hotkeys are re-registered and the update checker follows
-    /// `check_updates`. An open capture keeps the config it started with.
+    /// hotkeys are re-registered. An open capture keeps its current settings.
     fn reload_config(&mut self, cfg: Config) {
         // Open windows of this process re-lay themselves out in it.
         crate::i18n::set_language(&cfg.language);
@@ -1445,7 +1356,6 @@ impl App {
                 // The tray icon on again: this run is the daemon now.
                 (Background::OnDemand, true) => {
                     self.bg = Background::Normal;
-                    self.updates = crate::update::spawn_checker(cfg.check_updates);
                 }
                 // Off (Windows): no background process.
                 (Background::Normal, false) if crate::tray::hidden_means_no_daemon() => {
@@ -1465,11 +1375,6 @@ impl App {
                 failed.extend(h.set_recording(&cfg, true));
             }
             tell_hotkey_failures(&failed, theme::resolve(&self.cfg));
-        }
-        if cfg.check_updates != self.cfg.check_updates && self.kind == RunKind::Daemon && self.bg != Background::OnDemand {
-            // A new checker generation: the old one stops before its next
-            // check (and never takes the day's stamp).
-            self.updates = crate::update::spawn_checker(cfg.check_updates);
         }
         // The Record popover starts from the (new) defaults again.
         self.rec_opts = None;
@@ -1493,13 +1398,11 @@ impl App {
         }
     }
 
-    /// No capture, editor, recording or export is open or about to open,
-    /// and no upload is in flight.
+    /// No capture, editor, recording or export is open or about to open.
     fn idle(&self) -> bool {
         matches!(self.st, State::Hidden)
             && self.pending.is_none()
             && self.rec.is_none()
-            && self.upload_slot.lock().unwrap_or_else(|e| e.into_inner()).is_none()
             && self.ocr.is_empty()
             && self.edits.unsaved() == 0
             && self.trim_job.is_none()
@@ -1520,28 +1423,6 @@ impl App {
             crate::edit_ui::QuitGate::Abort => self.quit_pending = false,
             crate::edit_ui::QuitGate::Wait => {}
         }
-    }
-
-    /// Answer a waiting update worker once we are idle. Captures stay
-    /// refused afterwards; if the worker is gone it will not install, so
-    /// they are allowed again.
-    fn idle_gate(&mut self) {
-        if self.idle_reply.is_some() && self.idle() {
-            let reply = self.idle_reply.take().expect("checked");
-            if reply.send(()).is_err() {
-                self.updating = false;
-            }
-        }
-    }
-
-    /// A pending restart may happen now: we are idle. Clears the request
-    /// when it says yes.
-    fn restart_due(&mut self) -> bool {
-        let due = self.restart_pending && self.idle();
-        if due {
-            self.restart_pending = false;
-        }
-        due
     }
 
     /// Timer tick: poll, then report whether the screen needs a new frame
@@ -1590,7 +1471,16 @@ impl App {
         };
         let mut edit = *edit;
         f(self, &mut edit);
-        if edit.done {
+        if std::mem::take(&mut edit.settings_requested) {
+            // The click hides the window before the pointer-up arrives.
+            edit.pressed = None;
+            edit.hover = None;
+            edit.flush_pending(true);
+            wind::set_fast_timer(self.hwnd, false);
+            wind::hide(self.hwnd);
+            self.st = State::Settings(Box::new(edit));
+            open_settings();
+        } else if edit.done {
             let cancelled = edit.cancelled;
             self.finish(&mut edit, cancelled);
         } else {
@@ -1672,12 +1562,6 @@ impl App {
         if !cfg!(test) && self.history_root.is_some() {
             edit.source = crate::history::source::foreground();
         }
-        #[cfg(target_os = "macos")]
-        if let Some(r) = self.update_pending.take() {
-            let mut t = Toast::new(tr!("editor.update_available", version = r.version), ToastKind::Info);
-            t.ttl = 6000.0;
-            edit.notice = Some(t);
-        }
         // The pointer where it is (the magnifier shows there at once),
         // and each monitor's scale (the magnifier's size on mixed DPI).
         #[cfg(not(test))]
@@ -1706,17 +1590,10 @@ impl App {
                 let (x, y) = self.mouse;
                 edit.track_snap(Pt::new(x as f32, y as f32));
             }
+        } else {
+            edit.start_annotation();
         }
-        // Place the overlay at the exact physical rect of the shot (the
-        // window is DPI-aware and borderless, so outer == inner).
-        wind::show_at(
-            self.hwnd,
-            edit.shot.origin.0,
-            edit.shot.origin.1,
-            edit.shot.size.0 as i32,
-            edit.shot.size.1 as i32,
-        );
-        self.focus_tries = 0;
+        self.show_overlay(&edit);
         // The hint's 3 s count from now, the overlay on screen.
         edit.assist.restart_hint(edit.cfg.overlay_hints, Instant::now());
         if edit.done {
@@ -1725,6 +1602,18 @@ impl App {
         } else {
             self.st = State::Edit(Box::new(edit));
         }
+    }
+
+    /// Show or restore the overlay at the exact physical rect of the shot.
+    fn show_overlay(&mut self, edit: &Edit) {
+        wind::show_at(
+            self.hwnd,
+            edit.shot.origin.0,
+            edit.shot.origin.1,
+            edit.shot.size.0 as i32,
+            edit.shot.size.1 as i32,
+        );
+        self.focus_tries = 0;
     }
 
     /// Start the finish sequence: crop now, hide the window, export next
@@ -1910,8 +1799,6 @@ impl App {
         let at = (job.sel_global.0 + job.img.width() as i32 / 2, job.sel_global.1 + job.img.height() as i32 / 2);
         let th = theme::resolve(&job.cfg);
         let entry = job.hist.and_then(|h| self.keep_history(*h, &res, &job.cfg));
-        // Its link goes to the entry once the upload is done.
-        self.upload_entry = entry.clone().filter(|_| res.upload.is_some());
         self.last_entry = entry.clone();
         let img = Arc::new(job.img);
         // Pin to screen: the image where it was captured (at the screen's
@@ -1932,11 +1819,10 @@ impl App {
         // only window left; a one-shot run says it on stdout). A copied or
         // saved screenshot gets the thumbnail card instead (when on).
         if self.kind == RunKind::Daemon {
-            let up = res.upload.is_some();
             let note = job
                 .cfg
                 .show_thumbnail
-                .then(|| crate::notice::thumbnail(&res.done, up, img.clone(), job.sel_global, entry.clone())
+                .then(|| crate::notice::thumbnail(&res.done, img.clone(), job.sel_global, entry.clone())
                 .map(|mut n| {
                     if let Some(t) = n.thumb.as_mut() {
                         t.pin = thumb_pin.clone();
@@ -1944,12 +1830,11 @@ impl App {
                     n
                 }))
                 .flatten()
-                .or_else(|| crate::notice::compose(&res.done, up).map(|n| crate::notice::with_edit(n, entry.clone())));
+                .or_else(|| crate::notice::compose(&res.done).map(|n| crate::notice::with_edit(n, entry.clone())));
             if let Some(note) = note {
                 crate::notice::show(note, at, th);
             }
         }
-        *self.upload_slot.lock().unwrap() = res.upload;
         if job.tasks.contains(&Task::Qr) {
             match self.kind {
                 RunKind::Daemon => crate::qr_ui::spawn(Arc::unwrap_or_clone(img.clone()), at, th),
@@ -2018,50 +1903,6 @@ impl App {
             } else if !crate::notice::show(note, at, th) {
                 crate::tray::notify(&text);
             }
-        }
-    }
-
-    /// An upload finished: copy its link and say so. A capture's overlay
-    /// is hidden once it is exported, so the daemon says it in the
-    /// notice still showing "Uploading…", or in a tray balloon once that
-    /// is gone; only over a newer capture is it the overlay's toast.
-    fn poll_upload(&mut self) {
-        let slot = self.upload_slot.clone();
-        let mut guard = slot.lock().unwrap();
-        let Some(rx) = guard.take() else { return };
-        let res = match rx.try_recv() {
-            Ok(res) => res,
-            Err(crate::chan::TryRecvError::Empty) => {
-                *guard = Some(rx);
-                return;
-            }
-            Err(crate::chan::TryRecvError::Disconnected) => return,
-        };
-        let (text, kind, copied) = match &res {
-            Ok(url) => {
-                println!("uploaded: {url}");
-                // Its record: the entry's meta, or uploads.json.
-                let id = self.upload_entry.take();
-                let entry = self.history_root.as_deref().zip(id.as_deref());
-                if !cfg!(test) {
-                    crate::uploads::finished(url, entry);
-                }
-                let copied = self.cfg.copy_url_after_upload
-                    && export::copy_text_to_clipboard(url)
-                        .map_err(|e| eprintln!("warning: could not copy URL: {e:#}"))
-                        .is_ok();
-                let head = if copied { tr!("editor.uploaded_copied") } else { tr!("editor.uploaded") };
-                (format!("{head}\n{url}"), ToastKind::Success, copied)
-            }
-            Err(e) => {
-                eprintln!("error: upload failed: {e}");
-                (crate::notice::refused_text(e).unwrap_or_else(|| tr!("editor.upload_failed", e)), ToastKind::Error, false)
-            }
-        };
-        if matches!(self.st, State::Edit(_)) || self.one_shot() {
-            self.notice = Some(Toast::new(text.replace('\n', " "), kind));
-        } else if !crate::notice::replace(crate::notice::upload_note(&res, copied)) {
-            crate::tray::notify(&text);
         }
     }
 
@@ -2445,6 +2286,7 @@ fn act_of(a: Action) -> Option<Act> {
         Action::ToolLine => Act::Tool(Tool::Line),
         Action::ToolArrow => Act::Tool(Tool::Arrow),
         Action::ToolRectangle => Act::Tool(Tool::Rect),
+        Action::ToolNumberedRectangle => Act::Tool(Tool::NumberedRect),
         Action::ToolCircle => Act::Tool(Tool::Ellipse),
         Action::ToolMarker => Act::Tool(Tool::Marker),
         Action::ToolText => Act::Tool(Tool::Text),
@@ -2473,12 +2315,14 @@ fn act_of(a: Action) -> Option<Act> {
         Action::CopyText => Act::CopyText,
         Action::Save => Act::Save,
         Action::SaveAs => Act::SaveAs,
+        Action::SavePersonal => Act::QuickSave(crate::export::QuickFolder::Personal),
+        Action::SaveAngelswing => Act::QuickSave(crate::export::QuickFolder::Angelswing),
+        Action::SavePrompts => Act::QuickSave(crate::export::QuickFolder::Prompts),
         Action::SaveDesktop => Act::SaveDesktop,
         Action::OpenWith => Act::OpenWith,
         // No share sheet on Linux: the key does nothing there.
         Action::Share if !crate::share::supported() => return None,
         Action::Share => Act::Share,
-        Action::Upload => Act::Upload,
         Action::Pin => Act::Pin,
         Action::Trim => Act::Trim,
         Action::Undo => Act::Undo,
@@ -2513,6 +2357,7 @@ enum Tool {
     Line,
     Arrow,
     Rect,
+    NumberedRect,
     Ellipse,
     Marker,
     Text,
@@ -3084,6 +2929,7 @@ struct Edit {
     /// Scrolling capture asked (the size label menu, Shift+S): it starts
     /// once the overlay is hidden.
     scroll_start: bool,
+    settings_requested: bool,
     done: bool,
     cancelled: bool,
     dirty: bool,
@@ -3185,6 +3031,7 @@ impl Edit {
             slot_hold: None,
             rec,
             scroll_start: false,
+            settings_requested: false,
             done: false,
             cancelled: false,
             dirty: false,
@@ -3253,10 +3100,21 @@ impl Edit {
         compose::spot_area(self.sel, self.shot.size)
     }
 
-    /// The spotlights' area moved since the bake (the selection changed
-    /// under them): the bake is behind.
-    fn spots_stale(&self) -> bool {
-        self.baked_area != self.spot_area() && self.objects.iter().any(Obj::is_spot)
+    fn annotation_area(&self) -> FRect {
+        let (w, h) = self.shot.size;
+        self.snip.crop.or(self.sel).unwrap_or(FRect { x: 0.0, y: 0.0, w: w as f32, h: h as f32 })
+    }
+
+    fn fit_badges(&mut self) {
+        let area = self.annotation_area();
+        for obj in &mut self.objects {
+            obj.fit_badge(area);
+        }
+    }
+
+    /// A moved selection can change both the spotlight and label placement.
+    fn area_stale(&self) -> bool {
+        self.baked_area != self.spot_area() && self.objects.iter().any(|o| o.is_spot() || matches!(o, Obj::NumberedRect { .. }))
     }
 
     /// The capture with committed objects baked in.
@@ -3267,6 +3125,7 @@ impl Edit {
     /// Bake the objects into `composed` where they changed; returns the
     /// rects re-baked (`None`: maybe everywhere).
     fn rebuild(&mut self) -> Option<Vec<compose::PxRect>> {
+        self.fit_badges();
         let area = self.spot_area();
         #[cfg(windows)]
         if let Some(scr) = self.gdi.as_mut() {
@@ -3332,6 +3191,7 @@ impl Edit {
     }
 
     fn push_history(&mut self) {
+        self.fit_badges();
         self.hist.truncate(self.hi + 1);
         self.hist.push(self.objects.clone());
         // The Edit window's crop steps with the objects.
@@ -3405,6 +3265,24 @@ impl Edit {
         self.tool.unwrap_or(self.last_tool)
     }
 
+    /// Only a fresh, editable screenshot gets the user's starting tool.
+    /// Resizing, moving, and switching tools remain entirely manual.
+    fn start_annotation(&mut self) {
+        if self.done || self.rec.open || self.rec.mode || self.host.is_some() || self.tool.is_some()
+            || self.sel.is_none_or(|r| r.is_trivial())
+        {
+            return;
+        }
+        let tool = match self.cfg.start_tool.as_str() {
+            "rectangle" => Tool::Rect,
+            "numbered_rectangle" => Tool::NumberedRect,
+            "number" => Tool::Counter,
+            _ => return,
+        };
+        self.tool = Some(tool);
+        self.last_tool = tool;
+    }
+
     /// The current tool's color.
     fn color(&self) -> C4 {
         self.mem.color(self.cur_tool())
@@ -3464,6 +3342,12 @@ impl Edit {
             },
             Tool::Line => Obj::Line { a, b, color: c, width: w },
             Tool::Arrow => Obj::Arrow { a, b, color: c, width: w },
+            Tool::NumberedRect => {
+                let r = FRect::from_pts(a, b);
+                let n = self.next_counter();
+                let badge = crate::objects::numbered::badge_rect(r, n, w, self.annotation_area());
+                Obj::NumberedRect { r, badge, n, color: c, width: w }
+            }
             Tool::Rect if self.mem.fill(tool) => Obj::RectFill { r: FRect::from_pts(a, b), color: c, width: w },
             Tool::Rect => Obj::Rect {
                 r: FRect::from_pts(a, b),
@@ -3523,6 +3407,7 @@ impl Edit {
             | Some(Obj::Arrow { a, b, .. })
             | Some(Obj::Marker { a, b, .. }) => (a.x - b.x).hypot(a.y - b.y) >= 2.0,
             Some(Obj::Rect { r, .. })
+            | Some(Obj::NumberedRect { r, .. })
             | Some(Obj::Ellipse { r, .. })
             | Some(Obj::RectFill { r, .. })
             | Some(Obj::EllipseFill { r, .. })
@@ -3824,6 +3709,8 @@ fn end_interaction(edit: &mut Edit) {
                     if edit.accept_on_select {
                         edit.done = true;
                         edit.cancelled = false;
+                    } else {
+                        edit.start_annotation();
                     }
                 }
                 return;
@@ -3852,8 +3739,8 @@ fn end_interaction(edit: &mut Edit) {
             if edit.accept_on_select {
                 edit.done = true;
                 edit.cancelled = false;
-            } else if window {
-                edit.accept_new_region();
+            } else if !window || !edit.accept_new_region() {
+                edit.start_annotation();
             }
         }
         // A window's or a monitor's area moved or resized: a region now.
@@ -4314,44 +4201,6 @@ mod tests {
         preview_app_with(th, sel, synthetic_shot())
     }
 
-    /// An update's restart never quits under an open capture: it waits
-    /// until the editor is hidden again.
-    #[test]
-    fn restart_waits_for_the_open_capture() {
-        let mut app = preview_app(theme::DARK, None);
-        assert!(!app.restart_due(), "nothing asked");
-        app.restart_pending = true;
-        assert!(!app.restart_due(), "capture open");
-        assert!(app.restart_pending);
-        app.st = State::Hidden;
-        app.pending = Some(Pending::editor());
-        assert!(!app.restart_due(), "capture about to open");
-        app.pending = None;
-        assert!(app.restart_due(), "idle: quit now");
-        assert!(!app.restart_pending && !app.restart_due(), "once");
-    }
-
-    /// An Edit window with unsaved edits holds an update's restart (and
-    /// its install) until it is saved or closed; one without does not.
-    #[test]
-    fn restart_waits_for_unsaved_edit_windows() {
-        let mut app = preview_app(theme::DARK, None);
-        app.st = State::Hidden;
-        let clean = app.edits.add_for_tests("2026-10-05/143200", false);
-        let dirty = app.edits.add_for_tests("2026-10-05/143300", true);
-        app.restart_pending = true;
-        assert!(!app.restart_due(), "unsaved edits");
-        let (tx, rx) = crate::chan::channel();
-        app.idle_reply = Some(tx);
-        app.idle_gate();
-        assert!(rx.try_recv().is_err(), "no install meanwhile");
-        dirty.store(false, Ordering::SeqCst); // saved
-        app.idle_gate();
-        assert_eq!(rx.try_recv(), Ok(()));
-        assert!(app.restart_due(), "saved: restart");
-        drop(clean);
-    }
-
     /// Quit asks the Edit windows with unsaved edits and waits for their
     /// answers: done once none is left, given up on Cancel; with none
     /// unsaved it quits at once.
@@ -4388,60 +4237,22 @@ mod tests {
         assert!(!app.on_hot(HotEvent::Quit));
     }
 
-    /// An upload still in flight keeps the daemon from being idle.
-    pub(super) fn upload_in_flight(app: &App) -> crate::chan::Sender<Result<String, String>> {
-        let (tx, rx) = crate::chan::channel();
-        *app.upload_slot.lock().unwrap() = Some(rx);
-        tx
-    }
-
     /// A Settings save: the next capture uses the new config (the open one
-    /// keeps its own) and the update checker follows `check_updates`.
+    /// keeps its own).
     #[test]
     fn reload_takes_the_new_config() {
         let mut app = preview_app(theme::DARK, None);
         app.kind = RunKind::Daemon;
-        let (_tx, rx) = crate::chan::channel();
-        app.updates = Some(rx);
-        let cfg = Config { save_format: "jpg".into(), check_updates: false, ..Config::default() };
+        let cfg = Config { save_format: "jpg".into(), ..Config::default() };
         app.reload_config(cfg.clone());
         assert_eq!(app.cfg, cfg);
-        assert!(app.updates.is_none(), "checker stopped");
         let State::Edit(edit) = &app.st else { panic!("capture still open") };
         assert_eq!(edit.cfg.save_format, "png");
     }
 
-    /// The update worker installs only once no capture, editor or upload
-    /// runs; from its request on no new capture starts.
-    #[test]
-    fn idle_gate_waits_for_capture_and_upload() {
-        let mut app = preview_app(theme::DARK, None); // a capture is open
-        let (tx, rx) = crate::chan::channel();
-        assert!(app.on_hot(HotEvent::RestartWhenIdle(tx)));
-        app.idle_gate();
-        assert!(rx.try_recv().is_err(), "capture open: no reply");
-        app.st = State::Hidden;
-        let up = upload_in_flight(&app);
-        app.idle_gate();
-        assert!(rx.try_recv().is_err(), "upload in flight: no reply");
-        up.send(Err("offline".into())).unwrap();
-        app.poll_upload();
-        app.idle_gate();
-        assert_eq!(rx.try_recv(), Ok(()), "idle: reply");
-        app.idle_gate();
-        assert!(rx.try_recv().is_err(), "reply once");
-        // From now on until the exit a capture is refused.
-        assert!(app.on_hot(HotEvent::Capture));
-        assert!(app.pending.is_none(), "capture refused after the gate");
-        // The install failed: captures work again.
-        assert!(app.on_hot(HotEvent::RestartAborted));
-        assert!(app.on_hot(HotEvent::Capture));
-        assert!(app.pending.is_some());
-    }
-
     /// Rustshot started again: a capture while the tray icon shows;
     /// Settings when it is hidden (the way back in) or when no capture can
-    /// start (an update installs) — never nothing.
+    /// start during recording.
     #[test]
     fn relaunch_captures_or_opens_settings() {
         let opened = || super::SETTINGS_OPENED.with(|n| n.get());
@@ -4455,7 +4266,7 @@ mod tests {
         assert!(app.relaunch(false));
         assert!(app.pending.is_none(), "tray icon hidden: no capture");
         assert_eq!(opened(), before + 1, "Settings instead");
-        app.updating = true;
+        app.rec = Some(rec_ui::Run::fake(false, false, Instant::now()));
         assert!(app.relaunch(true));
         assert!(app.pending.is_none());
         assert_eq!(opened(), before + 2, "no capture now: Settings, not nothing");
@@ -4469,7 +4280,6 @@ mod tests {
     fn on_demand_runs_quit_once_nothing_is_left() {
         let mut app = preview_app(theme::DARK, None);
         app.kind = RunKind::Daemon;
-        app.cfg.check_updates = false;
         app.st = State::Hidden;
         assert!(!app.leaving(), "the daemon stays");
         app.bg = Background::OnDemand;
@@ -4486,7 +4296,7 @@ mod tests {
         let _ = app.delay.cancel(&mut app.delay_show);
         assert!(!app.lingering());
         // The tray icon on again: the daemon from now on.
-        let on = Config { check_updates: false, ..app.cfg.clone() };
+        let on = app.cfg.clone();
         app.reload_config(Config { show_tray: true, ..on.clone() });
         assert_eq!(app.bg, Background::Normal);
         assert!(!app.leaving());
@@ -4504,14 +4314,13 @@ mod tests {
         assert_eq!(c.shortcuts, Config::default().shortcuts, "the while-recording chords stay");
     }
 
-    /// Leaving with only background work left (an Edit window's upload):
+    /// Leaving with only background work left (an Edit window's export):
     /// it waits, says so once, and gives up after the cap. `--force`
     /// makes an on-demand run the forced daemon.
     #[test]
     fn leaving_waits_for_background_work() {
         let mut app = preview_app(theme::DARK, None);
         app.kind = RunKind::Daemon;
-        app.cfg.check_updates = false;
         app.st = State::Hidden;
         app.bg = Background::OnDemand;
         let (go, wait) = crate::chan::channel::<()>();
@@ -4532,41 +4341,6 @@ mod tests {
         app.become_daemon();
         assert_eq!(app.bg, Background::Forced);
         assert!(!app.leaving());
-        crate::update_install::set_forced(false);
-    }
-
-    /// A capture asked while the worker waits is refused too (it would
-    /// keep the daemon busy); a reply nobody reads lifts the gate.
-    #[test]
-    fn idle_gate_refuses_captures_while_waiting() {
-        let mut app = preview_app(theme::DARK, None);
-        app.st = State::Hidden;
-        let (tx, rx) = crate::chan::channel();
-        app.pending = Some(Pending::editor()); // a capture about to open
-        app.on_hot(HotEvent::RestartWhenIdle(tx));
-        app.idle_gate();
-        assert!(rx.try_recv().is_err(), "capture about to open: no reply");
-        app.pending = None;
-        app.on_hot(HotEvent::Capture);
-        assert!(app.pending.is_none(), "refused while waiting");
-        drop(rx); // the worker gave up
-        app.idle_gate();
-        assert!(app.idle_reply.is_none() && !app.updating);
-        app.on_hot(HotEvent::Capture);
-        assert!(app.pending.is_some());
-    }
-
-    /// `Restart` sets the flag; a capture is ignored while it is pending.
-    #[test]
-    fn restart_event_sets_the_flag_and_refuses_captures() {
-        let mut app = preview_app(theme::DARK, None);
-        app.st = State::Hidden;
-        assert!(app.on_hot(HotEvent::Restart));
-        assert!(app.restart_pending);
-        assert!(app.on_hot(HotEvent::Capture));
-        assert!(app.pending.is_none());
-        let _up = upload_in_flight(&app);
-        assert!(!app.restart_due(), "upload in flight");
     }
 
     pub(super) fn preview_app_with(th: Theme, sel: Option<FRect>, shot: Shot) -> App {
@@ -4589,13 +4363,7 @@ mod tests {
             pending: None,
             st: State::Edit(Box::new(edit)),
             exit_code: Arc::new(AtomicI32::new(0)),
-            upload_slot: Arc::new(Mutex::new(None)),
             ocr: Vec::new(),
-            updates: None,
-            update_pending: None,
-            restart_pending: false,
-            updating: false,
-            idle_reply: None,
             edits: Box::leak(Box::new(crate::edit_ui::Windows::new())),
             quit_pending: false,
             font,
@@ -4612,7 +4380,6 @@ mod tests {
             wait_pins: false,
             history_root: None,
             last_entry: None,
-            upload_entry: None,
             rec_poster: None,
             trim_job: None,
             scroll: None,
@@ -4858,7 +4625,7 @@ mod tests {
         };
         for (name, th, sel, act) in [
             ("dark-tooltip-redo.png", theme::DARK, big, Act::Redo),
-            ("light-tooltip-save.png", theme::LIGHT, big, Act::Save),
+            ("light-tooltip-copy.png", theme::LIGHT, big, Act::Copy),
             ("dark-tooltip-edge.png", theme::DARK, FRect { x: 1036.0, y: 4.0, w: 400.0, h: 200.0 }, Act::Exit),
             ("light-tooltip-edge-left.png", theme::LIGHT, FRect { x: 4.0, y: 700.0, w: 300.0, h: 196.0 }, Act::Undo),
         ] {
@@ -5217,7 +4984,7 @@ mod tests {
             t.snap(t.target());
         }
         assert!(!stale(e, None, now), "settled");
-        let mut toast = Toast::new("Uploaded", ToastKind::Success);
+        let mut toast = Toast::new("Saved", ToastKind::Success);
         toast.at = now - Duration::from_millis(500);
         assert!(stale(e, Some(&toast), now), "set between frames, age > 120 ms");
         e.toast_drawn = Some(toast.at);
@@ -5412,7 +5179,7 @@ mod tests {
         v.push(("text", app));
         let sel = FRect { x: 100.0, y: 700.0, w: 800.0, h: 180.0 };
         let mut app = preview_app_with(theme::DARK, Some(sel), two_monitor_shot());
-        let mut toast = Toast::new("Uploaded https://example.com/a-rather-long-url-that-runs-on", ToastKind::Success);
+        let mut toast = Toast::new("Saved a-screenshot-with-a-long-name-that-runs-on.png", ToastKind::Success);
         toast.at = Instant::now() - Duration::from_millis(500);
         app.notice = Some(toast);
         v.push(("two monitors", app));
@@ -5778,7 +5545,7 @@ mod tests {
         });
         assert_dirty_covers(&mut app, "toast cleared", |app| edit_of(app).notice = None);
         assert_dirty_covers(&mut app, "app toast", |app| {
-            let mut t = Toast::new("Uploaded https://example.com/x", ToastKind::Success);
+            let mut t = Toast::new("Saved Screenshot.png", ToastKind::Success);
             t.at = Instant::now() - Duration::from_millis(500);
             app.notice = Some(t);
         });

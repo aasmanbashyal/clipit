@@ -59,6 +59,12 @@ pub fn sanitize(o: &mut Obj) {
             cp(b);
         }
         Obj::Path { pts, .. } | Obj::MarkerPath { pts, .. } => pts.iter_mut().for_each(cp),
+        Obj::NumberedRect { r, badge, .. } => {
+            cr(r);
+            cr(badge);
+            badge.h = badge.h.clamp(1.0, 120.0);
+            badge.w = badge.w.clamp(1.0, 640.0);
+        }
         Obj::Rect { r, .. }
         | Obj::Ellipse { r, .. }
         | Obj::RectFill { r, .. }
@@ -138,6 +144,7 @@ pub fn sel_box(o: &Obj, font: Option<&AnnotFont>) -> Option<FRect> {
         | Obj::Blur { r, .. }
         | Obj::Invert { r }
         | Obj::Spotlight { r }
+        | Obj::NumberedRect { r, .. }
         | Obj::Callout { r, .. } => Some(*r),
         Obj::Text { pos, text, size, fmt, .. } => {
             let (w, h) = font.map_or((size * text.len() as f32 * 0.5, size * 1.2), |f| {
@@ -163,7 +170,8 @@ pub fn hit(o: &Obj, p: Pt, tol: f32, font: Option<&AnnotFont>) -> bool {
             pts.windows(2).any(|s| dist_seg(p, s[0], s[1]) <= width / 2.0 + tol)
                 || (pts.len() == 1 && dist_seg(p, pts[0], pts[0]) <= width / 2.0 + tol)
         }
-        Obj::Rect { r, width, .. } => {
+        Obj::NumberedRect { badge, .. } if inside(*badge, p, tol) => true,
+        Obj::NumberedRect { r, width, .. } | Obj::Rect { r, width, .. } => {
             let m = width / 2.0 + tol;
             inside(*r, p, m) && !inside(FRect { x: r.x + m, y: r.y + m, w: r.w - 2.0 * m, h: r.h - 2.0 * m }, p, 0.0)
         }
@@ -243,6 +251,12 @@ pub fn translate(o: &mut Obj, dx: f32, dy: f32) {
             mv(b, dx, dy);
         }
         Obj::Path { pts, .. } | Obj::MarkerPath { pts, .. } => pts.iter_mut().for_each(|p| mv(p, dx, dy)),
+        Obj::NumberedRect { r, badge, .. } => {
+            for b in [r, badge] {
+                b.x += dx;
+                b.y += dy;
+            }
+        }
         Obj::Rect { r, .. }
         | Obj::Ellipse { r, .. }
         | Obj::RectFill { r, .. }
@@ -298,6 +312,12 @@ pub fn map_box(o: &mut Obj, from: FRect, to: FRect) {
             m(b);
         }
         Obj::Path { pts, .. } | Obj::MarkerPath { pts, .. } => pts.iter_mut().for_each(m),
+        Obj::NumberedRect { r, badge, .. } => {
+            let (x, y) = (r.x1(), r.y);
+            mr(r);
+            badge.x += r.x1() - x;
+            badge.y += r.y - y;
+        }
         Obj::Rect { r, .. }
         | Obj::Ellipse { r, .. }
         | Obj::RectFill { r, .. }
@@ -336,6 +356,7 @@ pub fn color(o: &Obj) -> Option<C4> {
         Obj::Line { color, .. }
         | Obj::Arrow { color, .. }
         | Obj::Rect { color, .. }
+        | Obj::NumberedRect { color, .. }
         | Obj::Ellipse { color, .. }
         | Obj::Path { color, .. }
         | Obj::Marker { color, .. }
@@ -357,6 +378,7 @@ pub fn set_color(o: &mut Obj, c: C4) {
         Obj::Line { color, .. }
         | Obj::Arrow { color, .. }
         | Obj::Rect { color, .. }
+        | Obj::NumberedRect { color, .. }
         | Obj::Ellipse { color, .. }
         | Obj::Path { color, .. }
         | Obj::Text { color, .. }
@@ -376,6 +398,7 @@ pub fn size(o: &Obj) -> Option<f32> {
         Obj::Line { width, .. }
         | Obj::Arrow { width, .. }
         | Obj::Rect { width, .. }
+        | Obj::NumberedRect { width, .. }
         | Obj::Ellipse { width, .. }
         | Obj::Path { width, .. }
         | Obj::Marker { width, .. }
@@ -396,6 +419,7 @@ pub fn set_size(o: &mut Obj, v: f32) {
         Obj::Line { width, .. }
         | Obj::Arrow { width, .. }
         | Obj::Rect { width, .. }
+        | Obj::NumberedRect { width, .. }
         | Obj::Ellipse { width, .. }
         | Obj::Path { width, .. }
         | Obj::Marker { width, .. }
@@ -467,6 +491,7 @@ pub fn faded(o: &Obj, k: f32) -> Option<Obj> {
         Obj::Line { color, .. }
         | Obj::Arrow { color, .. }
         | Obj::Rect { color, .. }
+        | Obj::NumberedRect { color, .. }
         | Obj::Ellipse { color, .. }
         | Obj::Path { color, .. }
         | Obj::Marker { color, .. }

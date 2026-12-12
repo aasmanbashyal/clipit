@@ -1,10 +1,6 @@
 # 0.6.5 checks, dot-sourced by test.ps1 and run on the portable exe:
-# - Settings > About has no links row: from the rail (posted Tab, End),
-#   Tab goes round the About page back to the rail; the controls it
-#   reaches include powernapps.net (link_powernapps) and none of the old
-#   links (link_0 .. link_5: Website, Source on GitHub, Report an issue,
-#   What's new, Licenses). out\v065-about.png shows the page (and its
-#   footer, "2026 PowerNapps - by Denis Platonov - Apache-2.0").
+# - The About page has no upstream links, update action or promotional footer.
+#   Check keyboard traversal and save a visual reference to out\v065-about.png.
 # - Several hotkeys in use by another app: this PowerShell process holds
 #   4, then 8 unusual chords (RegisterHotKey, Ctrl+Alt+Shift+F1 .. F8); a
 #   daemon of an isolated instance whose slots want them opens Settings
@@ -108,7 +104,7 @@ function V65Round($h, $focus, $max = 40) {
 function V65Config($appdata, $save, $chords) {
     $esc = $save.Replace('\', '\\')
     $slots = @('capture_hotkey', 'quit_hotkey', 'record_hotkey', 'capture_full_hotkey', 'capture_window_hotkey', 'repeat_hotkey', 'capture_text_hotkey', 'history_hotkey', 'read_qr_hotkey')
-    $lines = @("save_path = `"$esc`"", 'theme = "dark"', 'history = false', 'check_updates = false', 'show_thumbnail = false', 'screenclip_hint = false')
+    $lines = @("save_path = `"$esc`"", 'theme = "dark"', 'history = false', 'show_thumbnail = false', 'screenclip_hint = false')
     for ($i = 0; $i -lt $slots.Count; $i++) { $c = if ($i -lt $chords.Count) { $chords[$i] } else { '' }; $lines += "$($slots[$i]) = `"$c`"" }
     Set-Content "$appdata\rustshot\config.toml" ($lines -join "`n")
 }
@@ -121,7 +117,7 @@ function Checks065($exe) {
     $focus = "$root\focus.txt"
     $vars = @{ APPDATA = $appdata; LOCALAPPDATA = $local; RUSTSHOT_INSTANCE = 'sbx-065'; RUSTSHOT_TEST_FOCUS_FILE = $focus }
 
-    # ------------------------------------------------ Settings > About: no links row, powernapps.net stays
+    # Settings > About should expose only local build details.
     V65Config $appdata $save @('Ctrl+Alt+Shift+F11', 'Ctrl+Alt+Shift+F10')
     $s = OpenSettings $exe $vars '065-about'
     $onRail = $s.h -ne [IntPtr]::Zero -and (TabTo $s.h $focus 'rail')
@@ -130,11 +126,11 @@ function Checks065($exe) {
         [V3]::PostKey($s.h, 0x23); Start-Sleep 1   # End: About
         $null = WinShot $s.h 'v065-about'
         $ids = V65Round $s.h $focus
-        $pn = [V50]::Id('link_powernapps')
-        $old = @(0..5 | ForEach-Object { [V50]::Id("link_$_") })
-        $hits = @($ids | Where-Object { $old -contains $_ })
-        Check 'v065 about: Tab round About reaches powernapps.net (link_powernapps)' ($ids -contains $pn) "reached $($ids.Count): $($ids -join ',')"
-        Check 'v065 about: ... and no links row (none of link_0 .. link_5: Website, GitHub, Report an issue, What''s new, Licenses; out\v065-about.png)' ($hits.Count -eq 0 -and $ids.Count -gt 0) "old links reached=$($hits.Count)"
+        $removed = @(0..5 | ForEach-Object { [V50]::Id("link_$_") })
+        $removed += [V50]::Id('link_powernapps')
+        $removed += [V50]::Id('check_updates_now')
+        $hits = @($ids | Where-Object { $removed -contains $_ })
+        Check 'About has no links or update button' ($hits.Count -eq 0 -and $ids.Count -gt 0) "removed links reached=$($hits.Count)"
     }
     CloseSettings $s
 

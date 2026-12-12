@@ -211,25 +211,6 @@ pub fn screenclip_line(ui: &mut Ui, tok: &Tok, text: &str, tone: crate::screencl
     clicked
 }
 
-/// A one-line note under a row's control, right-aligned like
-/// [`note_line`], that ends in off-site link `label` (Upload's "Get a
-/// key"). Returns whether the link was clicked.
-pub fn note_link_line(ui: &mut Ui, tok: &Tok, id: &str, text: &str, label: &str) -> bool {
-    let b = ui.bounds();
-    let y = ui.cursor_y();
-    let (gap, lw) = (6.0, (ui.text_w(11.0, label) + 19.0).ceil());
-    let fit = ui.fit_text(11.0, text, (b.w - lw - gap).max(40.0));
-    let tw = ui.text_w(11.0, &fit).ceil();
-    let (tx, cy) = (ui.px(b.x1() - lw - gap - tw), ui.px(y + 7.0));
-    ui.text_at(11.0, &fit, tx, cy, tok.tx2, false);
-    let saved = ui.ctl_h;
-    ui.ctl_h = 14.0;
-    let clicked = ui.place(FRect { x: b.x1() - lw, y, w: lw, h: 14.0 }).clink(id, label, 11.0, true, tok);
-    ui.ctl_h = saved;
-    ui.space(18.0 + 2.0);
-    clicked
-}
-
 
 /// A section heading indented `x` (Key bindings: 8).
 fn sec_at(ui: &mut Ui, tok: &Tok, s: &str, x: f32) {
@@ -311,14 +292,14 @@ pub fn toast_at(ui: &mut Ui, msg: &str, k: f32) {
 fn body(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
     let vp = viewport();
     let sec = s.section;
-    let x0 = if is_keys(sec) { KEYS_PAD_X } else { PAD_X };
+    let x0 = if is_keys(sec) || sec == QUICK_SAVE { KEYS_PAD_X } else { PAD_X };
     let top = HDR_H + BODY_TOP;
     let area = FRect { x: RAIL_W + x0, y: top, w: vp.w - 2.0 * x0, h: 4000.0 };
     // (Anything past the body would be under the footer: not clickable.)
     ui.input_clip = Some(phys(ui, vp));
     // "Change shortcuts…" in the hotkey dialog: that row's box records
     // (`change_shortcuts` opened the section that lists it).
-    if is_keys(sec)
+    if (is_keys(sec) || sec == QUICK_SAVE)
         && ui.enabled
         && let Some(id) = s.record_field.take()
     {
@@ -331,15 +312,14 @@ fn body(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
             CAPTURE => capture(ui, s, tok, click),
             OVERLAY => overlay(ui, s, tok, click),
             SAVING => saving(ui, s, tok, click),
+            QUICK_SAVE => quick_save(ui, s, tok, click),
             FILE_NAMES => file_names(ui, s, tok, click),
             HISTORY => history(ui, s, tok, click),
             RECORDING => recording::section(ui, s, tok),
             CAMERA => recording::camera(ui, s, tok),
-            UPLOAD => super::upload::section(ui, s, tok, click),
-            S3_STORAGE => super::upload::s3_section(ui, s, tok, click),
             KEYS_GLOBAL => keys_global(ui, s, tok),
             KEYS_RECORDING => keys_recording(ui, s, tok),
-            ABOUT => about(ui, tok, click),
+            ABOUT => about(ui, tok),
             _ => {
                 if let Some(page) = page_of(sec) {
                     key_page(ui, s, tok, page);
@@ -360,22 +340,37 @@ fn header(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
     // The title ends 12 px before the Reset button: a size smaller when
     // long, then with the button as its icon alone, cut only after that.
     let keys = is_keys(s.section);
-    let full = if keys { ui.cbutton_width(tr!("settings.header.reset_to_defaults"), true) } else { 0.0 };
+    let shortcut_page = match s.section {
+        GENERAL | CAPTURE => Some(KEYS_GLOBAL),
+        OVERLAY => Some(KEYS_TOOLS),
+        _ => None,
+    };
+    let label = match shortcut_page {
+        Some(KEYS_TOOLS) => tr!("settings.header.tool_shortcuts"),
+        Some(_) => tr!("settings.header.shortcuts"),
+        None => tr!("settings.header.reset_to_defaults"),
+    };
+    let has_button = keys || shortcut_page.is_some();
+    let full = if has_button { ui.cbutton_width(label, true) } else { 0.0 };
     let room = |bw: f32| W as f32 - PAD_X - bw - 12.0 - (RAIL_W + PAD_X);
     let t = &TITLES[s.section];
     let (size, bw) = if ui.text_w(14.0, t) <= room(full) {
         (14.0, full)
-    } else if ui.text_w(12.5, t) <= room(full) || !keys {
+    } else if ui.text_w(12.5, t) <= room(full) || !has_button {
         (12.5, full)
     } else {
         (12.5, 32.0)
     };
     let title = ui.fit_text(size, t, room(bw));
     ui.text_at(size, &title, x, cy, tok.tx, true);
-    if keys {
-        let label = if bw == full { tr!("settings.header.reset_to_defaults") } else { "" };
+    if has_button {
+        let label = if bw == full { label } else { "" };
         let r = FRect { x: W as f32 - PAD_X - bw, y: (HDR_H - CTL) / 2.0, w: bw, h: CTL };
-        if ui.place(r).cbutton("reset_all", label, Some("set-rotate"), false, tok) {
+        if let Some(page) = shortcut_page {
+            if ui.place(r).cbutton("edit_shortcuts", label, Some("set-keyboard"), false, tok) {
+                s.section = page;
+            }
+        } else if ui.place(r).cbutton("reset_all", label, Some("set-rotate"), false, tok) {
             *click = Some(Click::ResetAll);
         }
     }
@@ -640,29 +635,31 @@ fn general(ui: &mut Ui, s: &mut Settings, tok: &Tok) {
     }
     srow(ui, tok, tr!("settings.general.accent"), Some(tr!("settings.general.accent.help")), |ui| {
         ui.lay.gap = 10.0;
-        let accents = crate::theme::ACCENTS;
         let custom = config::parse_color(f.accent_hex.text.trim()).map(|(r, g, b, _)| C4::rgb(r, g, b));
         if ui.swatch("accent_custom", custom, f.accent == ACCENT_CUSTOM, tok) {
             f.accent = ACCENT_CUSTOM;
             if f.accent_hex.text.trim().is_empty() {
-                f.accent_hex.set("#8b93ff");
+                let c = ui.theme.accent;
+                f.accent_hex.set(&format!("#{:02x}{:02x}{:02x}", c.r, c.g, c.b));
             }
             ui.focus.focus("accent_hex");
         }
-        for (i, a) in accents.iter().enumerate().rev() {
-            if ui.swatch(&format!("accent_{}", a.0.to_lowercase()), Some(a.1), f.accent == i + 1, tok) {
+        for (i, &(id, dark, light)) in crate::theme::ACCENTS.iter().enumerate().rev() {
+            let shade = if ui.theme.dark { dark } else { light };
+            if ui.swatch(id, Some(shade), f.accent == i + 1, tok) {
                 f.accent = i + 1;
             }
         }
-        let peri = crate::theme::DARK.accent;
-        if ui.swatch("accent_periwinkle", Some(peri), f.accent == 0, tok) {
+        let default = if ui.theme.dark { crate::theme::DARK } else { crate::theme::LIGHT };
+        if ui.swatch("accent_default", Some(default.accent), f.accent == 0, tok) {
             f.accent = 0;
         }
-        if f.accent == ACCENT_CUSTOM {
-            ui.space(4.0);
-            ui.width(92.0).text_field("accent_hex", &mut f.accent_hex);
-        }
     });
+    if f.accent == ACCENT_CUSTOM {
+        srow(ui, tok, tr!("settings.general.custom_accent"), None, |ui| {
+            ui.width(92.0).text_field("accent_hex", &mut f.accent_hex);
+        });
+    }
     ui.sec(tr!("settings.general.behavior"), tok);
     let mut auto_steps = false;
     if let Some(on) = f.autostart.as_mut() {
@@ -688,10 +685,6 @@ fn general(ui: &mut Ui, s: &mut Settings, tok: &Tok) {
             hid = ui.switch("show_tray", &mut f.show_tray, tok) && !f.show_tray;
         });
     }
-    ui.sec(tr!("settings.general.updates"), tok);
-    srow(ui, tok, tr!("settings.general.check_for_updates_automatically"), Some(tr!("settings.general.check_for_updates_automatically.help")), |ui| {
-        ui.switch("check_updates", &mut f.check_updates, tok);
-    });
     srow(ui, tok, tr!("settings.general.download_data"), Some(tr!("settings.general.download_data.help")), |ui| {
         // Applied when saved (Cancel leaves downloads as they were).
         ui.switch("download_data", &mut f.download_data, tok);
@@ -775,7 +768,13 @@ fn overlay(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) 
     let show_renderer = s.renderer;
     let done = s.tools_reset;
     let f = &mut s.form;
-    ui.sec(tr!("settings.overlay.while_selecting"), tok);
+    let help = if f.accept == 0 { tr!("settings.overlay.start_tool.help") } else { tr!("settings.overlay.start_tool.immediate") };
+    srow_ex(ui, tok, tr!("settings.overlay.start_tool"), Some(help), false, 44.0, |ui| {
+        ui.width(194.0).dropdown("start_tool", &labels(&START_TOOLS), &mut f.start_tool);
+    });
+    srow(ui, tok, tr!("settings.overlay.dimming"), Some(tr!("settings.overlay.dimming.help")), |ui| {
+        ui.width(180.0).slider("dim_percent", &mut f.dim_percent, 0, 100);
+    });
     srow(ui, tok, tr!("settings.overlay.show_magnifier"), Some(tr!("settings.overlay.show_magnifier.help")), |ui| {
         ui.switch("magnifier", &mut f.magnifier, tok);
     });
@@ -1031,7 +1030,36 @@ pub type KeyPage = &'static [&'static [KeyItem]];
 /// The overlay's shortcut pages, one action a row: (section, page).
 /// Each column fits the body, with the conflict line under them, even
 /// with every row on two lines (`every_section_fits`).
-pub const KEY_PAGES: [(usize, KeyPage); 4] = [(KEYS_TOOLS, TOOLS_PAGE), (KEYS_EDITING, EDITING_PAGE), (KEYS_ACTIONS, ACTIONS_PAGE), (KEYS_EDIT_WINDOW, EDIT_WINDOW_PAGE)];
+pub const KEY_PAGES: [(usize, KeyPage); 5] = [(QUICK_SAVE, QUICK_PAGE), (KEYS_TOOLS, TOOLS_PAGE), (KEYS_EDITING, EDITING_PAGE), (KEYS_ACTIONS, ACTIONS_PAGE), (KEYS_EDIT_WINDOW, EDIT_WINDOW_PAGE)];
+
+const QUICK_PAGE: KeyPage = &[&[
+    Row(key!("action.save_personal"), Action::SavePersonal),
+    Row(key!("action.save_angelswing"), Action::SaveAngelswing),
+    Row(key!("action.save_prompts"), Action::SavePrompts),
+]];
+
+fn quick_save(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
+    ui.sec(tr!("settings.quick_save.folders"), tok);
+    note_line(ui, tok, tr!("settings.quick_save.help"), false, Some(0.0));
+    let bad = s.form.conflicting();
+    for (folder, (label, action)) in crate::export::QuickFolder::ALL.into_iter().zip(page_rows(QUICK_PAGE)) {
+        let i = folder as usize;
+        ui.space(10.0);
+        shortcut_row(ui, s, tok, label, action, bad.contains(&action));
+        let change = tr!("settings.saving.change");
+        let field_w = ui.bounds().w - ui.cbutton_width(change, false) - 8.0;
+        ui.row(|ui| {
+            ui.width(field_w).text_field(&format!("quick_folder_{i}"), &mut s.form.quick_folders[i]);
+            ui.space(6.0);
+            if ui.cbutton(&format!("quick_browse_{i}"), change, None, false, tok) {
+                *click = Some(Click::BrowseQuick(folder));
+            }
+        });
+    }
+    ui.space(14.0);
+    note_line(ui, tok, tr!("settings.quick_save.reset"), false, Some(0.0));
+    conflict_line(ui, s, tok, QUICK_PAGE);
+}
 
 /// Shortcuts › Overlay tools: the toolbar's tools by their tooltip
 /// names, then the stroke size and the palette.
@@ -1042,20 +1070,20 @@ const TOOLS_PAGE: KeyPage = &[
         Row(key!("action.tool_line"), Action::ToolLine),
         Row(key!("action.tool_arrow"), Action::ToolArrow),
         Row(key!("action.tool_rectangle"), Action::ToolRectangle),
+        Row(key!("action.tool_numbered_rectangle"), Action::ToolNumberedRectangle),
         Row(key!("action.tool_circle"), Action::ToolCircle),
         Row(key!("action.tool_marker"), Action::ToolMarker),
         Row(key!("action.tool_text"), Action::ToolText),
         Row(key!("action.tool_callout"), Action::ToolCallout),
-        Row(key!("action.tool_counter"), Action::ToolCounter),
     ],
     &[
+        Row(key!("action.tool_counter"), Action::ToolCounter),
         Row(key!("action.tool_pixelate"), Action::ToolPixelate),
         Row(key!("action.tool_blur"), Action::ToolBlur),
         Row(key!("action.tool_invert"), Action::ToolInvert),
         Row(key!("action.tool_spotlight"), Action::ToolSpotlight),
         Row(key!("action.tool_magnify"), Action::ToolMagnify),
         Row(key!("action.tool_ruler"), Action::ToolRuler),
-        Row(key!("action.tool_crop"), Action::ToolCrop),
         Row(key!("action.size_down"), Action::SizeDown),
         Row(key!("action.size_up"), Action::SizeUp),
         Row(key!("action.toggle_palette"), Action::TogglePalette),
@@ -1078,6 +1106,7 @@ const EDITING_PAGE: KeyPage = &[
     ],
     &[
         Head(key!("settings.keys.group.selection")),
+        Row(key!("action.tool_crop"), Action::ToolCrop),
         Row(key!("action.select_all"), Action::SelectAll),
         Row(key!("action.select_freeform"), Action::SelectFreeform),
         Row(key!("action.trim"), Action::Trim),
@@ -1107,7 +1136,6 @@ const ACTIONS_PAGE: KeyPage = &[
     ],
     &[
         Head(key!("settings.keys.group.share_pin")),
-        Row(key!("action.upload"), Action::Upload),
         Row(key!("action.open_with"), Action::OpenWith),
         Row(key!("action.share"), Action::Share),
         Row(key!("action.pin"), Action::Pin),
@@ -1246,16 +1274,7 @@ fn key_page(ui: &mut Ui, s: &mut Settings, tok: &Tok, page: KeyPage) {
             for item in items.iter() {
                 match *item {
                     Head(k) => sec_at(ui, tok, k.get(), 8.0),
-                    Row(label, a) if shown(a) => {
-                        let mut chord = s.form.keys.chords(a).first().copied();
-                        let changed = {
-                            let mut slots = [Slot { id: format!("key_{}", a.id()), chord: &mut chord, err: bad.contains(&a) }];
-                            ui.key_row(label.get(), &[], &mut slots, false, 30.0, tok)
-                        };
-                        if changed.is_some() {
-                            s.form.keys.set(a, chord.into_iter().collect());
-                        }
-                    }
+                    Row(label, a) if shown(a) => shortcut_row(ui, s, tok, label, a, bad.contains(&a)),
                     Row(..) => {}
                 }
             }
@@ -1264,73 +1283,31 @@ fn key_page(ui: &mut Ui, s: &mut Settings, tok: &Tok, page: KeyPage) {
         end = end.max(e);
     }
     ui.space(end - y0);
+    conflict_line(ui, s, tok, page);
+}
+
+fn shortcut_row(ui: &mut Ui, s: &mut Settings, tok: &Tok, label: Key, a: Action, err: bool) {
+    let mut chord = s.form.keys.chords(a).first().copied();
+    let mut slots = [Slot { id: format!("key_{}", a.id()), chord: &mut chord, err }];
+    if ui.key_row(label.get(), &[], &mut slots, false, 30.0, tok).is_some() {
+        s.form.keys.set(a, chord.into_iter().collect());
+    }
+}
+
+fn conflict_line(ui: &mut Ui, s: &Settings, tok: &Tok, page: KeyPage) {
     let focused = page_actions(page).find(|a| ui.focus.is_focused(&format!("key_{}", a.id())) && s.form.conflict_note(*a).is_some());
     if let Some((a, note)) = focused.into_iter().chain(page_actions(page)).find_map(|a| s.form.conflict_note(a).map(|n| (a, n))) {
         note_line(ui, tok, &tr!("settings.keys.conflict", action = a.label(), note), true, Some(8.0));
     }
 }
 
-/// The More from PowerNapps tiles: none until there are real apps (the
-/// row is hidden while the list is empty).
-pub const MORE_APPS: [(&str, &str, &str); 0] = [];
-
-fn about(ui: &mut Ui, tok: &Tok, click: &mut Option<Click>) {
-    let b = ui.bounds();
-    let y = ui.cursor_y();
-    // Hero: the 72 px mark, the name, the version line, the description.
-    mark(ui, b.x, y + 18.0, 72.0);
-    let tx = b.x + 72.0 + 18.0;
-    let desc = tr!("settings.about.description");
-    let dw = (b.x1() - tx).min(380.0);
-    let lines = wrap(desc, dw, |t| ui.text_w(12.0, t));
-    let block = 24.0 + 4.0 + 16.0 + 4.0 + 18.0 * lines.len() as f32;
-    let top = y + 18.0 + (72.0 - block).max(0.0) / 2.0;
-    let (px, py) = (ui.px(tx), ui.px(top + 12.0));
-    ui.text_at(20.0, NAME, px, py, tok.tx, true);
-    let ver = format!("{} ", tr!("settings.about.version", version = env!("CARGO_PKG_VERSION")));
-    let vy = top + 24.0 + 4.0;
-    ui.text_at(12.0, &ver, px, ui.px(vy + 8.0), tok.tx2, false);
-    let vw = ui.text_w(12.0, &ver);
-    let saved = ui.ctl_h;
-    ui.ctl_h = 16.0;
-    let link = FRect { x: tx + vw, y: vy, w: ui.text_w(12.0, tr!("settings.about.check_for_updates")) + 2.0, h: 16.0 };
-    if ui.place(link).clink("check_updates_now", tr!("settings.about.check_for_updates"), 12.0, false, tok) {
-        *click = Some(Click::CheckUpdates);
-    }
-    ui.ctl_h = saved;
-    for (i, l) in lines.iter().enumerate() {
-        ui.text_at(12.0, l, px, ui.px(vy + 16.0 + 4.0 + 9.0 + 18.0 * i as f32), tok.tx2, false);
-    }
-    ui.space(18.0 + 72.0f32.max(block) + 14.0);
-
-    // A line, then more from PowerNapps.
-    let ly = ui.cursor_y() + 2.0;
-    line(ui, b.x, ly, b.w, 1.0, tok.sep);
-    ui.space(2.0 + 6.0);
-
-    // More from PowerNapps, with its link on the right.
-    let y = ui.cursor_y();
-    ui.sec(tr!("settings.about.more_from_powernapps"), tok);
-    let lw = ui.text_w(11.5, "powernapps.net") + 19.0;
-    let r = FRect { x: b.x1() - lw, y: y + 14.0 + 6.5 - 8.0, w: lw, h: 16.0 };
-    let saved = ui.ctl_h;
-    ui.ctl_h = 16.0;
-    if ui.place(r).clink("link_powernapps", "powernapps.net", 11.5, true, tok) {
-        *click = Some(Click::Link(crate::actions::POWERNAPPS));
-    }
-    ui.ctl_h = saved;
-    // (The tiles row: hidden while MORE_APPS is empty.)
-    let _ = MORE_APPS.len();
-    let y = ui.cursor_y();
-    let (fx, fy) = (ui.px(b.x), ui.px(y + 14.0 + 6.0));
-    // The UI font has no copyright sign: a ring with a small c.
-    let r = ui.px(4.6);
-    let (cx, c) = (fx + r, tok.tx3);
-    ui.fb.stroke_circle(cx, fy, r, ui.px(0.9), c);
-    let cw = ui.text_w(7.0, "c");
-    ui.text_at(7.0, "c", cx - ui.px(cw) / 2.0, fy, c, false);
-    let text = tr!("settings.about.footer");
-    ui.text_at(11.0, text, fx + 2.0 * r + ui.px(4.0), fy, c, false);
-    ui.text_at(11.0, tr!("settings.about.license"), fx, fy + ui.px(17.0), c, false);
-    ui.space(14.0 + 14.0 + 17.0);
+fn about(ui: &mut Ui, tok: &Tok) {
+    let x = ui.bounds().x;
+    let y = ui.cursor_y() + 16.0;
+    mark(ui, x, y, 52.0);
+    let left = ui.px(x + 66.0);
+    ui.text_at(19.0, NAME, left, ui.px(y + 14.0), tok.tx, true);
+    let version = tr!("settings.about.build", version = env!("CARGO_PKG_VERSION"));
+    ui.text_at(12.0, &version, left, ui.px(y + 38.0), tok.tx2, false);
+    ui.space(84.0);
 }

@@ -258,6 +258,7 @@ pub fn obj_name(o: &Obj) -> String {
         if crate::i18n::is_rtl() { format!("\u{2068}{q}\u{2069}") } else { q }
     };
     match o {
+        Obj::NumberedRect { n, .. } => tr!("edit.obj.numbered_rect", n),
         Obj::Counter { n, .. } => tr!("edit.obj.number", n),
         Obj::Text { text, .. } if !text.trim().is_empty() => tr!("edit.obj.text", text = quote(text)),
         Obj::Callout { text, .. } if !text.trim().is_empty() => tr!("edit.obj.callout", text = quote(text)),
@@ -278,6 +279,7 @@ pub fn obj_icon(o: &Obj) -> &'static str {
         Obj::Pixelate { .. } => "pixel",
         Obj::Invert { .. } => "invert",
         Obj::Counter { .. } => "counter",
+        Obj::NumberedRect { .. } => "numbered-rect",
         Obj::Callout { .. } => "callout",
         Obj::Spotlight { .. } => "spotlight",
         Obj::Magnify { .. } => "magnify",

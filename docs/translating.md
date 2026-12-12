@@ -79,7 +79,7 @@ Every file starts with a comment block:
 3. `# Translators:` the GitHub handles of whoever wrote or reviewed it.
 4. `# Terms:` your choices for the glossary's main terms (capture,
    screenshot, recording, overlay, annotation, object, pin, History, Edit
-   window, Quick Redact, crop, trim, upload, shortcut, camera bubble), so
+   window, Quick Redact, crop, trim, shortcut, camera bubble), so
    a reviewer can check consistency at a glance.
 
 A partly reviewed file stays "machine translated" until the whole file
@@ -126,7 +126,7 @@ defaults…, Change shortcuts…, hiding the tray icon), the overlay toolbar
 tooltips and the Text mode / Quick Redact messages, History (empty, with
 captures, a search, the Delete and Clear dialogs), the Edit window and its
 Resize… and Canvas… dialogs, the recording panel and bar, the tray menu,
-the notices after a copy, save, upload. Right-to-left languages: the
+the notices after copying or saving. Right-to-left languages: the
 whole window should be mirrored, text right-aligned.
 
 ## Fit tests

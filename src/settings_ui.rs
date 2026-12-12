@@ -1,13 +1,13 @@
 //! The Settings window (680 × 552; the Settings board's 680 × 520 plus a
 //! row for Capture's "Mark windows hidden from screenshots"): a rail of short
 //! sections, each fitting the body without scrolling ([`SECTIONS`]):
-//! **General** (theme, accent, launch at login, tray icon, update
-//! checks), **Capture** (Win+Shift+S, snapping, Accept on select, what
+//! **General** (theme, language, accent, launch at login, tray icon, data
+//! downloads), **Capture** (Win+Shift+S, snapping, Accept on select, what
 //! happens after a capture, the pointer and hidden windows in it), **Overlay** (magnifier, hints, UI size,
 //! renderer, "Reset tool sizes & colors"), **Saving** (folder, Save As,
 //! format and JPEG quality), **File names** (daily subfolders and the
 //! file-name pattern editor), **History**, **Recording** and **Camera**
-//! (the Record popover's defaults: [`recording`]), **Upload** (Imgur),
+//! (the Record popover's defaults: [`recording`]), **Quick save**,
 //! then under *Shortcuts* **Global**, **Recording** (the record hotkey and
 //! the while-recording keys), **Overlay tools**, **Overlay editing**,
 //! **Overlay actions**, **Edit window** (one key per row, in two columns:
@@ -18,7 +18,7 @@
 //!
 //! The form ([`Form`]) is a plain copy of the settings it edits; saving
 //! writes only the values the user changed onto the file as it is on disk
-//! then (so a `skip_version` written meanwhile survives) and rewrites the
+//! then (so concurrent edits survive) and rewrites the
 //! whole `config.toml` ([`config::save_at`]). A file with comments or
 //! unknown keys would lose them: the first save asks first ([`REWRITE`]).
 //! A file that does not parse is never replaced by the defaults behind the
@@ -26,7 +26,7 @@
 //! open the file or, after a second question ([`RESET`]), to reset it
 //! (the old file is kept as `config.toml.bak`, `.bak.1`, ...).
 //! After a save the daemon reloads the config (re-registers its hotkeys,
-//! applies `check_updates` and `show_tray`); every later capture uses it.
+//! applies `show_tray`); every later capture uses it.
 //!
 //! Drawn with the `ui` kit in a `wind::run_window` window on its own
 //! thread, one window at a time: another request brings it to the front.
@@ -58,21 +58,19 @@ pub const H: u32 = 552;
 
 pub(crate) mod draw;
 mod recording;
-mod upload;
 
 /// The rail's sections (icon, name); About sits at the bottom. Each one
 /// fits the body without scrolling (`every_section_fits`).
-pub const SECTIONS: [(&str, Key); 17] = [
+pub const SECTIONS: [(&str, Key); ABOUT + 1] = [
     ("set-sliders", key!("settings.section.general")),
     ("set-camera", key!("settings.section.capture")),
     ("region", key!("settings.section.overlay")),
     ("set-folder", key!("settings.section.saving")),
+    ("save", key!("settings.section.quick_save")),
     ("text", key!("settings.section.file_names")),
     ("history", key!("settings.section.history")),
     ("video", key!("settings.section.recording")),
     ("round", key!("settings.section.camera")),
-    ("cloud", key!("settings.section.upload")),
-    ("layers", key!("settings.section.s3")),
     ("set-keyboard", key!("settings.section.keys_global")),
     ("film", key!("settings.section.keys_recording")),
     ("pencil", key!("settings.section.keys_tools")),
@@ -88,12 +86,11 @@ pub const TITLES: [Key; SECTIONS.len()] = [
     key!("settings.section.capture"),
     key!("settings.section.overlay"),
     key!("settings.section.saving"),
+    key!("settings.section.quick_save"),
     key!("settings.section.file_names"),
     key!("settings.section.history"),
     key!("settings.section.recording"),
     key!("settings.section.camera"),
-    key!("settings.section.upload"),
-    key!("settings.section.s3"),
     key!("settings.title.keys_global"),
     key!("settings.title.keys_recording"),
     key!("settings.title.keys_tools"),
@@ -107,24 +104,22 @@ pub const GENERAL: usize = 0;
 pub const CAPTURE: usize = 1;
 pub const OVERLAY: usize = 2;
 pub const SAVING: usize = 3;
-pub const FILE_NAMES: usize = 4;
-pub const HISTORY: usize = 5;
-pub const RECORDING: usize = 6;
-pub const CAMERA: usize = 7;
-pub const UPLOAD: usize = 8;
-/// An S3-compatible bucket's settings (Upload › Upload to S3-compatible).
-pub const S3_STORAGE: usize = 9;
+pub const QUICK_SAVE: usize = 4;
+pub const FILE_NAMES: usize = 5;
+pub const HISTORY: usize = 6;
+pub const RECORDING: usize = 7;
+pub const CAMERA: usize = 8;
 /// The shortcut sections: the global hotkeys, the record hotkey and the
 /// while-recording keys, the overlay's tool keys, its editing keys
 /// (objects, the selection, typing, undo), its action keys, the Edit
 /// window's own keys.
-pub const KEYS_GLOBAL: usize = 10;
-pub const KEYS_RECORDING: usize = 11;
-pub const KEYS_TOOLS: usize = 12;
-pub const KEYS_EDITING: usize = 13;
-pub const KEYS_ACTIONS: usize = 14;
-pub const KEYS_EDIT_WINDOW: usize = 15;
-pub const ABOUT: usize = 16;
+pub const KEYS_GLOBAL: usize = CAMERA + 1;
+pub const KEYS_RECORDING: usize = KEYS_GLOBAL + 1;
+pub const KEYS_TOOLS: usize = KEYS_RECORDING + 1;
+pub const KEYS_EDITING: usize = KEYS_TOOLS + 1;
+pub const KEYS_ACTIONS: usize = KEYS_EDITING + 1;
+pub const KEYS_EDIT_WINDOW: usize = KEYS_ACTIONS + 1;
+pub const ABOUT: usize = KEYS_EDIT_WINDOW + 1;
 /// The rail's group labels: (first section, label).
 pub const RAIL_GROUPS: [(usize, Key); 1] = [(KEYS_GLOBAL, key!("settings.rail.shortcuts"))];
 
@@ -162,6 +157,12 @@ const RENDERERS: [(Key, &str); 2] = [(key!("settings.renderer.gdi"), "gdi"), (ke
 const FORMATS: [(&str, &str); 3] = [("PNG", "png"), ("JPG", "jpg"), ("BMP", "bmp")];
 /// Capture › Accept on select (`accept_on_select`).
 pub const ACCEPTS: [(Key, &str); 3] = [(key!("settings.accept.off"), "off"), (key!("settings.accept.copy"), "copy"), (key!("settings.accept.save"), "save")];
+const START_TOOLS: [(Key, &str); 4] = [
+    (key!("settings.accept.off"), "off"),
+    (key!("action.tool_rectangle"), "rectangle"),
+    (key!("action.tool_counter"), "number"),
+    (key!("action.tool_numbered_rectangle"), "numbered_rectangle"),
+];
 /// Capture › Copy text (copy_text_mode): the overlay's button copies all,
 /// or opens Text mode to pick words (the hotkey always copies all).
 pub const COPY_TEXT: [(Key, &str); 2] = [(key!("settings.copy_text.all"), "all"), (key!("settings.copy_text.select"), "select")];
@@ -180,9 +181,9 @@ const DEFAULT_FILENAME: &str = "%F_%H-%M";
 pub const HISTORY_DAYS: [(u32, Key); 4] = [(7, key!("settings.history.days7")), (30, key!("settings.history.days30")), (90, key!("settings.history.days90")), (365, key!("settings.history.year1"))];
 pub const HISTORY_MB: [(u32, Key); 4] = [(1024, key!("settings.history.gb1")), (2048, key!("settings.history.gb2")), (5120, key!("settings.history.gb5")), (10240, key!("settings.history.gb10"))];
 
-/// The accent swatches: Periwinkle (the theme's, `ui_color` empty), then
+/// The accent swatches: Default (the theme's, `ui_color` empty), then
 /// [`crate::theme::ACCENTS`], then the custom color.
-pub const ACCENT_CUSTOM: usize = 3;
+pub const ACCENT_CUSTOM: usize = crate::theme::ACCENTS.len() + 1;
 
 /// The global hotkeys of Key bindings, in board order: (label, hotkey
 /// slot: 0 capture, 1 quit, 2 record, 3 full screen, 4 window, 5 repeat,
@@ -313,8 +314,7 @@ fn chord_text(c: Option<Chord>) -> String {
     c.map(|c| c.display()).unwrap_or_default()
 }
 
-/// `ui_color` → the swatch it is (0 Periwinkle, 1 Teal, 2 Amber,
-/// [`ACCENT_CUSTOM`]).
+/// Match the stored color to Default, a preset, or [`ACCENT_CUSTOM`].
 fn accent_index(v: &str) -> usize {
     let Some((r, g, b, _)) = config::parse_color(v) else { return 0 };
     let c = crate::uifb::C4::rgb(r, g, b);
@@ -350,7 +350,6 @@ pub struct Form {
     /// handler, Windows; the Store build's is declared in its manifest);
     /// `None` hides it (other systems).
     pub screenclip: Option<bool>,
-    pub check_updates: bool,
     pub download_data: bool,
     pub show_tray: bool,
     pub copy_after: bool,
@@ -374,15 +373,13 @@ pub struct Form {
     /// Read QR codes from an area.
     pub read_qr: Option<Chord>,
     pub folder: TextState,
+    pub quick_folders: [TextState; 3],
     pub subfolder: bool,
     pub subfolder_pattern: TextState,
     pub format: usize,
     pub quality: u8,
     pub ask: bool,
     pub filename: TextState,
-    /// The Upload section's values (`upload_*`, `s3_*`,
-    /// `copy_url_after_upload`; the typed S3 secret, never written here).
-    pub up: upload::UpForm,
     pub keys: Keymap,
     /// The Recording section's values (every `rec_*` key, `record_hotkey`).
     pub rec: recording::RecForm,
@@ -391,6 +388,8 @@ pub struct Form {
     pub magnifier: bool,
     pub magnifier_square: bool,
     pub accept: usize,
+    pub start_tool: usize,
+    pub dim_percent: u8,
     pub hints: bool,
     /// Capture › Overlay: the Copy text button ([COPY_TEXT] index).
     pub copy_text: usize,
@@ -432,7 +431,6 @@ impl Form {
             snap: cfg.snap_windows,
             autostart,
             screenclip: None,
-            check_updates: cfg.check_updates,
             download_data: cfg.download_data,
             show_tray: cfg.show_tray,
             copy_after: cfg.copy_after_capture,
@@ -450,18 +448,20 @@ impl Form {
             read_qr: Chord::parse(&cfg.read_qr_hotkey),
             history_key: Chord::parse(&cfg.history_hotkey),
             folder: TextState::new(&folder_text(cfg)),
+            quick_folders: export::QuickFolder::ALL.map(|f| TextState::new(&f.dir(cfg).display().to_string())),
             subfolder: cfg.save_subfolder,
             subfolder_pattern: TextState::new(&cfg.subfolder_pattern),
             format: format_index(cfg),
             quality: cfg.jpeg_quality.clamp(1, 100),
             ask: cfg.save_dialog,
             filename: TextState::new(&cfg.filename_pattern),
-            up: upload::UpForm::new(cfg),
             keys: Keymap::from_config(&cfg.shortcuts).0,
             rec: recording::RecForm::new(cfg),
             magnifier: cfg.magnifier,
             magnifier_square: cfg.magnifier_square,
             accept: ACCEPTS.iter().position(|a| cfg.accept_on_select.trim().eq_ignore_ascii_case(a.1)).unwrap_or(0),
+            start_tool: START_TOOLS.iter().position(|a| cfg.start_tool == a.1).unwrap_or(0),
+            dim_percent: ((cfg.contrast_opacity as u32 * 100 + 127) / 255) as u8,
             hints: cfg.overlay_hints,
             copy_text: COPY_TEXT.iter().position(|a| cfg.copy_text_mode.trim() == a.1).unwrap_or(1),
             redact_style: REDACT_STYLES.iter().position(|a| cfg.redact_style.trim() == a.1).unwrap_or(0),
@@ -539,9 +539,6 @@ impl Form {
         if self.snap != was.snap {
             c.snap_windows = self.snap;
         }
-        if self.check_updates != was.check_updates {
-            c.check_updates = self.check_updates;
-        }
         if self.download_data != was.download_data {
             c.download_data = self.download_data;
         }
@@ -593,6 +590,11 @@ impl Form {
         if self.folder.text.trim() != was.folder.text.trim() {
             c.save_path = self.folder.text.trim().to_string();
         }
+        for (i, field) in self.quick_folders.iter().enumerate() {
+            if field.text.trim() != was.quick_folders[i].text.trim() {
+                c.quick_folders[i] = field.text.trim().to_owned();
+            }
+        }
         if self.subfolder != was.subfolder {
             c.save_subfolder = self.subfolder;
         }
@@ -611,7 +613,6 @@ impl Form {
         if self.filename.text != was.filename.text {
             c.filename_pattern = self.filename.text.clone();
         }
-        self.up.apply(&was.up, &mut c);
         self.rec.apply(&was.rec, &mut c);
         if self.magnifier != was.magnifier {
             c.magnifier = self.magnifier;
@@ -621,6 +622,12 @@ impl Form {
         }
         if self.accept != was.accept && let Some(a) = ACCEPTS.get(self.accept) {
             c.accept_on_select = a.1.into();
+        }
+        if self.start_tool != was.start_tool {
+            c.start_tool = START_TOOLS[self.start_tool].1.into();
+        }
+        if self.dim_percent != was.dim_percent {
+            c.contrast_opacity = ((self.dim_percent as u32 * 255 + 50) / 100) as u8;
         }
         if self.hints != was.hints {
             c.overlay_hints = self.hints;
@@ -925,6 +932,7 @@ pub enum Click {
     ShowTrayAgain,
     NoticeOk,
     Browse,
+    BrowseQuick(export::QuickFolder),
     OpenConfig,
     Restore,
     Clear,
@@ -941,12 +949,6 @@ pub enum Click {
     Replace,
     /// The broken file's Close.
     Close,
-    /// About: "Check for updates".
-    CheckUpdates,
-    /// About: one of [`crate::actions::LINKS`].
-    Link(&'static str),
-    /// Upload: "Test connection" (the form's bucket, on a worker).
-    TestUpload,
     /// The Win+Shift+S guide's "Open Default apps".
     OpenDefaultApps,
     /// The guide's "Remind me later".
@@ -969,16 +971,13 @@ pub enum Act {
     Saved(Box<Config>),
     /// Show the folder picker.
     Browse,
+    BrowseQuick(export::QuickFolder),
     OpenConfig,
     /// Nothing to save, but a hotkey is not registered: the daemon tries
     /// again (it reloads the config).
     Reload,
-    /// The update dialog, checking now.
-    CheckUpdates,
     /// History's "Clear history?" (in the History window).
     ClearHistory,
-    /// Open this About link in the browser.
-    Link(&'static str),
     /// "Show icon in tray" was turned on again: start the daemon unless
     /// one runs (Windows: with it off none did).
     StartDaemon,
@@ -1054,8 +1053,6 @@ pub struct Settings {
     tools_reset: bool,
     /// The Recording section's device lists and encoder status.
     rec_lists: recording::Lists,
-    /// The Upload section's stored-secret check and Test connection.
-    pub upload: upload::State,
     set_autostart: fn(bool) -> Result<(), crate::autostart::Refusal>,
     /// "Start at login" as Windows has the Store build's startup task
     /// (`None`: not that build, or not offered).
@@ -1098,7 +1095,6 @@ impl Settings {
             data_gen: 0,
             tools_reset: false,
             rec_lists: recording::Lists::default(),
-            upload: upload::State::default(),
             set_autostart: crate::autostart::set,
             autostart_status: None,
             set_screenclip: crate::screenclip_win::set,
@@ -1248,7 +1244,7 @@ impl Settings {
     /// The window for the config file at `path` as it is now. A file that
     /// does not parse opens in the error state ([`Modal::Broken`]).
     pub fn open(path: PathBuf, autostart: Option<bool>) -> Settings {
-        match config::read_at(&path) {
+        match config::load_at(&path) {
             Ok(cfg) => Settings::new(cfg.unwrap_or_default(), autostart, path),
             Err(e) => {
                 let mut s = Settings::new(Config::default(), autostart, path);
@@ -1512,7 +1508,6 @@ impl Settings {
     pub fn dirty(&self) -> bool {
         let now = self.form.apply(&self.loaded, &self.loaded);
         config::to_toml(&now) != config::to_toml(&self.loaded)
-            || !self.form.up.secret.text.is_empty()
             || self.form.autostart != self.autostart
             || self.form.screenclip != self.screenclip
     }
@@ -1614,9 +1609,8 @@ impl Settings {
             }
             Click::Close => vec![Act::Close],
             Click::Browse => vec![Act::Browse],
+            Click::BrowseQuick(f) => vec![Act::BrowseQuick(f)],
             Click::OpenConfig => vec![Act::OpenConfig],
-            Click::CheckUpdates => vec![Act::CheckUpdates],
-            Click::Link(u) => vec![Act::Link(u)],
             Click::Restore => {
                 self.form.filename.set(DEFAULT_FILENAME);
                 vec![]
@@ -1631,10 +1625,6 @@ impl Settings {
             }
             Click::ResetTools => self.reset_tools(),
             Click::ClearHistory => vec![Act::ClearHistory],
-            Click::TestUpload => {
-                self.upload.start_test(&self.form.up);
-                vec![]
-            }
             Click::OpenDefaultApps => {
                 // The guide stays: its steps are still needed over there.
                 self.guide_away = true;
@@ -1695,30 +1685,11 @@ impl Settings {
         // The new language shows at once: this window and the others of
         // this process lay themselves out again (the daemon on its reload).
         crate::i18n::set_language(&cfg.language);
-        // The typed S3 secret goes to the OS credential store, never the file.
-        let secret = std::mem::take(&mut self.form.up.secret.text);
         // The form shows what was saved (merged with the file, trimmed).
         self.form = self.form_for(&cfg);
         let mut acts = vec![Act::Saved(Box::new(cfg.clone()))];
         if tray_on && self.no_background {
             acts.push(Act::StartDaemon);
-        }
-        // Kept on a worker (a locked keyring may ask for its password);
-        // OK closes the window once it is kept (`poll_upload`).
-        let mut close = close;
-        if !secret.trim().is_empty() {
-            match upload::slot_of(&crate::s3::Target::from_config(&cfg), &cfg.s3_access_key_id) {
-                Some(slot) => {
-                    self.upload.save(slot, secret, close);
-                    close = false;
-                }
-                None => {
-                    // Kept typed, to try again.
-                    self.form.up.secret.set(&secret);
-                    self.modal = Some(Modal::Error(tr!("settings.error.secret_needs_bucket").into()));
-                    return acts;
-                }
-            }
         }
         if let (Some(on), true) = (self.form.autostart, self.form.autostart != self.autostart) {
             use crate::autostart::{Refusal, Status};
@@ -1783,23 +1754,6 @@ impl Settings {
             acts.push(Act::Close);
         }
         acts
-    }
-
-    /// The Upload section's workers answered: whether to repaint, and what
-    /// the window must do (close once OK's secret is kept). A secret that
-    /// could not be kept goes back into its field, with the reason.
-    pub fn poll_upload(&mut self) -> (bool, Vec<Act>) {
-        let p = self.upload.poll();
-        let mut acts = Vec::new();
-        match p.saved {
-            Some((Ok(()), _, close)) if close => acts.push(Act::Close),
-            Some((Err(e), secret, _)) => {
-                self.form.up.secret.set(&secret);
-                self.notify(e);
-            }
-            _ => {}
-        }
-        (p.changed, acts)
     }
 
     /// Remove every `tool_<id>_size` / `tool_<id>_color` from the file
@@ -2077,7 +2031,7 @@ fn run(rx: Receiver<Msg>) {
     let status = crate::autostart::status();
     let mut s = Settings::open(config::config_path(), status.map(crate::autostart::Status::on))
         .with_screenclip(crate::screenclip_win::state(), crate::screenclip_win::handler());
-    if crate::update::is_msix() {
+    if crate::installation::is_msix() {
         s.autostart_status = status;
     }
     s.hotkey_failures = hotkey::outstanding();
@@ -2149,6 +2103,7 @@ struct Window {
     /// The folder picker's answer (it runs on its own thread).
     picked: (Sender<Option<PathBuf>>, Receiver<Option<PathBuf>>),
     picking: bool,
+    picking_quick: Option<export::QuickFolder>,
     closing: bool,
     /// The UI scale the window was sized for (0 = not known yet).
     sized_for: f32,
@@ -2188,6 +2143,7 @@ impl Window {
             rechecked: std::time::Instant::now(),
             picked: crate::chan::channel(),
             picking: false,
+            picking_quick: None,
             closing: false,
             sized_for: 0.0,
             reported: None,
@@ -2209,26 +2165,23 @@ impl Window {
             // In the daemon (or an on-demand run) the reload did it.
             Act::StartDaemon if lock(&DAEMON).is_none() => start_daemon(),
             Act::StartDaemon => {}
-            Act::Browse if !self.picking => {
+            browse @ (Act::Browse | Act::BrowseQuick(_)) if !self.picking => {
                 self.picking = true;
-                let start = PathBuf::from(self.s.form.folder.text.trim());
+                self.picking_quick = if let Act::BrowseQuick(f) = browse { Some(f) } else { None };
+                let form = &self.s.form;
+                let field = self.picking_quick.map_or(&form.folder, |f| &form.quick_folders[f as usize]);
+                let start = PathBuf::from(field.text.trim());
                 let tx = self.picked.0.clone();
                 let owner = OwnerHandle::of(self.hwnd);
                 std::thread::spawn(move || {
                     let _ = tx.send(crate::ui::folder_dialog::pick_folder(owner.get(), &start));
                 });
             }
-            Act::Browse => {}
+            Act::Browse | Act::BrowseQuick(_) => {}
             Act::OpenConfig => {
                 std::thread::spawn(crate::actions::open_config);
             }
-            Act::CheckUpdates => {
-                std::thread::spawn(crate::actions::check_updates);
-            }
             Act::ClearHistory => crate::history_ui::show_clear(),
-            Act::Link(u) => {
-                std::thread::spawn(move || crate::actions::open_link(u));
-            }
             Act::OpenDefaultApps => {
                 std::thread::spawn(|| {
                     if let Err(e) = crate::screenclip_win::open_default_apps() {
@@ -2430,12 +2383,6 @@ impl Driver for Window {
                 }
                 // The Recording section's devices were listed.
                 changed |= self.s.rec_lists.poll();
-                // Upload's workers answered (Test connection, the secret).
-                let (ch, acts) = self.s.poll_upload();
-                changed |= ch;
-                for a in acts {
-                    self.perform(a);
-                }
                 // The toast fades: frames while it shows, one after.
                 let toast = self.s.toast.is_some();
                 let live = self.s.toast_live();
@@ -2444,7 +2391,12 @@ impl Driver for Window {
                 while let Ok(p) = self.picked.1.try_recv() {
                     self.picking = false;
                     if let Some(p) = p {
-                        self.s.form.folder.set(&p.display().to_string());
+                        let form = &mut self.s.form;
+                        let field = match self.picking_quick.take() {
+                            Some(f) => &mut form.quick_folders[f as usize],
+                            None => &mut form.folder,
+                        };
+                        field.set(&p.display().to_string());
                         changed = true;
                     }
                 }

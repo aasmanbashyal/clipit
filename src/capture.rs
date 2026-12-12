@@ -303,6 +303,9 @@ pub mod pts {
 }
 
 #[cfg(windows)]
+#[path = "capture_color.rs"]
+pub(crate) mod color;
+#[cfg(windows)]
 #[path = "capture_win.rs"]
 mod imp;
 #[cfg(target_os = "linux")]

@@ -257,7 +257,7 @@ pub fn export(img: &PixBuf, at: (i32, i32), centre: (i32, i32), c: Cmd, th: Them
     for m in &res.messages {
         println!("{m}");
     }
-    if let Some(n) = crate::notice::compose(&res.done, false)
+    if let Some(n) = crate::notice::compose(&res.done)
         && !crate::notice::show(n.clone(), centre, th)
     {
         crate::tray::notify(&n.text);

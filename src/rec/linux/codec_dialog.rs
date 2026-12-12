@@ -7,7 +7,7 @@
 //! button; **Record GIF instead**; **Cancel**. The choice of encoder is
 //! stored in `rec_linux_encoder` ("openh264" / "ffmpeg").
 //!
-//! As the update dialog: a pure [`Machine`] (unit-tested) drawn with the
+//! A pure [`Machine`] (unit-tested) drawn with the
 //! `ui` kit in a `wind::run_window` window ([`ask`], Linux), the download
 //! on a worker thread that reports through a channel.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))] // unit-tested everywhere, used on Linux
@@ -165,7 +165,7 @@ pub struct Machine {
 }
 
 /// Download errors that mean the user cancelled.
-const CANCELLED: &str = crate::update::CANCELLED;
+const CANCELLED: &str = crate::release_data::CANCELLED;
 
 impl Machine {
     pub fn new(cmd: Option<&'static str>) -> Machine {

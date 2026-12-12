@@ -18,6 +18,7 @@ fn english_is_first_and_complete() {
         assert!(!v.is_empty(), "English lacks {}", table::KEYS[i]);
     }
     assert_eq!(tr!("settings.general.language"), "Language");
+    assert_eq!(tr!("settings.window_title"), "Rustshot Settings");
 }
 
 #[test]
@@ -116,6 +117,7 @@ fn catalogs_agree_with_english() {
     for (tag, files) in files::discover(&[dir]) {
         let p = files::load(&tag, &files);
         assert!(p.problems.is_empty(), "{tag}: {:#?}", p.problems);
+        assert!(!p.values[find("settings.window_title").unwrap()].contains('\u{2014}'), "{tag}: Settings title");
         assert!(p.name != tag, "{tag}: @name");
         assert!(table::AVAILABLE.iter().any(|a| a.0 == tag), "{tag} is not in this build's language list: rebuild (build.rs lists lang/*.txt; cargo test again once the file is in place)");
     }
@@ -255,8 +257,8 @@ fn non_test(src: &str) -> String {
 /// Words that are the same in every language: product, format and
 /// codec names, key caps.
 const SAME_EVERYWHERE: &[&str] = &[
-    "Rustshot", "PNG", "JPG", "BMP", "MP4", "GIF", "GDI", "ffmpeg", "OpenH264", "Imgur", "Ctrl", "Alt", "Shift", "Win", "Cmd", "Super", "Tab", "Enter",
-    "Esc", "Space", "Segoe UI", "Georgia", "Consolas", "Helvetica", "Times", "Menlo", "Aa", "Auto", "px", "powernapps.net",
+    "Rustshot", "PNG", "JPG", "BMP", "MP4", "GIF", "GDI", "ffmpeg", "OpenH264", "Ctrl", "Alt", "Shift", "Win", "Cmd", "Super", "Tab", "Enter",
+    "Esc", "Space", "Segoe UI", "Georgia", "Consolas", "Helvetica", "Times", "Menlo", "Aa", "Auto", "px",
 ];
 
 /// UI text passed straight to a drawing, control or notice call is a

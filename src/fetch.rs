@@ -17,7 +17,7 @@
 //!
 //! A build whose own version has no release yet (a development build, a
 //! pre-release) or whose release lacks the file: the newest published
-//! release is asked for (the updater's API request) and, when it lists an
+//! release is asked for and, when it lists an
 //! asset of the same name and SHA-256, the file comes from there. The
 //! SHA-256 built into this version is what decides, wherever it comes
 //! from. Downloads stay off until the config says otherwise
@@ -83,7 +83,7 @@ pub const DISABLED: &str = "downloads are off";
 impl DataFile {
     /// Its URL in the release of `version`.
     pub fn url(&self, version: &str) -> String {
-        format!("{}v{version}/{}", crate::update::DOWNLOAD_PREFIX, self.asset)
+        format!("{}v{version}/{}", crate::release_data::DOWNLOAD_PREFIX, self.asset)
     }
 
     /// `p` has this file's size and SHA-256 (remembered by path, length
@@ -373,7 +373,7 @@ impl Fetcher {
                 // it has the very same file.
                 let Some(latest) = &self.fallback else { return Err(why) };
                 let v = match latest() {
-                    Ok(v) if v != self.version && crate::update::parse_version(&v).is_some() => v,
+                    Ok(v) if v != self.version && crate::release_data::parse_version(&v).is_some() => v,
                     _ => return Err(why),
                 };
                 eprintln!("rustshot: {}: {why}; trying release v{v}", f.asset);
@@ -395,10 +395,10 @@ impl Fetcher {
         let sums_tmp = dir.join(format!(".{}.sums.{tag}.part", f.asset));
         let tmp = dir.join(format!(".{}.{tag}.part", f.asset));
         let r = (|| -> Result<(), Fetch> {
-            let sums_url = format!("{}v{version}/{}", crate::update::DOWNLOAD_PREFIX, crate::update::SUMS_NAME);
+            let sums_url = format!("{}v{version}/{}", crate::release_data::DOWNLOAD_PREFIX, crate::release_data::SUMS_NAME);
             let too_big = AtomicBool::new(false);
-            let r = self.net.get(&sums_url, &sums_tmp, crate::update::SUMS_MAX, &|got, _| {
-                let big = got > crate::update::SUMS_MAX;
+            let r = self.net.get(&sums_url, &sums_tmp, crate::release_data::SUMS_MAX, &|got, _| {
+                let big = got > crate::release_data::SUMS_MAX;
                 too_big.fetch_or(big, Ordering::Relaxed);
                 !big
             });
@@ -410,7 +410,7 @@ impl Fetcher {
                 if is_404(&e) { Fetch::NotThere(e) } else { Fetch::Err(e) }
             })?;
             let text = std::fs::read(&sums_tmp).map_err(|e| Fetch::Err(e.to_string()))?;
-            let (sums, poisoned) = crate::update::parse_sums_checked(&String::from_utf8_lossy(&text));
+            let (sums, poisoned) = crate::release_data::parse_sums_checked(&String::from_utf8_lossy(&text));
             if poisoned.iter().any(|p| p == f.asset) {
                 return Err(Fetch::Err(format!("SHA256SUMS lists {} twice", f.asset)));
             }
@@ -504,7 +504,7 @@ pub fn global() -> &'static Arc<Fetcher> {
         return Arc::new(Fetcher::new(None, None, env!("CARGO_PKG_VERSION"), Box::new(Web)));
         #[cfg(not(test))]
         {
-            let f = Fetcher::new(datadir::cache_dir(), datadir::override_dir(), env!("CARGO_PKG_VERSION"), Box::new(Web)).with_fallback(crate::update::latest_version);
+            let f = Fetcher::new(datadir::cache_dir(), datadir::override_dir(), env!("CARGO_PKG_VERSION"), Box::new(Web)).with_fallback(crate::release_data::latest_version);
             f.allowed.store(initial_allowed(crate::config::read_at(&crate::config::config_path())), Ordering::Relaxed);
             Arc::new(f)
         }

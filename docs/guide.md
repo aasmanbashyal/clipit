@@ -15,12 +15,11 @@ remapped (see [configuration.md](configuration.md#remapping-editor-shortcuts)).
 - [Copy text (OCR)](#copy-text-ocr)
 - [QR codes](#qr-codes)
 - [Recording](#recording)
-- [Uploads](#uploads)
+- [Quick save](#quick-save)
 - [Global hotkeys](#global-hotkeys)
 - [Win+Shift+S and Print Screen (Windows)](#winshifts-and-print-screen-windows)
 - [The tray icon off (Windows)](#the-tray-icon-off-windows)
 - [Settings](#settings)
-- [Updates](#updates)
 - [Platform notes](#platform-notes)
 
 ## Selecting
@@ -68,6 +67,18 @@ tool (and is remembered).
 as soon as a region is drawn or a window clicked, without the toolbar; hold
 <kbd>Alt</kbd> while releasing to adjust it first. A slip under 8 × 8 px
 and a plain click that selects the whole screen are not accepted.
+
+**Settings › Overlay › After selection** chooses what happens once you
+mark a region. Choose **Rectangle** for an outline, **Number** for a
+standalone step, **Numbered rectangle** for a box with its own step
+number, or **Off** to leave the selection movable.
+Turn off **Accept on select** to annotate every capture. **Background
+dimming** controls the shade outside the selection. Set it to zero for
+full brightness.
+
+Use **Edit shortcuts** in General or Capture to change global shortcuts.
+In Overlay, **Edit tool shortcuts** opens the annotation keys. Click a key
+box, press the new shortcut, and choose **Apply**.
 
 When the overlay opens, a card shows the main keys (as remapped) for three
 seconds or until the pointer moves or a key is pressed (*Show hints in the
@@ -137,6 +148,17 @@ The tools: select (<kbd>V</kbd>), pencil (<kbd>P</kbd>), line
 (<kbd>B</kbd>), invert (<kbd>I</kbd>), spotlight (<kbd>S</kbd>) and
 magnify (<kbd>Z</kbd>). Hold <kbd>Shift</kbd> while drawing for squares,
 circles and 45° lines.
+
+Use **Numbered rectangle** (<kbd>Shift</kbd>+<kbd>N</kbd>) and drag a box
+around the part you want to highlight. The step number attaches above the
+top-right corner. Near the top of a capture it moves inside the box or
+below a short box. The number moves, resizes and undoes with its box.
+
+With **Number** (<kbd>N</kbd>), click to place a standalone step. Hold
+<kbd>Ctrl</kbd> and drag from the number to add a pointer. Both tools
+share a sequence and preview the next number. Deleting a step leaves the
+others in place. Adding or duplicating a step uses one more than the
+highest remaining number.
 
 Annotations stay editable until the capture is finished. With any tool,
 point at an object: the pointer turns into the move cursor and a faint
@@ -211,9 +233,11 @@ editing step (`rustshot full`) get it drawn in. Older builds skip the
 object (it hides nothing). Annotations you add later draw over it, so a
 blur or a box over the pointer covers it.
 
-Save As, Save to Desktop, Open with… and Share… are in the menu of the
-Save button's chevron. Object actions (<kbd>Del</kbd>, <kbd>Ctrl</kbd>+<kbd>D</kbd>,
-…) win over the other keys while objects are selected.
+The three folder buttons above the selection save to your
+[quick-save destinations](#quick-save). Use <kbd>Ctrl</kbd>+<kbd>S</kbd>
+for the normal save location, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
+for Save As, or <kbd>Ctrl</kbd>+<kbd>D</kbd> to save to Desktop.
+With an object selected, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates it.
 
 ## Saving
 
@@ -229,19 +253,19 @@ that is taken gets `_1`, `_2`, ...; the notice shows the full path.
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> always asks (Save As, seeded
 with that folder and name; the format follows the extension you pick), and
 *Ask where to save* makes <kbd>Ctrl</kbd>+<kbd>S</kbd> ask too. The
-clipboard and uploads stay PNG. With *Copy to clipboard after capture* on,
-a save (or an upload) also copies the image.
+clipboard uses PNG. With *Copy to clipboard after capture* on,
+a save also copies the image.
 
 **Add a border** (Settings › Saving, `border_width` 1-8 logical px and
 `border_color`): a frame of that color around every exported image (copy,
-save, upload, pin, Open with, and the same from History and the Edit
+save, pin, Open with, and the same from History and the Edit
 window), outside the capture so nothing is covered; the overlay previews it
 as a band around the selection. The History keeps the capture without it
 (the direct captures, `rustshot full` and the others, too: before this
 version they recorded the bordered picture).
 
 **Watermark on export** (Settings › Saving, `export_watermark`, off by
-default): every exported image (copy, save, upload, pin, from the
+default): every exported image (copy, save, pin, from the
 overlay, History and the Edit window) gets a watermark after its border:
 the text in the row (`watermark_text`), or a PNG image when
 `watermark_image` is set, at `watermark_anchor` (`top-left` …
@@ -261,7 +285,7 @@ mark never grows past the picture.
 (the default: the capture as the screen has it), *1×* (a capture from a
 high-DPI display at its logical size: a 200 % screen's capture at half its
 pixels, area-averaged so text stays smooth) or *Custom* (10-100 %,
-`save_scale_percent`). It applies to what you copy, save and upload (Open
+`save_scale_percent`). It applies to what you copy or save (Open
 with and Share too), from the overlay, the direct captures, History and
 the Edit window; the border keeps its logical width at the new size. A pin
 always shows the capture at screen size, the History keeps it at full size, and a picture you resized in the Edit window keeps
@@ -286,9 +310,9 @@ delayed region capture straight away. The pill never shows in the capture.
 
 ## Open with
 
-**Open with…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>; in the overlay and the Edit
-window it is in the Save button's chevron menu, in History in a card's ⋯
-menu) hands the capture to an app you pick: the system's *Open with*
+**Open with…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) hands the capture to an app
+you pick. You can also use the Edit window's Save menu or a History
+card's ⋯ menu. Rustshot opens the system's *Open with*
 dialog on Windows, the desktop portal's app chooser on Linux (else
 `xdg-open`, the default app), the default app on macOS. A capture that was
 saved opens as that file; otherwise it is written to a private
@@ -298,9 +322,9 @@ old, when the daemon starts.
 
 ## Share
 
-**Share…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>, also in the Edit
-window; in the overlay it is in the Save button's chevron menu, in History
-in a card's ⋯ menu) opens the system's share sheet with the capture: on Windows
+**Share…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) opens the system
+share sheet with the capture. It is also available in the Edit window
+and a History card's ⋯ menu. On Windows this opens
 the Share window (titled "Rustshot capture"; a picture goes as a file and
 as an image, a recording as its MP4 or GIF file), on macOS the share menu
 at the pointer. The file is the same as Open with's: the saved file, else a
@@ -314,8 +338,8 @@ offered there.
 
 ## Pins and the thumbnail
 
-**Pin to screen** (<kbd>Ctrl</kbd>+<kbd>P</kbd>, or the pin button at the
-end of the toolbar) turns the selection, with its annotations, into a
+**Pin to screen** (<kbd>Ctrl</kbd>+<kbd>P</kbd>, or the pin button on the
+toolbar) turns the selection, with its annotations, into a
 borderless always-on-top window exactly where it was captured. On a pin:
 
 | Do | To |
@@ -343,17 +367,17 @@ capture* (`show_thumbnail = false`).
 
 ## History and the Edit window
 
-Every screenshot that is copied, saved, uploaded or pinned is kept in
+Every screenshot that is copied, saved or pinned is kept in
 `%LOCALAPPDATA%\rustshot-data\history\<yyyy-mm-dd>\<hhmmss>\` (Linux:
 `~/.local/share/rustshot/history`, macOS: `~/Library/Application
 Support/rustshot/history`): the selection **without** its annotations
 (`original.png`), the annotations (`annotations.json`), a thumbnail and
 what is known about it (when, the size, the file it was saved to, the
-monitor, the window and app it came from, the uploaded link). Recordings
+monitor, the window and app it came from). Recordings
 keep their file's place and a poster. Entries older than 30 days go, then
 the oldest until the history fits in 2 GB (`history_days`,
 `history_max_mb`; Settings › History). Turning *Keep a history of
-captures* off (`history = false`) keeps nothing new. Saved and uploaded
+captures* off (`history = false`) keeps nothing new. Saved
 files are never touched (only **Clear history…** with *Also delete saved
 files* removes them). Uninstalling keeps the history unless you tick *Also
 remove capture history and downloaded files* in the uninstaller (the
@@ -361,22 +385,13 @@ same folder keeps the downloaded blur model and language files).
 
 **History** (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd>, or the tray's
 **History…**) lists captures by day as cards or rows. Search matches the
-window title, the app, the file name and the date; filter Screenshots,
-Recordings or Uploaded. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or a drag
+window title, the app, the file name and the date; filter by Screenshots
+or Recordings. <kbd>Ctrl</kbd>/<kbd>Shift</kbd>+click or a drag
 on empty space selects several (Copy, Save to folder…, Delete). Hovering a
-card offers Edit, Copy, Save, Upload, Pin and more; a double-click (or
+card offers Edit, Copy, Save, Pin and more; a double-click (or
 <kbd>Enter</kbd>, <kbd>E</kbd>) edits; <kbd>Del</kbd> removes from History
 only. A card's ⋯ menu has Save As…, Open with…, Share… (Windows, macOS),
-Show in folder and Copy file path, and for an uploaded capture **Copy
-link** and **Delete upload…**.
-
-Every upload's link, where it went (Imgur and its *deletehash*, the key
-that deletes it; or the S3 bucket, the object's key and the access key id
-used), the time and a small thumbnail are kept with the capture's History
-entry, or in `uploads.json` beside the history folder when History is off
-(the last 50). The tray's **Recent uploads** lists the last five: a click
-copies the link, and **Delete upload …** asks, then deletes it (from
-Imgur, or with a signed `DELETE` from the bucket).
+Show in folder and Copy file path.
 
 The **Edit window** reopens a capture with its annotations as objects: the
 overlay's toolbar docked at the top, every tool and object edit at any
@@ -407,7 +422,7 @@ widened later. It is saved in `annotations.json` as `"crop":[x,y,w,h]`;
 for older builds (0.2, 0.3), which know nothing of it, opaque fills over
 everything outside the crop are written after the objects
 (`"stands_for":"crop"`), so what a crop hides stays hidden there too.
-Every export (Save, Copy, Upload, History's own Copy) is the cropped part. What a crop or a lasso leaves out is blanked before the objects are drawn, so a magnifier (or a blur, an invert) inside never shows it; for older builds a magnifier that reads from outside the crop gets its loupe covered too.
+Every export (Save, Copy, History's own Copy) is the cropped part. What a crop or a lasso leaves out is blanked before the objects are drawn, so a magnifier (or a blur, an invert) inside never shows it; for older builds a magnifier that reads from outside the crop gets its loupe covered too.
 
 **Image edits** in the Edit window: click the picture's size at the left
 of the status bar for the **Image** menu, or use the keys.
@@ -525,7 +540,7 @@ The menu's checkboxes (Emails, Phone numbers, Card numbers, IDs (IBAN),
 URLs, tokens & passwords, IP addresses) are remembered
 (`redact_kinds = "all"`, or e.g. `"emails,phones"`). In Text mode with
 words selected, Redact (the bar's *Redact selected*) covers exactly those.
-Copy, Save, Upload, Pin and Enter wait while Redact is still reading
+Copy, Save, Pin and Enter wait while Redact is still reading
 (*Redacting…*), so a capture never goes out without its covers; moving
 the selection meanwhile reads the new area again.
 
@@ -606,12 +621,7 @@ time, **Pause**, **Stop**, the microphone, camera and system audio switches
 and **Discard**; neither is in the video on Windows and macOS. Stop with the
 pill, the record hotkey again, or the tray's **Stop recording**. The file
 goes where a screenshot would, as `.mp4` or `.gif`; it is written as
-`<name>.part` and renamed when complete, and a notice offers **Copy link**
-(an MP4: uploads it to the configured destination, Imgur up to 200 MB
-or an S3 bucket of any size, and copies the link; with *Upload recordings
-automatically* the upload starts when the recording is saved, so the
-link is ready when you click) or
-**Copy** (a GIF), **Open** and **Show in folder**.
+`<name>.part` and renamed when complete, and a notice offers **Open** and **Show in folder**. A GIF also has **Copy**.
 
 The pill never takes the keyboard (it would steal it from the app being
 recorded), so its buttons are also in the tray menu and on global chords
@@ -679,8 +689,8 @@ Stop: the preview, a timeline of thumbnails with the start and end handles
 (<kbd>Space</kbd>; it plays the selection once), <kbd>←</kbd> / <kbd>→</kbd>
 a frame (<kbd>Shift</kbd>: a second). **Save trimmed** (<kbd>Enter</kbd>)
 replaces the recording with the cut, **Keep full length** (<kbd>Esc</kbd>,
-or closing the window) keeps it as it is; the notice, the history and an
-automatic upload come after. An MP4 is cut without re-encoding: the
+or closing the window) keeps it as it is; the notice and history entry
+follow. An MP4 is cut without re-encoding: the
 samples from the key frame before the start are copied and the file's
 edit list starts and ends it exactly. Windows' own player ignores edit
 lists, so on Windows the frames from the start to the next key frame are
@@ -694,64 +704,26 @@ Limitations: one recording at a time; MJPG-only cameras are not
 supported; a selection spanning two screens on Wayland records the whole
 shared screen.
 
-## Uploads
+## Quick save
 
-<kbd>Ctrl</kbd>+<kbd>U</kbd> (or **Upload** in History, Edit and the
-CLI's `--upload`) sends the capture to the destination chosen in
-Settings › Upload; the link replaces the image on the clipboard (*Copy
-link after upload*).
+After selecting a region, click a folder button above it or press the
+corresponding shortcut. Each action saves one copy with your annotations.
 
-- **Imgur** (the default): anonymous, with Rustshot's client id (or your
-  own).
-- **S3-compatible**: any bucket that speaks the S3 API: Amazon S3,
-  Cloudflare R2, MinIO, Backblaze B2, Wasabi and the like. Set, in
-  Settings › S3 storage (Upload's **Set up…** opens it):
-  - **Endpoint**: `https://<account>.r2.cloudflarestorage.com` (R2),
-    `https://s3.<region>.amazonaws.com` (AWS), your server's address
-    (`https://` only; a `:port` is fine).
-  - **Bucket and region** (one row): the region is `auto` for R2 (the
-    default), the bucket's region for AWS.
-  - **Access key ID**.
-  - **Secret access key**: typed into a masked field (trimmed) and kept in
-    the OS credential store, never in `config.toml` or a log, under
-    `rustshot:s3:<bucket>@<endpoint host>/<access key id>` (so the same
-    bucket name at two providers, or a rotated key, keeps its own) —
-    Windows Credential Manager (a generic credential), the Secret
-    Service on Linux (GNOME Keyring, KWallet, KeePassXC; without one
-    Rustshot refuses to save the secret and says so), the login Keychain
-    on macOS.
-  - **Public URL base**: what links start with — a CDN in front of the
-    bucket, or its `https://pub-….r2.dev` address. Empty: the object's
-    own URL on the endpoint, which opens for others only when the bucket
-    is public (Settings warns).
-  - **Key prefix**: where in the bucket, with the file-name tokens
-    (`%Y/%m/%d/` by default). The object is named after the capture's
-    file name plus 128 random bits from the OS generator
-    (`2026/10/12/rustshot_2026-10-12_09-14-<26 characters>.png`), so
-    nothing is overwritten and links cannot be guessed.
-  - **Path-style URLs** (on by default; R2 and most self-hosted servers
-    want it): `https://<endpoint>/<bucket>/<key>`; off, virtual-hosted
-    `https://<bucket>.<endpoint>/<key>` (AWS; a bucket name with a dot
-    always goes path-style, since it would not match the endpoint's TLS
-    certificate).
-  - **Test connection** uploads a tiny `rustshot-test-<random>.txt` and
-    deletes it again, and says what the bucket answered.
+| Button | Default shortcut | Folder under Pictures |
+|---|---|---|
+| Personal | Alt+1 | Screenshots/Personal |
+| Angelswing | Alt+2 | Screenshots/Angelswing |
+| Prompts | Alt+3 | Screenshots/Prompts |
 
-  Requests are signed with AWS Signature Version 4 (written in Rustshot,
-  no SDK); pictures are hashed and signed, recordings stream with
-  `UNSIGNED-PAYLOAD` over HTTPS, and files over 64 MB go up as a multipart
-  upload in 16 MB parts. Every request is tried up to four times
-  (network errors, 5xx, `SlowDown`; waiting 0.5, 1, 2 s plus a random
-  extra, signed afresh each time). A multipart upload that still fails
-  is kept: the next **Copy link** on that recording lists the parts
-  already in the bucket and sends only the rest (it starts over if the
-  upload is gone); one the bucket refuses (`AccessDenied` and the like)
-  is aborted. Parts of an upload never finished (the app quit, the
-  recording deleted) stay billed until the bucket removes them — add a
-  lifecycle rule *abort incomplete multipart uploads after 1 day* (R2:
-  Settings › Object lifecycle rules; AWS: Management › Lifecycle). The
-  objects need no special ACL: make the bucket (or the CDN in front of
-  it) public for the links to open for others.
+Open **Settings › Quick save** to choose another folder or click a shortcut
+to replace it. Clear a path and click **Apply** to restore its default.
+Quick save creates the folder on first use, follows the usual filename and
+image format, skips the daily subfolder and saves without a dialog.
+The regular Save and Save As commands keep their own settings.
+
+Windows may redirect
+Pictures to OneDrive. To avoid cloud sync, choose a location outside any
+synced folder.
 
 ## Global hotkeys
 
@@ -871,16 +843,14 @@ set up above.
   The running daemon quits as soon as nothing it opened is left.
 - `rustshot daemon` (Launch at login) then exits at once (a line on
   stderr); `rustshot daemon --force` runs it anyway, also over an
-  on-demand capture, and stays forced across in-app updates and in the
-  login item. The Store build's startup task ("Rustshot hotkeys") does the
-  same at sign-in: it starts Rustshot, which exits at once.
+  on-demand capture. The Store build's startup task ("Rustshot hotkeys")
+  exits immediately at sign-in when the tray icon is off.
 - Launching Rustshot, or **Rustshot Settings** in the Start menu, opens
-  Settings. **About › Check for updates** there installs the update by
-  itself; a capture started by Win+Shift+S checks once a day too.
+  Settings.
 - A capture started by Win+Shift+S has no other global hotkeys (the
   *While recording* keys and the recording pill work). Its process stays
   while its pins, Edit, History or Settings windows, the thumbnail, a
-  recording, an upload or a save are up (background work at most two
+  recording or a save are up (background work at most two
   minutes more), then exits.
 - Turning the icon on again starts the daemon.
 - A `config.toml` from before this (where the icon off meant a hidden
@@ -894,12 +864,17 @@ set up above.
 
 ## Settings
 
-Open **Settings…** from the tray menu, or run `rustshot settings`. A rail
-on the left picks the section:
+Open **Settings…** from the tray menu or run `rustshot settings`. On
+Windows and Linux, the gear immediately after **Pin to screen** on the
+capture toolbar also opens Settings. Closing Settings restores your
+selection and annotations. Changes apply to the next capture.
 
-- **General:** theme (System, Dark, Light) and accent (Periwinkle, Teal,
-  Amber or any `#rrggbb`), *Launch at login*, *Show icon in tray* and the
-  daily update check. In the Microsoft Store build *Launch at login* (and
+- **General** includes the theme (System, Dark, Light), accent color,
+  *Launch at login*, *Show icon in tray* and *Download language and blur
+  files*. **Accent** offers the theme default, Teal, Amber, Rose, Violet,
+  Blue and Green. Each preset adjusts to the light or dark theme.
+  Choose **+** to enter a custom hex color.
+  In the Microsoft Store build *Launch at login* (and
   the tray's *Start at login*) is the package's startup task, "Rustshot
   hotkeys": turned off in Windows (*Settings › Apps › Startup* or Task
   Manager) it can only be turned on there again, so the switch stays off
@@ -909,8 +884,9 @@ on the left picks the section:
   windows*, *Accept on select*; after a capture: *Copy to clipboard after
   capture*, *Play shutter sound*, *Show thumbnail after capture* and *Trim
   margins automatically*.
-- **Overlay:** the magnifier (and *Square magnifier*), *Show hints in the
-  overlay*; the toolbar: *Copy text*, *Redact style*, the UI size (Auto
+- **Overlay** includes *After selection*, *Background dimming*, the
+  magnifier, *Square magnifier*, *Show hints in the overlay*,
+  *Copy text*, *Redact style*, the UI size (Auto
   follows each display's scaling; 75-200 % on top of it), *Reset tool
   sizes & colors* and the renderer (Windows).
 - **Saving:** *Save to*, *Ask where to save*, the format and JPEG
@@ -924,17 +900,13 @@ on the left picks the section:
   length, countdown, sound and microphone); on Linux also the MP4
   encoder.
 - **Camera:** the camera bubble and its background.
-- **Upload:** the destination (*Imgur* or *S3-compatible*), the Imgur
-  client id (or, for S3, a line with the bucket and **Set up…**), *Copy
-  link after upload* and *Upload recordings automatically*.
-- **S3 storage:** the bucket's settings with **Test connection** (see
-  [Uploads](#uploads)).
+- **Quick save** lets you set the three [folders and shortcuts](#quick-save).
 - **Shortcuts › Global, Recording, Overlay tools, Overlay editing,
   Overlay actions, Edit window:** the global hotkeys, the record hotkey
   with the *While recording* chords, and every editor shortcut, one
   action a row (the tools by their toolbar names; two columns where the
   rows are slim).
-- **About:** the version, *Check for updates* and the powernapps.net link.
+- **About** shows the version and local build label.
 
 Every section fits the window; nothing scrolls.
 
@@ -944,31 +916,6 @@ settings up at once. On Linux, *Browse…* needs `zenity` or `kdialog`, and
 pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
 `xsel`. On macOS the window is not available yet; `rustshot settings` opens
 `config.toml` in your editor instead.
-
-## Updates
-
-The daemon checks GitHub for a new release once a day (turn it off in
-Settings › General or with `check_updates = false`); `rustshot update` checks
-now. A new version opens a dialog with the release notes: **Update**
-downloads it, checks its SHA-256 against the release's `SHA256SUMS` (it
-refuses to install on a mismatch or a missing entry), waits for an open
-capture to close and restarts into the new version; **Skip this version**
-silences the daily check for that version.
-
-| Install | Update |
-|---|---|
-| Windows installer (also winget) | runs the new `setup.exe` silently and starts Rustshot again |
-| Windows portable `.exe` (in a writable folder) | swaps the new `.exe` in and restarts |
-| AppImage | replaces the `.AppImage` file and restarts |
-| Linux tarball (outside `/usr`, in a writable folder) | replaces the binary and restarts |
-| Microsoft Store, Scoop, Flathub, Snap, Mac App Store | the store or package manager handles updates |
-| `.deb`, read-only installs | opens the release page |
-| macOS | the daily check announces the release on stderr and in the next capture; `rustshot update` opens the release page |
-
-Downloads come only from the project's GitHub releases, into a private
-per-user folder that is cleaned up afterwards. `SHA256SUMS` protects
-against corrupted or substituted downloads, not against a compromised
-GitHub account or release; builds are not code-signed yet.
 
 ## Platform notes
 

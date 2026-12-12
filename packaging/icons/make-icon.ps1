@@ -26,8 +26,8 @@ $path.AddArc(($w - 2 * $r), ($w - 2 * $r), (2 * $r), (2 * $r), 0, 90)
 $path.AddArc(0, ($w - 2 * $r), (2 * $r), (2 * $r), 90, 90)
 $path.CloseFigure()
 
-$c1 = [System.Drawing.Color]::FromArgb(255, 79, 142, 247)
-$c2 = [System.Drawing.Color]::FromArgb(255, 37, 78, 196)
+$c1 = [System.Drawing.Color]::FromArgb(255, 82, 82, 82)
+$c2 = [System.Drawing.Color]::FromArgb(255, 30, 30, 30)
 $p0 = New-Object -TypeName System.Drawing.Point -ArgumentList 0, 0
 $p1 = New-Object -TypeName System.Drawing.Point -ArgumentList $w, $w
 $brush = New-Object -TypeName System.Drawing.Drawing2D.LinearGradientBrush -ArgumentList @($p0, $p1, $c1, $c2)

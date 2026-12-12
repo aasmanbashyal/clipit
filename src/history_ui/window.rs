@@ -156,11 +156,6 @@ pub fn input(h: &mut History, lay: &Lay, targets: &[(FRect, Target)], inp: &Inpu
                     acts.push(Act::OpenWith(e.id.clone()));
                 }
             }
-            v if v == 'U' as u32 && mods.ctrl && !typing => {
-                if let Some(e) = h.single() {
-                    acts.push(Act::Upload(e.id.clone()));
-                }
-            }
             v if v == 'F' as u32 && mods.ctrl => h.focus_search = true,
             key::HOME if !typing => h.scroll = 0.0,
             key::END if !typing => h.scroll = lay.max_scroll(),
@@ -235,7 +230,6 @@ fn click(h: &mut History, lay: &Lay, t: Target, mods: crate::wind::Mods, moved: 
                 Quick::Open => vec![Act::Open(id)],
                 Quick::Copy => vec![Act::Copy(vec![id])],
                 Quick::Save => vec![Act::Save(id)],
-                Quick::Upload => vec![Act::Upload(id)],
                 Quick::Pin => vec![Act::Pin(id)],
                 Quick::Folder => vec![Act::ShowInFolder(id)],
                 Quick::More => {
@@ -262,11 +256,6 @@ fn click(h: &mut History, lay: &Lay, t: Target, mods: crate::wind::Mods, moved: 
                 return h.delete(vec![id]);
             }
         }
-        Target::PanelLink => {
-            if let Some(id) = one(h) {
-                return vec![Act::CopyLink(id)];
-            }
-        }
         Target::BarCopy => return vec![Act::Copy(h.sel.clone())],
         Target::BarSave => return vec![Act::SaveToFolder(h.sel.clone())],
         Target::BarDelete => {
@@ -289,11 +278,6 @@ fn click(h: &mut History, lay: &Lay, t: Target, mods: crate::wind::Mods, moved: 
                 (MenuAct::SaveAs, Some(id)) => vec![Act::SaveAs(id)],
                 (MenuAct::OpenWith, Some(id)) => vec![Act::OpenWith(id)],
                 (MenuAct::Share, Some(id)) => vec![Act::Share(id)],
-                (MenuAct::CopyLink, Some(id)) => vec![Act::CopyLink(id)],
-                (MenuAct::DeleteUpload, Some(id)) => {
-                    h.ask_unupload = Some(id);
-                    Vec::new()
-                }
                 (MenuAct::ShowInFolder, Some(id)) => vec![Act::ShowInFolder(id)],
                 (MenuAct::CopyPath, Some(id)) => vec![Act::CopyPath(id)],
                 (MenuAct::Delete, Some(id)) => vec![Act::Delete(vec![id])],
@@ -353,17 +337,6 @@ pub fn frame(canvas: &mut PixBuf, th: &crate::theme::Theme, inp: &Input, focus: 
     }
     let _ = &mut acts;
     (acts, out.redraw)
-}
-
-/// The DELETE request (tests never send one).
-fn delete_http(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<(u32, String), String> {
-    #[cfg(test)]
-    {
-        let _ = (host, path, headers);
-        Err("no network in tests".into())
-    }
-    #[cfg(not(test))]
-    crate::export::http_delete(host, path, headers)
 }
 
 /// Save to folder…: the ids and the folder picked (None: cancelled).
@@ -481,14 +454,6 @@ impl Window {
                     }
                 }
             }
-            Act::CopyLink(id) => {
-                if let Some(u) = self.h.entry(&id).and_then(|e| e.meta.uploaded.clone()) {
-                    match crate::export::copy_text_to_clipboard(&u) {
-                        Ok(()) => self.h.note(tr!("history.link_copied"), crate::editor::style::ToastKind::Success),
-                        Err(e) => self.h.note(tr!("ocr.copy_failed", e = format!("{e:#}")), crate::editor::style::ToastKind::Error),
-                    }
-                }
-            }
             Act::Copy(ids) => {
                 // Several pictures cannot share the clipboard: the first.
                 if let Some(id) = ids.first().cloned() {
@@ -497,10 +462,6 @@ impl Window {
             }
             Act::Save(id) => self.spawn(move || super::run_export(&store, &id, crate::export::Task::Save { path: None, ask: false }, &cfg)),
             Act::SaveAs(id) => self.spawn(move || super::run_export(&store, &id, crate::export::Task::Save { path: None, ask: true }, &cfg)),
-            Act::Upload(id) => {
-                self.h.note(tr!("history.uploading"), crate::editor::style::ToastKind::Info);
-                self.spawn(move || super::run_export(&store, &id, crate::export::Task::Upload, &cfg))
-            }
             Act::Pin(id) => self.spawn(move || super::run_export(&store, &id, crate::export::Task::Pin, &cfg)),
             Act::OpenWith(id) => {
                 // The chooser is owned by this window.
@@ -513,14 +474,6 @@ impl Window {
                 #[allow(clippy::unnecessary_cast)] // a pointer, a u64 or a usize
                 let owner = Some(self.hwnd.0 as usize);
                 self.spawn(move || super::share(&store, &id, &cfg, owner))
-            }
-            Act::DeleteUpload(id) => {
-                self.h.note(tr!("history.deleting_upload"), crate::editor::style::ToastKind::Info);
-                self.spawn(move || {
-                    let del = |h: &str, p: &str, hd: &[(&str, &str)]| delete_http(h, p, hd);
-                    let s3 = crate::uploads::s3_delete_with(&cfg);
-                    super::delete_upload(&store, &id, &cfg.upload_client_id, &del, &s3)
-                })
             }
             Act::Delete(ids) => {
                 let n = ids.iter().filter(|id| self.h.store.delete(id, false).is_ok()).count();
@@ -544,10 +497,6 @@ impl Window {
             }
             Act::Clear(files) => {
                 let n = self.h.store.clear(files);
-                if files {
-                    // uploads.json too (uploads made with History off).
-                    crate::uploads::forget_book();
-                }
                 crate::history::changed();
                 self.h.sel.clear();
                 self.h.reload();
@@ -592,10 +541,7 @@ impl Window {
         }
         while let Ok(d) = self.done.1.try_recv() {
             self.busy = self.busy.saturating_sub(1);
-            let shown = d.note.is_some_and(|n| crate::notice::show_at_pointer(*n, crate::theme::resolve(&self.h.cfg)));
-            if shown {
-                self.h.toast = None;
-            } else if !d.text.is_empty() {
+            if !d.text.is_empty() {
                 self.h.note(d.text, d.kind);
             }
             if d.changed {

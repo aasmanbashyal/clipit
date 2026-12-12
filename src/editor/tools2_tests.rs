@@ -205,8 +205,130 @@ fn modifier_keys_redraw_the_draft_without_a_move() {
 
 // ---- numbered tags -----------------------------------------------------------
 
-/// A click places the next number; undo/redo keep the order (the next one
-/// is one more than the tags there are), other objects do not count.
+#[test]
+fn start_tool_activates_on_release_and_allows_manual_changes() {
+    for (choice, expected) in [
+        ("off", None),
+        ("number", Some(Tool::Counter)),
+        ("rectangle", Some(Tool::Rect)),
+        ("numbered_rectangle", Some(Tool::NumberedRect)),
+    ] {
+        let mut a = preview_app(theme::DARK, None);
+        ed(&mut a).cfg.start_tool = choice.into();
+        down(&mut a, 100, 80);
+        mv(&mut a, 1200, 720);
+        assert_eq!(ed(&mut a).tool, None);
+        up(&mut a, 1200, 720);
+        assert_eq!(ed(&mut a).tool, expected);
+        if let Some(t) = expected {
+            assert_eq!(ed(&mut a).last_tool, t);
+            down(&mut a, 300, 240);
+            mv(&mut a, 430, 330);
+            up(&mut a, 430, 330);
+            let object = &ed(&mut a).objects[0];
+            assert!(matches!((t, object), (Tool::Rect, Obj::Rect { .. })
+                | (Tool::Counter, Obj::Counter { n: 1, .. })
+                | (Tool::NumberedRect, Obj::NumberedRect { n: 1, .. })));
+        }
+        act(&mut a, Act::Tool(Tool::Line));
+        down(&mut a, 1200, 720);
+        mv(&mut a, 1210, 730);
+        up(&mut a, 1210, 730);
+        assert_eq!(ed(&mut a).tool, Some(Tool::Line));
+    }
+}
+
+#[test]
+fn start_tool_skips_video_and_finished_captures() {
+    let mut a = app();
+    let e = ed(&mut a);
+    e.cfg.start_tool = "number".into();
+    e.rec.open = true;
+    e.start_annotation();
+    assert_eq!(e.tool, None);
+    e.rec.open = false;
+    e.done = true;
+    e.start_annotation();
+    assert_eq!(e.tool, None);
+}
+
+#[test]
+fn numbered_rectangles_draw_edit_undo_and_reopen_as_one_object() {
+    let mut a = app();
+    let button = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Tool(Tool::NumberedRect)));
+    let (x, y) = mid(button.r);
+    click(&mut a, x, y);
+    assert_eq!(ed(&mut a).tool, Some(Tool::NumberedRect));
+    click(&mut a, 400, 260);
+    assert!(ed(&mut a).objects.is_empty(), "empty click must not spend a number");
+    down(&mut a, 630, 440);
+    mv(&mut a, 300, 260);
+    assert!(matches!(ed(&mut a).draft, Some(Obj::NumberedRect { n: 1, .. })));
+    up(&mut a, 300, 260);
+    let first = ed(&mut a).objects[0].clone();
+    let Obj::NumberedRect { r: frame, n, badge, .. } = first else { unreachable!() };
+    assert_eq!(frame, r(300.0, 260.0, 330.0, 180.0));
+    assert_eq!((n, badge.x1(), badge.y1()), (1, frame.x1(), frame.y));
+    assert!(crate::objects::edit::hit(&first, Pt::new(badge.x + 10.0, badge.y + 8.0), 1.0, None));
+    assert!(!crate::objects::edit::hit(&first, Pt::new(420.0, 300.0), 1.0, None));
+
+    key(&mut a, 'N' as u32);
+    click(&mut a, 760, 300);
+    key_m(&mut a, 'N' as u32, SHIFT);
+    assert_eq!(ed(&mut a).tool, Some(Tool::NumberedRect));
+    down(&mut a, 860, 230);
+    mv(&mut a, 1140, 450);
+    up(&mut a, 1140, 450);
+    assert!(matches!(&ed(&mut a).objects[..], [
+        Obj::NumberedRect { n: 1, .. }, Obj::Counter { n: 2, .. }, Obj::NumberedRect { n: 3, .. }
+    ]));
+    act(&mut a, Act::Undo);
+    assert_eq!(ed(&mut a).next_counter(), 3);
+    act(&mut a, Act::Redo);
+    ed(&mut a).obj.sel = vec![0];
+    act(&mut a, Act::ObjDup);
+    assert!(matches!(ed(&mut a).objects.last(), Some(Obj::NumberedRect { n: 4, .. })));
+    act(&mut a, Act::Undo);
+    let e = ed(&mut a);
+    e.rebuild();
+    let expected = e.export(BIG);
+    let (mut original, objects) = e.history_shot(BIG);
+    let json = crate::objects::to_json(&objects);
+    let back = crate::objects::from_json(&json).unwrap();
+    assert_eq!(back, objects);
+    assert_eq!(back.len(), 3);
+    let legacy = crate::objects::v030::json::from_json(&json).unwrap();
+    assert!(matches!(&legacy[0], Obj::Rect { .. }), "old readers retain the outline");
+    crate::objects::render_all(&mut original, &back, None);
+    assert!(expected.as_raw() == original.as_raw(), "reopening History matches the exported pixels");
+}
+
+#[test]
+fn numbers_stay_unique_and_preview_tracks_edits() {
+    let mut a = app();
+    act(&mut a, Act::Tool(Tool::Counter));
+    for x in [300, 400, 500] {
+        click(&mut a, x, 300);
+    }
+    ed(&mut a).obj.sel = vec![1];
+    act(&mut a, Act::ObjDelete);
+    let next = |a: &mut App| {
+        let e = ed(a);
+        e.prepare(None, (0, 0), Instant::now());
+        e.scene.as_ref().unwrap().bar.as_ref().unwrap().next_counter
+    };
+    assert_eq!(next(&mut a), 4);
+    ed(&mut a).obj.sel = vec![0, 1];
+    act(&mut a, Act::ObjDup);
+    assert_eq!(counters(&mut a).iter().map(|c| c.0).collect::<Vec<_>>(), [1, 3, 4, 5]);
+    assert_eq!(next(&mut a), 6);
+    act(&mut a, Act::Undo);
+    assert_eq!(next(&mut a), 4);
+    act(&mut a, Act::Redo);
+    assert_eq!(next(&mut a), 6);
+}
+
+/// A click places the next number. Only numbered tags affect the sequence.
 #[test]
 fn tags_number_in_order_through_undo_and_redo() {
     let mut a = app();
@@ -395,7 +517,7 @@ fn the_fill_choice_is_written_to_the_config() {
 
 // ---- Save to Desktop ---------------------------------------------------------
 
-/// The button and Ctrl+D save the selection to the Desktop with the
+/// Ctrl+D saves the selection to the Desktop with the
 /// filename pattern and format (no daily folder); a second save gets a
 /// suffix; the notice says where it went.
 #[test]
@@ -407,7 +529,6 @@ fn save_to_desktop_writes_the_capture_there() {
     let _ = crate::notice::take_shown();
     let mut a = app();
     a.kind = RunKind::Daemon;
-    assert!(!item(&mut a, |k| *k == toolbar::Kind::Btn(Act::SaveMenu)).disabled);
     ed(&mut a).cfg.filename_pattern = "shot".into();
     ed(&mut a).cfg.save_subfolder = true;
     ed(&mut a).cfg.save_format = "jpg".into();
@@ -417,17 +538,12 @@ fn save_to_desktop_writes_the_capture_there() {
     let shown = crate::notice::take_shown();
     assert_eq!(shown.len(), 1);
     assert_eq!(shown[0].0.text, "Saved to Desktop \u{b7} shot.jpg");
-    // The button, again: a suffix.
+    // Repeat the shortcut to check the suffix.
     next_capture(&mut a);
     ed(&mut a).sel = Some(r(10.0, 10.0, 40.0, 30.0));
     ed(&mut a).cfg.filename_pattern = "shot".into();
     ed(&mut a).cfg.save_format = "jpg".into();
-    // Through the Save button's menu.
-    let b = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::SaveMenu));
-    click(&mut a, mid(b.r).0, mid(b.r).1);
-    assert!(ed(&mut a).save_menu, "the menu opens");
-    let b = item(&mut a, |k| matches!(k, toolbar::Kind::MenuItem { act: Act::SaveDesktop, .. }));
-    click(&mut a, mid(b.r).0, mid(b.r).1);
+    key_m(&mut a, 'D' as u32, CTRL);
     assert!(d.join("shot_1.jpg").is_file());
     let shown = crate::notice::take_shown();
     assert_eq!(shown[0].0.text, "Saved to Desktop \u{b7} shot_1.jpg");
@@ -464,28 +580,19 @@ fn new_buttons_have_tooltips_and_shortcuts() {
         ed(&mut a).toolbar.clone().unwrap()
     };
     let at = |x: Act| tb.items.iter().position(|i| i.kind == toolbar::Kind::Btn(x)).unwrap();
-    assert_eq!(at(Act::SaveMenu), at(Act::Save) + 1, "Save's split chevron");
-    assert!(tb.items.iter().all(|i| i.kind != toolbar::Kind::Btn(Act::SaveAs) && i.kind != toolbar::Kind::Btn(Act::SaveDesktop)), "in its menu");
-    // The chevron opens the menu: Save As, then Save to Desktop, with keys.
-    ed(&mut a).save_menu = true;
-    let m = a.mouse;
-    ed(&mut a).prepare(None, m, Instant::now());
-    let tb = ed(&mut a).toolbar.clone().unwrap();
-    let rows: Vec<Act> = tb.items.iter().filter_map(|i| match i.kind { toolbar::Kind::MenuItem { act, .. } => Some(act), _ => None }).collect();
-    // Share last, where the OS has a share sheet (not on Linux).
-    if crate::share::supported() {
-        assert_eq!(rows, [Act::SaveAs, Act::SaveDesktop, Act::OpenWith, Act::Share]);
-        assert_eq!(tb.texts.len(), 4);
-        assert!(tb.texts[3].ends_with('E') && tb.texts[3].contains(chrome::SHIFT),"{:?}", tb.texts);
-    } else {
-        assert_eq!(rows, [Act::SaveAs, Act::SaveDesktop, Act::OpenWith]);
-        assert_eq!(tb.texts.len(), 3);
+    for action in [Act::Save, Act::SaveAs, Act::SaveDesktop, Act::SaveMenu] {
+        assert!(!tb.items.iter().any(|i| i.kind == toolbar::Kind::Btn(action)));
     }
-    assert!(tb.texts[0].ends_with('S') && tb.texts[1].ends_with('D') && tb.texts[2].ends_with('O'), "{:?}", tb.texts);
+    assert_eq!(at(Act::Pin), at(Act::CopyText) + 1);
+    if !cfg!(target_os = "macos") {
+        assert_eq!(at(Act::Settings), at(Act::Pin) + 1);
+        assert_eq!(chrome::act_tip(Act::Settings, &km), (tr!("tray.settings"), vec![]));
+        assert!(crate::icon_path::ICONS.iter().any(|(n, _)| *n == chrome::act_icon(Act::Settings)));
+    }
     assert_eq!(chrome::act_tip(Act::Share, &km).0, "Share\u{2026}");
     assert_eq!(chrome::act_icon(Act::Share), "share");
     assert!(crate::icon_path::ICONS.iter().any(|(n, _)| *n == "share"));
-    assert!(tb.pop.is_some());
+    assert!(tb.pop.is_none());
     assert_eq!(at(Act::Fill), at(Act::Size(1)) + 1, "next to the size");
     assert_eq!(at(Act::Tool(Tool::Callout)), at(Act::Tool(Tool::Text)) + 1);
     assert_eq!(at(Act::Tool(Tool::Counter)), at(Act::Tool(Tool::Callout)) + 1);
@@ -542,6 +649,15 @@ fn render_tools2_previews() {
             ed(&mut a).tool = Some(Tool::Counter);
             save(&settled_frame(&mut a), &name("toolbar-number"));
             let mut a = fresh();
+            act(&mut a, Act::Tool(Tool::NumberedRect));
+            for (x, y, w, h) in [(140., 160., 410., 225.), (600., 95., 420., 110.), (760., 355., 420., 275.)] {
+                down(&mut a, s(x) as i32, s(y) as i32);
+                mv(&mut a, s(x+w) as i32, s(y+h) as i32);
+                up(&mut a, s(x+w) as i32, s(y+h) as i32);
+            }
+            hover(&mut a, Act::Tool(Tool::NumberedRect));
+            save(&settled_frame(&mut a), &name("numbered-rectangle"));
+            let mut a = fresh();
             ed(&mut a).tool = Some(Tool::Rect);
             ed(&mut a).mem.toggle_fill(Tool::Rect);
             hover(&mut a, Act::Fill);
@@ -553,13 +669,6 @@ fn render_tools2_previews() {
             let mut a = fresh();
             ed(&mut a).tool = Some(Tool::Rect);
             save(&settled_frame(&mut a), &name("toolbar-fill-off"));
-            let mut a = fresh();
-            ed(&mut a).save_menu = true;
-            hover(&mut a, Act::SaveMenu);
-            save(&settled_frame(&mut a), &name("toolbar-save-menu"));
-            let mut a = fresh();
-            hover(&mut a, Act::SaveMenu);
-            save(&settled_frame(&mut a), &name("toolbar-save-as-tip"));
             let mut a = fresh();
             ed(&mut a).tool = Some(Tool::Counter);
             hover(&mut a, Act::Tool(Tool::Counter));

@@ -15,7 +15,7 @@ function ChecksData($exe) {
     $saved = @{ I = $env:RUSTSHOT_INSTANCE; A = $env:APPDATA; L = $env:LOCALAPPDATA }
     $env:RUSTSHOT_INSTANCE = 'sandbox-data'; $env:APPDATA = $appdata; $env:LOCALAPPDATA = $local
     try {
-        Set-Content "$appdata\rustshot\config.toml" "capture_hotkey = `"Ctrl+Alt+Shift+F11`"`nquit_hotkey = `"Ctrl+Alt+Shift+F10`"`ncheck_updates = false"
+        Set-Content "$appdata\rustshot\config.toml" "capture_hotkey = `"Ctrl+Alt+Shift+F11`"`nquit_hotkey = `"Ctrl+Alt+Shift+F10`""
         $model = "$local\rustshot-data\models\selfie.bin"
         $o = & $exe data 2>&1 | Out-String
         Add-Content $log "      rustshot data: $($o.Trim())"

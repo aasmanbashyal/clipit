@@ -6,7 +6,7 @@
 //! sources` (tab-separated: index, name, driver, sample spec, state).
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))] // unit-tested everywhere, used on Linux
 
-use crate::update::{items, members, str_field};
+use crate::objects::json::{self, V};
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
@@ -31,17 +31,19 @@ fn is_monitor_name(name: &str) -> bool {
 /// a JSON array.
 pub fn parse_json(s: &str) -> Option<Vec<Source>> {
     let mut out = Vec::new();
-    for it in items(s.trim_start())? {
-        let Some(m) = members(it) else { continue };
-        let Some(name) = str_field(&m, "name").filter(|n| !n.is_empty()) else { continue };
-        let description = str_field(&m, "description").filter(|d| !d.is_empty()).unwrap_or_else(|| name.clone());
-        let of_sink = str_field(&m, "monitor_of_sink").is_some_and(|s| !s.is_empty() && s != "n/a");
-        let class = m
-            .iter()
-            .find(|(k, _)| k == "properties")
-            .and_then(|(_, v)| members(v))
-            .and_then(|p| str_field(&p, "device.class"));
-        let monitor = of_sink || class.as_deref() == Some("monitor") || is_monitor_name(&name);
+    let V::Arr(items) = json::parse(s).ok()? else { return None };
+    for it in items {
+        let V::Obj(fields) = it else { continue };
+        let string = |key: &str| fields.iter().find_map(|(k, v)| match v {
+            V::Str(s) if k == key && !s.is_empty() => Some(s.clone()),
+            _ => None,
+        });
+        let Some(name) = string("name") else { continue };
+        let description = string("description").unwrap_or_else(|| name.clone());
+        let of_sink = string("monitor_of_sink").is_some_and(|s| s != "n/a");
+        let monitor_class = fields.iter().any(|(k, v)| k == "properties" && matches!(v, V::Obj(p)
+            if p.iter().any(|(k, v)| k == "device.class" && matches!(v, V::Str(s) if s == "monitor"))));
+        let monitor = of_sink || monitor_class || is_monitor_name(&name);
         out.push(Source { name, description, monitor });
     }
     Some(out)

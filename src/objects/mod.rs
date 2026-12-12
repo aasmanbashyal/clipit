@@ -14,6 +14,7 @@ pub(crate) mod v030;
 #[allow(dead_code)]
 pub mod json;
 pub mod mask;
+pub mod numbered;
 
 pub use callout::Style as CalloutStyle;
 #[allow(unused_imports)]
@@ -243,6 +244,14 @@ pub enum Obj {
         color: C4,
         width: f32,
     },
+    /// A rectangle and its step label move and undo together.
+    NumberedRect {
+        r: FRect,
+        badge: FRect,
+        n: u32,
+        color: C4,
+        width: f32,
+    },
     Ellipse {
         r: FRect,
         color: C4,
@@ -368,19 +377,22 @@ fn counter_tail(c: Pt, d: f32, tail: Option<Pt>) -> Option<[Pt; 3]> {
         return None;
     }
     let th = dy.atan2(dx);
-    let a = 32f32.to_radians();
+    let a = 23f32.to_radians();
     let at = |ang: f32| Pt::new(c.x + r * ang.cos(), c.y + r * ang.sin());
     Some([at(th - a), t, at(th + a)])
 }
 
-/// The tag's number color: white, or black on a light color (white
-/// would read below 3:1 there, WCAG's large-text minimum).
-pub fn counter_ink(c: C4) -> C4 {
+fn luminance(c: C4) -> f32 {
     let lin = |v: u8| {
         let s = v as f32 / 255.0;
         if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }
     };
-    let l = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+}
+
+/// A white number, or black on a light disc for contrast.
+pub fn counter_ink(c: C4) -> C4 {
+    let l = luminance(c);
     let ink = if 1.05 / (l + 0.05) >= 3.0 { C4::rgb(255, 255, 255) } else { C4::rgb(0, 0, 0) };
     ink.with_alpha(c.a)
 }
@@ -388,13 +400,12 @@ pub fn counter_ink(c: C4) -> C4 {
 /// The tag's number in the UI font (Inter, the same everywhere) into
 /// `m`, its ink box centred on `c` to the pixel; sized to the disc (a
 /// longer number gets smaller to fit).
-fn counter_number(m: &mut Mask, c: Pt, n: u32, d: f32) {
+fn number_ink(m: &mut Mask, c: Pt, n: u32, mut px: f32, max_w: f32) {
     let font = crate::fonts::ui_font();
     let s = n.to_string();
-    let mut px = d * 0.8;
     let w = font.width(&s, px);
-    if w > d * 0.68 {
-        px *= d * 0.68 / w;
+    if w > max_w {
+        px *= max_w / w;
     }
     // Where the ink falls drawn at the origin; an integer shift keeps
     // the same coverage, so the box centres exactly.
@@ -409,7 +420,12 @@ fn counter_number(m: &mut Mask, c: Pt, n: u32, d: f32) {
     }
     let dx = (c.x - (x0 + x1) as f32 / 2.0).round();
     let dy = (c.y - (y0 + y1) as f32 / 2.0).round();
-    font.draw(&s, px, dx, dy, |x, y, v| m.put(x, y, v));
+    // Thicken the stems symmetrically. Mask coverage is a maximum so the
+    // overlapping strokes keep the annotation's chosen opacity.
+    let weight = (px * 0.021).min(1.0);
+    for offset in [-weight, 0.0, weight] {
+        font.draw(&s, px, dx + offset, dy, |x, y, v| m.put(x, y, v));
+    }
 }
 
 fn counter(sf: &mut Surf, c: Pt, n: u32, color: C4, d: f32, tail: Option<Pt>) {
@@ -423,10 +439,23 @@ fn counter(sf: &mut Surf, c: Pt, n: u32, color: C4, d: f32, tail: Option<Pt>) {
     if let Some(t) = tri {
         m.convex(&t);
     }
-    m.blend(sf, color, Blend::Normal);
+    // A contrasting rim keeps a tag visible on a same-color screenshot.
+    // Keep the edge inside its diameter and the pointer joined to the fill.
+    let ink = counter_ink(color);
+    if color.a == 255 {
+        m.blend(sf, ink, Blend::Normal);
+        let mut fill = Mask::around(sf, &pts, 1.0);
+        fill.disc(c, r - (d * 0.055).clamp(1.0, 1.85));
+        if let Some(t) = tri {
+            fill.convex(&t);
+        }
+        fill.blend(sf, color, Blend::Normal);
+    } else {
+        m.blend(sf, color, Blend::Normal);
+    }
     let mut m = Mask::around(sf, &pts[..2], 1.0);
-    counter_number(&mut m, c, n, d);
-    m.blend(sf, counter_ink(color), Blend::Normal);
+    number_ink(&mut m, c, n, d * 0.86, d * 0.68);
+    m.blend(sf, ink, Blend::Normal);
 }
 
 /// Arrow geometry: shaft endpoints plus the filled head triangle.
@@ -582,6 +611,7 @@ impl Obj {
                 None => bbox(&[*a, *b], m(*width)),
             },
             Obj::Path { pts, width, .. } => (pts.len() >= 2).then(|| bbox(pts, m(*width))).flatten(),
+            Obj::NumberedRect { r, badge, width, .. } => edit::union([*r, *badge]).map(|both| grow(&both, m(*width))),
             Obj::Rect { r, width, .. } | Obj::Ellipse { r, width, .. } => Some(grow(r, m(*width))),
             Obj::Pixelate { r, .. } | Obj::Invert { r } | Obj::Blur { r, .. } => Some(grow(r, 1.0)),
             Obj::MarkerPath { pts, width, .. } => (pts.len() >= 2).then(|| bbox(pts, m(*width))).flatten(),
@@ -699,6 +729,10 @@ impl Obj {
                 } else {
                     sf.stroke_polyline(&[*a, *b], *width, *color, Blend::Normal);
                 }
+            }
+            Obj::NumberedRect { r, badge, n, color, width } => {
+                sf.stroke_round_rect(*r, *width, *width, *color, Blend::Normal);
+                numbered::draw_badge(sf, *badge, *n, *color, *width);
             }
             Obj::Rect { r, color, width } => {
                 sf.stroke_round_rect(*r, *width, *width, *color, Blend::Normal);
@@ -1101,7 +1135,7 @@ mod tests {
                     if dist > r + 1.0 {
                         continue;
                     }
-                    if p[0] > 200 && p[2] > 200 && dist < r - 1.0 {
+                    if p[0] > 200 && p[2] > 200 && dist < r - 2.0 {
                         // The white number inside the blue disc.
                         ink += 1;
                         sx += fx;
@@ -1115,6 +1149,7 @@ mod tests {
             // symmetric: a few px for "7").
             assert!((cx - 70.0).abs() < d * 0.12 + 1.0 && (cy - 70.0).abs() < d * 0.12 + 1.0, "d {d} n {n}: centred? ({cx}, {cy})");
             assert_eq!(img.get_pixel(70, (70.0 - r + 2.0) as u32), [20, 40, 160, 255], "d {d}: the disc's top");
+            assert!(img.get_pixel(70, (70.0 - r) as u32)[0] > 220, "d {d}: contrasting rim");
         }
     }
 

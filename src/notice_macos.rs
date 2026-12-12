@@ -19,7 +19,6 @@ use crate::wind::{msg0, objc_cls, objc_sel, AuxKind, Layer};
 use core::ffi::c_void;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::sync::Mutex;
 use std::time::Instant;
 
 /// Clicks on the panel (window px), for the next tick.
@@ -54,9 +53,6 @@ thread_local! {
     static WIN: RefCell<Option<Win>> = const { RefCell::new(None) };
     static UP: RefCell<Option<Up>> = const { RefCell::new(None) };
 }
-
-/// A note an action's thread finished with (an upload), for the main thread.
-static LATER: Mutex<Option<Note>> = Mutex::new(None);
 
 /// A layer that lets clicks through or takes them (made again when that
 /// changes: AppKit's flag is set once, at creation, in `Layer::new`).
@@ -175,10 +171,7 @@ fn click(p: Pt) {
         Some((act_at(up.layout.as_ref()?, p)?, up.note.clone(), up.th))
     });
     let Some((a, note, th)): Option<(NoteAct, Note, Theme)> = job else { return };
-    let next = super::run_note_action(&note, a, th, |n| {
-        *LATER.lock().unwrap_or_else(|e| e.into_inner()) = Some(n);
-    });
-    match next {
+    match super::run_note_action(&note, a, th) {
         Next::Keep => {}
         Next::Show(n) => {
             replace(n);
@@ -187,14 +180,8 @@ fn click(p: Pt) {
     }
 }
 
-/// Advance the note (main thread, every driver tick): its clicks, a
-/// finished upload, the fade. True while one is up (the driver ticks fast).
+/// Handle clicks and animate the visible notice on each main-thread tick.
 pub fn tick() -> bool {
-    if let Some(n) = LATER.lock().unwrap_or_else(|e| e.into_inner()).take()
-        && !replace(n.clone())
-    {
-        crate::tray::notify(&n.text);
-    }
     let clicks = WIN.with(|w| w.borrow().as_ref().map(|w| std::mem::take(&mut w.input.borrow_mut().clicks)).unwrap_or_default());
     for c in clicks {
         click(c);

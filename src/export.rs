@@ -2,8 +2,34 @@ use crate::config::Config;
 use crate::pixbuf::PixBuf;
 use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
-use crate::chan::{self as mpsc, Receiver};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// A fixed button name with a configurable destination, independent of Save As.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum QuickFolder {
+    Personal,
+    Angelswing,
+    Prompts,
+}
+
+impl QuickFolder {
+    pub const ALL: [Self; 3] = [Self::Personal, Self::Angelswing, Self::Prompts];
+
+    /// These are literal directory names, stable across UI language changes.
+    pub fn name(self) -> &'static str {
+        const NAMES: [&str; 3] = ["Personal", "Angelswing", "Prompts"];
+        NAMES[self as usize]
+    }
+
+    pub fn dir(self, cfg: &Config) -> PathBuf {
+        let path = cfg.quick_folders[self as usize].trim();
+        if path.is_empty() {
+            crate::desktop::pictures().unwrap_or_else(|| default_save_dir(cfg)).join("Screenshots").join(self.name())
+        } else {
+            PathBuf::from(path)
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
@@ -13,12 +39,12 @@ pub enum Task {
     /// Save to the Desktop folder ([`crate::desktop`]): the filename
     /// pattern and format, no daily folder, no dialog.
     SaveDesktop,
+    QuickSave(QuickFolder),
     Copy,
     /// Print `WxH+X+Y` of the selection to stdout.
     Geometry,
     /// Print raw PNG bytes to stdout.
     Raw,
-    Upload,
     /// Recognize the text in the selection and copy it (OCR, [`crate::ocr`]):
     /// the editor runs it on a worker thread after the export.
     Text,
@@ -172,7 +198,7 @@ pub fn scaled(img: PixBuf, f: f32) -> PixBuf {
     crate::imgedit::resample::resize(&img, nw, nh, crate::imgedit::Filter::Area)
 }
 
-/// `img` (a capture at `scale`) as Copy, Save and Upload hand it
+/// `img` (a capture at `scale`) as Copy and Save hand it
 /// out: at the Save at size ([`save_factor`]; `keep_size`: it was resized
 /// on purpose already, the Edit window's Resize) with the border round it
 /// ([`with_border`], its width at the new size). The history keeps the
@@ -691,7 +717,7 @@ pub enum Done {
     Saved(PathBuf),
     /// Saved by Save to Desktop.
     SavedDesktop(PathBuf),
-    /// (task, reason): "Copy", "Save" or "Upload".
+    /// Failed action and reason.
     Failed(&'static str, String),
 }
 
@@ -701,10 +727,8 @@ pub const SAVE_CANCELLED: &str = "save dialog cancelled";
 pub struct ExportResult {
     pub messages: Vec<String>,
     pub error: bool,
-    /// What Copy, Save and Upload did (Upload: only when it could not start).
+    /// Results for local output actions.
     pub done: Vec<Done>,
-    /// Handle for a spawned upload; the caller must wait for it.
-    pub upload: Option<Receiver<Result<String, String>>>,
 }
 
 /// Run the synchronous export tasks against the final (cropped) image.
@@ -717,7 +741,6 @@ pub fn run_export(
 ) -> ExportResult {
     let mut messages = Vec::new();
     let mut error = false;
-    let mut upload = None;
     let mut done = Vec::new();
 
     for task in tasks {
@@ -751,7 +774,7 @@ pub fn run_export(
                     error = true;
                 }
             },
-            Task::Save { path, ask } => match resolve_save_path(path, *ask, cfg) {
+            Task::Save { .. } | Task::QuickSave(_) => match save_target(task, cfg) {
                 Ok(p) => {
                     let target = unique_path(&p);
                     match save_image(img, &target, cfg.jpeg_quality) {
@@ -795,18 +818,6 @@ pub fn run_export(
                     error = true;
                 }
             },
-            Task::Upload => {
-                let bytes = match png_bytes(img) {
-                    Ok(b) => b,
-                    Err(e) => {
-                        messages.push(format!("error: encode for upload: {e:#}"));
-                        done.push(Done::Failed(tr!("export.upload"), format!("{e:#}")));
-                        error = true;
-                        continue;
-                    }
-                };
-                upload = Some(spawn_upload(bytes, cfg.clone()));
-            }
             Task::OpenWith => {
                 let saved = done.iter().rev().find_map(|d| match d {
                     Done::Saved(p) | Done::SavedDesktop(p) => Some(p.clone()),
@@ -851,7 +862,6 @@ pub fn run_export(
         messages,
         error,
         done,
-        upload,
     }
 }
 
@@ -860,6 +870,17 @@ pub fn run_export(
 pub fn desktop_path(cfg: &Config, desktop: Option<PathBuf>) -> Option<PathBuf> {
     let ext = Format::from_config(cfg).ext();
     Some(desktop?.join(format!("{}.{ext}", format_filename(&cfg.filename_pattern))))
+}
+
+fn save_target(task: &Task, cfg: &Config) -> Result<PathBuf> {
+    match task {
+        Task::Save { path, ask } => resolve_save_path(path, *ask, cfg),
+        Task::QuickSave(folder) => {
+            let ext = Format::from_config(cfg).ext();
+            Ok(folder.dir(cfg).join(format!("{}.{ext}", format_filename(&cfg.filename_pattern))))
+        }
+        _ => unreachable!("only file saves have a target"),
+    }
 }
 
 /// Figure out where `Save` should write, possibly asking the user.
@@ -914,69 +935,6 @@ fn create_dirs(dir: &Path) -> Vec<PathBuf> {
     missing
 }
 
-/// Blocking wait used after the UI has exited (one-shot processes).
-pub fn wait_upload(rx: Receiver<Result<String, String>>, copy_url: bool) -> Option<String> {
-    match rx.recv_timeout(Duration::from_secs(120)) {
-        Ok(Ok(url)) => {
-            println!("uploaded: {url}");
-            if copy_url
-                && let Err(e) = copy_text_to_clipboard(&url) {
-                    eprintln!("warning: could not copy URL: {e:#}");
-                }
-            Some(url)
-        }
-        Ok(Err(e)) => {
-            match crate::notice::refused_text(&e) {
-                Some(t) => eprintln!("error: {t}"),
-                None => eprintln!("error: upload failed: {e}"),
-            }
-            None
-        }
-        Err(_) => {
-            eprintln!("error: upload timed out");
-            None
-        }
-    }
-}
-
-/// Tests: what an upload returns (no network ever: unset, it fails).
-#[cfg(test)]
-pub type FakeUpload = fn(&[u8]) -> Result<String, String>;
-
-#[cfg(test)]
-thread_local! {
-    pub static FAKE_UPLOAD: std::cell::Cell<Option<FakeUpload>> = const { std::cell::Cell::new(None) };
-}
-
-/// Upload `png` on a worker to the configured destination: Imgur, or
-/// the S3 bucket (named by the file name pattern, `.png`).
-fn spawn_upload(png: Vec<u8>, cfg: Config) -> Receiver<Result<String, String>> {
-    let (tx, rx) = mpsc::channel();
-    #[cfg(test)]
-    let fake = FAKE_UPLOAD.with(|f| f.get());
-    crate::busy::spawn(move || {
-        #[cfg(test)]
-        let r = {
-            let _ = &cfg;
-            fake.map_or_else(|| Err("no uploader in tests".to_string()), |f| f(&png))
-        };
-        #[cfg(not(test))]
-        let r = match crate::s3::Dest::of(&cfg) {
-            crate::s3::Dest::S3 => {
-                let name = format!("{}.png", format_filename(&cfg.filename_pattern));
-                crate::s3::upload_now(&cfg, crate::s3::Source::Bytes(&png, &name))
-            }
-            crate::s3::Dest::Imgur => do_upload(&png, &cfg.upload_client_id),
-        };
-        // The record's thumbnail (the deletehash came with the reply).
-        if let Ok(link) = &r {
-            crate::uploads::note_thumb(link, crate::uploads::thumb_png(&png));
-        }
-        let _ = tx.send(r);
-    });
-    rx
-}
-
 use imp::save_dialog;
 
 #[cfg(windows)]
@@ -998,8 +956,6 @@ mod curl;
 pub use curl::download_http_exact;
 #[cfg(not(windows))]
 pub use curl::download_to;
-#[cfg(all(not(windows), not(test)))]
-pub use curl::http_request;
 
 #[cfg(test)]
 mod tests {
@@ -1070,6 +1026,30 @@ mod tests {
         assert_eq!(auto_save_path_ext(&flat, NOW, "gif"), base.join("2026-03-07_09-05.gif"));
         let empty = Config { filename_pattern: "".into(), subfolder_pattern: "..".into(), ..cfg };
         assert_eq!(auto_save_path(&empty, NOW), base.join("capture.png"));
+    }
+
+    #[test]
+    fn quick_save_uses_its_own_folder_format_and_collision_suffix() {
+        let root = std::env::temp_dir().join(format!("rustshot-quick-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let mut cfg = Config {
+            filename_pattern: "example".into(),
+            save_dialog: true,
+            save_subfolder: true,
+            save_format: "bmp".into(),
+            ..Config::default()
+        };
+        let img = PixBuf::from_pixel(5, 4, [41, 82, 123, 255]);
+        for folder in QuickFolder::ALL {
+            assert!(folder.dir(&cfg).ends_with(Path::new("Screenshots").join(folder.name())));
+            let dir = root.join(format!("{}.shots", folder.name()));
+            cfg.quick_folders[folder as usize] = dir.display().to_string();
+            for name in ["example.bmp", "example_1.bmp"] {
+                let res = run_export(&img, (0, 0), &[Task::QuickSave(folder)], &cfg);
+                assert_eq!(res.done, vec![Done::Saved(dir.join(name))], "{:?}", res.messages);
+                assert!(std::fs::read(dir.join(name)).unwrap().starts_with(b"BM"));
+            }
+        }
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
@@ -1336,20 +1316,6 @@ mod tests {
         reader.join().unwrap();
         assert_eq!(std::fs::read(&f).unwrap(), b"new");
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    #[ignore = "live network upload to imgur"]
-    fn live_imgur_upload() {
-        let img = PixBuf::from_pixel(1, 1, [1, 2, 3, 255]);
-        let png = png_bytes(&img).unwrap();
-        match do_upload(&png, crate::config::BUILTIN_IMGUR_CLIENT_ID) {
-            Ok(link) => assert!(link.starts_with("https://i.imgur.com/"), "{link}"),
-            // Transport verified either way; 429 means imgur rate-limits the
-            // shared anonymous client-id, not that the request failed.
-            Err(e) if e.contains("\"code\":\"429\"") || crate::imgur::refused_reason(&e).is_some() => {}
-            Err(e) => panic!("upload failed: {e}"),
-        }
     }
 }
 

@@ -216,6 +216,7 @@ pub struct BarUi {
     pub value: String,
     /// The tool and size the readout previews.
     pub ptool: Tool,
+    pub next_counter: u32,
     pub size: f32,
     /// The fill toggle is on (the current tool draws filled).
     pub fill: bool,
@@ -628,7 +629,7 @@ impl Edit {
     pub(super) fn prepare(&mut self, app_notice: Option<&Toast>, mouse: (i32, i32), now: Instant) {
         self.slot_long_press(now);
         self.copy_long_press(now);
-        if self.dirty || self.spots_stale() {
+        if self.dirty || self.area_stale() {
             let _p = crate::perf::span(crate::perf::K::Bake);
             self.rebuild();
         }
@@ -680,7 +681,6 @@ impl Edit {
             recents: &recents,
         });
         let busy = !self.tasks.is_empty();
-        let save_keys: Vec<String> = toolbar::save_menu().iter().map(|&(a, _)| chrome::act_tip(a, &self.keys).1.join("+")).collect();
         let slot_keys = toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &self.keys).1.join("+"));
         let copy_menu = self.copy_menu_view();
         if self.pick.is_none() {
@@ -711,7 +711,7 @@ impl Edit {
                 colors: tools::has_color(cur),
                 fills: tools::has_fill(cur),
                 pick: pv.as_ref(),
-                save_menu: self.save_menu.then_some(save_keys.as_slice()),
+                save_menu: None,
                 slot_menu: self.slot_menu.then_some(&slot_keys),
                 copy_menu: copy_menu.as_ref(),
                 freeform: (!busy && self.host.is_none()).then_some(self.snip.freeform),
@@ -724,7 +724,7 @@ impl Edit {
         } else {
             self.mo.bar.snap(0.0);
         }
-        if self.palette_open || self.pick.is_some() || self.save_menu || self.slot_menu || self.snip.copy_menu || self.size_menu {
+        if self.palette_open || self.pick.is_some() || self.slot_menu || self.snip.copy_menu || self.size_menu {
             self.mo.pop.set(1.0, 100, now);
         } else {
             self.mo.pop.snap(0.0);
@@ -843,6 +843,7 @@ impl Edit {
                 color: self.color(),
                 value,
                 ptool: cur,
+                next_counter: if matches!(cur, super::Tool::Counter | super::Tool::NumberedRect) { self.next_counter() } else { 1 },
                 size: self.mem.size(cur),
                 fill: self.mem.fill(cur),
                 pop_k: self.mo.pop.value(now),
@@ -895,10 +896,6 @@ impl Edit {
         }
         let ruler = self.ruler.as_ref().map(|r| super::ruler::scene(&Ui { th: &self.th, s, font: self.ui_font }, r, self.shot.scale, area));
         let (guides, guides_k) = self.guides_now(now);
-        // The save menu open: no tip over it from its own chevron.
-        if self.save_menu {
-            tip = tip.filter(|t| t.act != Act::SaveMenu);
-        }
         // A tip for the mini-toolbar's buttons too.
         if tip.is_none()
             && !interacting
@@ -1178,6 +1175,7 @@ impl Edit {
                 color: b.color,
                 value: &b.value,
                 ptool: b.ptool,
+                next_counter: b.next_counter,
                 size: b.size,
                 fill: b.fill,
                 pop_k: b.pop_k,
@@ -1281,7 +1279,7 @@ fn sel_dirty(prev: &Scene, now: &Scene, out: &mut Vec<PxRect>) -> bool {
 /// couple of pixels out; `None` when anything else changed.
 fn bar_value_dirty(prev: &Scene, now: &Scene) -> Option<Vec<PxRect>> {
     let (a, b) = (prev.bar.as_ref()?, now.bar.as_ref()?);
-    let same = BarUi { value: b.value.clone(), size: b.size, ..a.clone() };
+    let same = BarUi { value: b.value.clone(), size: b.size, next_counter: b.next_counter, ..a.clone() };
     if same != *b {
         return None;
     }

@@ -14,16 +14,7 @@ pub enum HotEvent {
     #[cfg_attr(not(windows), allow(dead_code))] // sent on Windows only
     BecomeDaemon,
     Quit,
-    /// An update is about to install: reply on the sender as soon as no
-    /// capture, editor or upload is running, and start no new capture from
-    /// now on (until `RestartAborted` or the exit).
-    RestartWhenIdle(Sender<()>),
-    /// The install after `RestartWhenIdle` failed: captures work again.
-    RestartAborted,
-    /// An installed update is starting: quit once no capture is open.
-    Restart,
-    /// The Settings window saved `config.toml`: re-read it, re-register the
-    /// global hotkeys and apply `check_updates`.
+    /// Reload the saved settings and re-register global hotkeys.
     ReloadConfig,
     /// The record hotkey: start a recording (area selection in record
     /// mode) when idle, stop the one in progress otherwise.
@@ -63,8 +54,6 @@ pub enum HotEvent {
     Launch(crate::launcher::Plan),
     /// Call the delayed capture off (the tray's "Cancel capture").
     CancelDelay,
-    /// The tray's "Delete upload …" (the upload's menu tag): ask first.
-    UploadDelete(u32),
 }
 
 /// The chords registered only while a recording runs (Settings → Key

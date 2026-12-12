@@ -4,17 +4,9 @@
 
 <h1 align="center">Rustshot</h1>
 
-[![Rust](https://img.shields.io/badge/Rust-2024%20edition-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![release](https://img.shields.io/github/v/release/nappsllc/rustshot?sort=semver&style=flat-square&color=007ec6&label=release)](https://github.com/nappsllc/rustshot/releases/latest)
-[![downloads](https://img.shields.io/github/downloads/nappsllc/rustshot/total?style=flat-square&color=44cc11&logo=github&label=Downloads)](https://github.com/nappsllc/rustshot/releases)
-[![CI](https://img.shields.io/github/actions/workflow/status/nappsllc/rustshot/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/nappsllc/rustshot/actions/workflows/ci.yml)
-[![tests](https://img.shields.io/badge/tests-1500%2B-brightgreen?style=flat-square)](https://github.com/nappsllc/rustshot/actions/workflows/ci.yml)
-[![coverage](https://img.shields.io/codecov/c/github/nappsllc/rustshot?style=flat-square&logo=codecov&logoColor=white)](https://codecov.io/gh/nappsllc/rustshot)
-[![languages](https://img.shields.io/badge/languages-35-blueviolet?style=flat-square)](i18n/languages.md)
-[![Buy me a coffee](https://raw.githubusercontent.com/pachadotdev/buymeacoffee-badges/main/bmc-yellow.svg)](https://buymeacoffee.com/denis.platonov)
-
-**Tiny yet powerful, beautiful, open-source and cross-platform tool for
-screenshots, editing and video capture.** Windows, Linux and macOS.
+This is a local build of Rustshot for screenshots, annotation and recording.
+It adds three quick-save destinations, numbered rectangles and a charcoal
+dark theme. It keeps captures local and has no built-in uploader or app updater.
 
 - **Under 3 MB, one file.** A single native executable with no runtime,
   no GUI toolkit and no web view. Every pixel of the overlay is drawn by
@@ -33,9 +25,8 @@ screenshots, editing and video capture.** Windows, Linux and macOS.
   At 3840 × 2160, drawing a selection with the pixel magnifier takes about
   1.7 ms per mouse move (0.6 ms without it), and moving a rectangle about
   1 ms. A 60 fps frame is 16 ms.
-- **Good-looking.** Dark and light themes follow your OS, and you can pick
-  any accent color. The UI is built from one set of design tokens, with
-  the Inter font, Lucide icons, soft shadows and short animations.
+- **Appearance.** Choose charcoal, light or the system theme in
+  **Settings › General**. You can also set a custom accent color.
 - **In your language.** 35 languages, with right-to-left layouts for
   Arabic and Hebrew.
 
@@ -84,10 +75,15 @@ screenshots, editing and video capture.** Windows, Linux and macOS.
 - Works across multiple monitors. The UI follows each display's scaling.
 - On Windows, HDR displays are tone-mapped to SDR, so screenshots and
   recordings look as they do on screen instead of washed out.
+- On Windows, Rustshot compensates for compatible desktop color filters
+  included in a screen capture so the overlay doesn't apply the tint twice.
 
 **Annotate & edit**
 - Pencil, line, arrow, rectangle, ellipse, marker, text, callout,
-  numbered tags, pixelate, blur, invert, spotlight and magnifier.
+  numbered tags, numbered rectangles, pixelate, blur, invert, spotlight and magnifier.
+- Drag with **Numbered rectangle** (<kbd>Shift</kbd>+<kbd>N</kbd>) to frame
+  a step and attach its number. In **Settings › Overlay › After selection**,
+  choose the tool that should be ready as soon as you select a region.
 - A screen ruler (<kbd>U</kbd>): drag to measure a length in px (and
   logical px on a scaled display) with Δx, Δy and the angle;
   <kbd>Shift</kbd> snaps to 15°, <kbd>Ctrl</kbd> measures a rectangle
@@ -163,14 +159,13 @@ screenshots, editing and video capture.** Windows, Linux and macOS.
   the thumbnail into another app.
 - Pin a capture on top of every window. Zoom it, fade it and compare
   against it.
-- Upload to Imgur, or to your own S3-compatible bucket (Amazon S3,
-  Cloudflare R2, MinIO, …), with the link copied for you. Images and MP4
-  recordings can be uploaded, and you can delete an upload later
-  ([Uploads](docs/guide.md#uploads)).
+- [Quick save](docs/guide.md#quick-save) to **Personal**, **Angelswing** or
+  **Prompts** with one click above a selection. Change the folders and
+  shortcuts in **Settings › Quick save**.
 - An optional border (any color, 1 to 8 px) around everything you copy,
-  save, upload or pin, and an optional watermark (Settings › Saving).
+  save or pin, and an optional watermark (Settings › Saving).
 - *Save at*: screen pixels, 1× (a high-DPI capture at its logical size) or
-  a percent, for everything you copy, save or upload. Pins and History keep
+  a percent, for everything you copy or save. Pins and History keep
   the full capture.
 
 **History**
@@ -188,9 +183,9 @@ screenshots, editing and video capture.** Windows, Linux and macOS.
   translation. Arabic and Hebrew get a right-to-left layout.
 
 **Settings and the rest**
-- A Settings window in 17 short sections that never scroll: General,
-  Capture, Overlay, Saving, File names, History, Recording, Camera,
-  Upload, S3 storage, six Shortcuts sections (Global, Recording, Overlay
+- A Settings window in 16 short sections that never scroll: General,
+  Capture, Overlay, Saving, Quick save, File names, History, Recording, Camera,
+  six Shortcuts sections (Global, Recording, Overlay
   tools, Overlay editing, Overlay actions, Edit window: one action a row)
   and About.
 - Global hotkeys and every editor key can be remapped. On Windows,
@@ -199,53 +194,30 @@ screenshots, editing and video capture.** Windows, Linux and macOS.
 - Tray icon off (Windows): nothing runs in the background; Win+Shift+S
   and Print Screen start Rustshot for a capture, and launching it opens
   Settings.
-- In-app updates (direct downloads), checked against the release's
-  `SHA256SUMS`.
 - A scriptable [command line](#command-line).
 
 ## Install
 
-Download from the **[latest release](https://github.com/nappsllc/Rustshot/releases/latest)**
-(v0.6.7 sizes shown):
+Build the fork from this checkout using the [build prerequisites](#building-from-source).
+On Windows, run these commands in PowerShell from the repository root.
 
-| Platform | File | Size | Notes |
-|---|---|---|---|
-| Windows 10/11 | `rustshot-<v>-setup.exe` | 1.3 MB | Per-user installer, no admin. Start menu *Rustshot* and *Rustshot Settings*; optional desktop shortcut and start with Windows. Installing over an older version replaces its shortcuts (0.1.0 named them in lowercase). |
-| Windows (portable) | `rustshot-<v>-windows-x86_64.exe` | 2.8 MB | The whole app. Run it from anywhere. |
-| Windows (Store package) | `rustshot-<v>-x64.msix` | 1.5 MB | The unsigned Microsoft Store upload package. You can't install it directly; use the installer or the portable exe. |
-| Debian / Ubuntu | `rustshot-<v>-amd64.deb` | 1.6 MB | `sudo apt install ./rustshot-<v>-amd64.deb` |
-| Any Linux | `rustshot-<v>-x86_64.AppImage` | 2.6 MB | `chmod +x`, then run it. |
-| Any Linux | `rustshot-<v>-linux-x86_64.tar.gz` | 1.8 MB | The binary and a desktop file. See `INSTALL.txt` inside. |
-| Any Linux | `rustshot.flatpak` | 1.5 MB | `flatpak install --user rustshot.flatpak` |
-| Any Linux | `rustshot_<v>_amd64.snap` | 9.4 MB | `sudo snap install --dangerous rustshot_<v>_amd64.snap` |
-| macOS 11+ | `rustshot-<v>-macos-universal.dmg` | 2.8 MB | Universal (Apple Silicon and Intel). Drag it to Applications. |
-| macOS 11+ | `rustshot-<v>-macos-universal.zip` | 2.3 MB | The same `Rustshot.app`, zipped. |
+```powershell
+cargo build --release --locked
+Start-Process .\target\release\rustshot.exe -ArgumentList daemon
+.\target\release\rustshot.exe settings
+```
 
-The release also carries `SHA256SUMS`, the language files
-(`lang-<tag>.txt`, 50 to 90 KB each) and the camera's background-blur
-model (`selfie-<hash8>.bin`, 215 KB). You don't download those yourself:
+Local builds are unsigned. Keep the executable alongside the license and
+notice files if you copy it to a separate directory.
+
+### Optional data
+
 Rustshot fetches one language file when it needs it, and the blur model
 only when you turn a camera blur on (macOS 12+ blurs with Vision and
 needs no model). Each is checked against the SHA-256 built into
 Rustshot. Settings › General › *Download language and blur files*
 (`download_data = false`) turns this off; Settings then says which file
 to put where, and `rustshot data` lists them.
-
-> **Unsigned builds.** Releases are not code-signed yet. On Windows,
-> SmartScreen may warn on first run: choose *More info* › *Run anyway*. On
-> macOS, Gatekeeper blocks the first launch ("Rustshot Not Opened"). Move
-> `Rustshot.app` to Applications, try to open it once, then open **System
-> Settings › Privacy & Security**, scroll down and click **Open Anyway**.
-> If that button doesn't appear, run this once in Terminal and open the app
-> again:
->
-> ```bash
-> xattr -dr com.apple.quarantine /Applications/Rustshot.app
-> ```
-
-Store and package-manager listings (Microsoft Store, winget, Mac App Store,
-Homebrew, Flathub, Snap Store, AUR) are being set up. See
-[docs/STORES.md](docs/STORES.md).
 
 ## Quick start
 
@@ -257,7 +229,7 @@ Homebrew, Flathub, Snap Store, AUR) are being set up. See
 3. Drag a region, or click a window.
 4. Annotate it, then press <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy,
    <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>S</kbd> to save, or
-   <kbd>Ctrl</kbd>+<kbd>U</kbd> to upload. <kbd>Esc</kbd> cancels.
+   pick a quick-save folder above the selection. <kbd>Esc</kbd> cancels.
 
 If you launch Rustshot while it is already running, the running copy
 starts a capture, or opens Settings when its tray icon is hidden (or a
@@ -321,10 +293,12 @@ changes the default itself; to go back, pick the Snipping Tool there.
 |---|---|
 | Select / Pencil / Line / Arrow | <kbd>V</kbd> / <kbd>P</kbd> / <kbd>L</kbd> / <kbd>A</kbd> |
 | Rectangle / Ellipse / Marker / Text / Callout | <kbd>R</kbd> / <kbd>E</kbd> / <kbd>M</kbd> / <kbd>T</kbd> / <kbd>K</kbd> |
+| Numbered rectangle | <kbd>Shift</kbd>+<kbd>N</kbd> |
 | Number / Pixelate / Blur / Invert | <kbd>N</kbd> / <kbd>X</kbd> / <kbd>B</kbd> / <kbd>I</kbd> |
 | Spotlight / Magnify / Ruler | <kbd>S</kbd> / <kbd>Z</kbd> / <kbd>U</kbd> |
 | Stroke size − / + | <kbd>[</kbd> / <kbd>]</kbd> or the mouse wheel |
-| Copy / Save / Save As / Upload | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd> |
+| Copy / Save / Save As | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
+| Personal / Angelswing / Prompts | <kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd> / <kbd>Alt</kbd>+<kbd>3</kbd> |
 | Save to Desktop / Open with… / Pin | <kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>P</kbd> |
 | Share… (Windows, macOS) | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> |
 | Copy text (OCR) / Copy color under pointer | <kbd>O</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) / <kbd>H</kbd> |
@@ -367,7 +341,7 @@ rustshot daemon --force           # Windows, tray icon off: run in the backgroun
 rustshot gui                      # interactive capture
 rustshot gui --clip               # select, annotate, Enter copies to the clipboard
 rustshot gui --accept-on-select   # drag a region: copied at once (hold Alt on release to adjust)
-rustshot gui --region 800x600+100+100 --upload
+rustshot gui --region 800x600+100+100 --clip
 rustshot full --path ~/Pictures   # whole desktop, no editor
 rustshot screen -n 1 --edit       # second monitor (0-based), open the editor
 rustshot full --raw > shot.png    # PNG bytes to stdout
@@ -376,7 +350,6 @@ rustshot launcher                 # the capture launcher: what, after a delay, t
 rustshot history                  # open the History window
 rustshot history --list           # print captures: captured, kind, WxH, bytes, file (tab-separated)
 rustshot settings                 # open the Settings window
-rustshot update                   # check for a newer release
 rustshot data                     # where the blur model and language files are, or where to get them
 rustshot data --fetch             # download the missing ones now
 rustshot config                   # show the config file
@@ -386,7 +359,6 @@ rustshot --help
 ```
 
 Capture options: `-p/--path`, `-c/--clip`, `--raw`, `--geometry`,
-`--upload` (to the destination set in Settings › Upload),
 `-d/--delay <ms>`, `-f/--filename <pattern>`,
 `--region WxH+X+Y|all|screenN`, `--noedit`, `--edit`,
 `--accept-on-select`, and `-n/--number` for `screen`. Windows itself
@@ -406,7 +378,7 @@ save_path = ""                    # "" = Pictures/rustshot
 filename_pattern = "%F_%H-%M"
 capture_hotkey = "Shift+Meta+X"   # Meta = Win, Cmd or Super
 history_days = 30
-check_updates = true
+start_tool = "numbered_rectangle"
 download_data = true
 ```
 
@@ -415,20 +387,15 @@ Every key, the file-name tokens and the `[shortcuts]` table are listed in
 
 ## Privacy
 
-No telemetry and no account. Captures leave your computer only when you
-choose **Upload** (images) or **Copy link** (an MP4 recording), or turn
-on *Upload recordings automatically*. They go to the destination you
-set: Imgur, or your own S3-compatible bucket, whose secret access key
-stays in the OS credential store. History, upload records and settings
-stay on your computer. OCR, QR codes and the camera's background blur
-run on your machine.
+Screenshots and recordings stay on your device unless you share them or
+save to a synced folder. Windows may redirect Pictures to OneDrive.
+Choose unsynced locations in **Settings › Saving** and **Settings › Quick save**
+if you want to keep captures off cloud drives.
 
-Rustshot makes only these requests by itself, all anonymous and to
-GitHub: the daemon's update check (one call to the GitHub Releases API,
-at most once a day, direct downloads only; off with
-`check_updates = false`), and a language file or the blur model from the
-release when one is first needed (off with `download_data = false`). See
-[PRIVACY.md](PRIVACY.md).
+OCR, QR codes and camera blur run locally. Rustshot can fetch verified
+language files and the optional camera blur model from GitHub. Disable
+those downloads with `download_data = false`. See [PRIVACY.md](PRIVACY.md)
+for History, the clipboard and other data handling.
 
 ## Building from source
 
@@ -493,10 +460,7 @@ From the v0.6.7 release notes:
   the placeholder for windows hidden from screenshots compile on macOS but
   are untested on real hardware.
 - **Untested:** HDR tone-mapping on a real HDR monitor, the quality of the
-  camera background blur on real people, and S3 uploads against a real
-  bucket (only against the SigV4 test vectors).
-- **Linux S3 key:** the Secret Service session that stores the S3 key is
-  not encrypted (see [PRIVACY.md](PRIVACY.md)).
+  camera background blur on real people.
 - **Tray icon off** (no background process) is Windows only (the
   Microsoft Store build too, from 0.6.7).
 - **Microsoft Store build, Win+Shift+S:** the package offers Rustshot for
@@ -510,8 +474,6 @@ From the v0.6.7 release notes:
 - **Linux OCR:** needs `tesseract` (for example `apt install
   tesseract-ocr`).
 - **Unsigned builds:** see the note under [Install](#install).
-- **Imgur:** Imgur uploads use a shared client ID by default; add your own
-  in Settings › Upload if they're refused.
 
 The [platform notes](docs/guide.md#platform-notes) cover Wayland and
 mixed-DPI setups.

@@ -174,7 +174,7 @@ unit_tests() {
 # network, folder pickers and cameras): informational.
 extra_tests() {
     local ran='^(live_monitor_capture|live_desktop_capture|live_window_lifecycle|interactive_window_renders_rect|.*window_smoke|live_rec_linux_.*|live_oh264_.*|live_sni_.*)'
-    local skip='(wayland|bench|perf_|render_|preview|write_glyph|manual_|live_download|live_imgur|live_portable_update|holder_child|probe_recording_file|leak|live_cam_)'
+    local skip='(wayland|bench|perf_|render_|preview|write_glyph|manual_|live_download|holder_child|probe_recording_file|leak|live_cam_)'
     local extra
     extra="$(sed 's/.*:://' "$LOGS/ignored-tests.txt" | grep -v -E "$ran" | grep -v -E "$skip" | sort -u | tr '\n' ' ')"
     sed 's/^/       ignored test compiled on Linux: /' "$LOGS/ignored-tests.txt" >> "$SUMMARY"
@@ -261,7 +261,7 @@ sni_steps_idle() {
     fi
     lay="$(sni_layout "$svc")"
     echo "$lay" > "$LOGS/sni-layout-idle.txt"
-    for want in "Capture" "Settings" "Check for updates" "Quit Rustshot"; do
+    for want in "Capture" "Settings" "Quit Rustshot"; do
         grep -qF "'$want" <<<"$lay" || miss="$miss $want"
     done
     if [ -z "$miss" ]; then result sni-menu pass "GetLayout: $(sni_labels <<<"$lay")"
@@ -312,7 +312,6 @@ save_subfolder = false
 capture_hotkey = "Ctrl+Alt+Shift+Y"
 record_hotkey = "Ctrl+Alt+Shift+U"
 quit_hotkey = "Ctrl+Alt+Shift+J"
-check_updates = false
 rec_countdown = false
 rec_format = "mp4"
 rec_system_audio = true

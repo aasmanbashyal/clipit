@@ -1,11 +1,11 @@
 //! The editor state machine driven the way the window drives it: synthetic
 //! `wind::Ev` input through `Driver::on_event` (selection, every tool,
-//! text editing, history, palette and sizes, toasts, accept/cancel, the
-//! upload result and `begin_capture` with a queued test shot). Nothing
+//! text editing, history, palette and sizes, toasts, accept/cancel and
+//! `begin_capture` with a queued test shot). Nothing
 //! touches the screen, the clipboard or the network: `grab` returns the
 //! queued shot, exports go to `Task::Geometry` or a temp folder.
 
-use super::tests::{edit_of, preview_app, preview_app_with, synthetic_shot, two_monitor_shot, upload_in_flight};
+use super::tests::{edit_of, preview_app, preview_app_with, synthetic_shot, two_monitor_shot};
 use super::*;
 use crate::wind::key;
 
@@ -18,15 +18,13 @@ const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
 const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
 const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
 
-/// The preview editor (1440x900 shot, one monitor), never stealing focus
-/// and never copying an uploaded URL to the clipboard.
+/// The preview editor (1440x900 shot, one monitor), never stealing focus.
 fn app(sel: Option<FRect>) -> App {
     quiet(preview_app(theme::DARK, sel))
 }
 
 fn quiet(mut a: App) -> App {
     a.focus_tries = u8::MAX;
-    a.cfg.copy_url_after_upload = false;
     a
 }
 
@@ -757,6 +755,35 @@ fn button(a: &mut App, act: Act) -> (i32, i32) {
     ((it.r.x + it.r.w / 2.0) as i32, (it.r.y + it.r.h / 2.0) as i32)
 }
 
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn toolbar_settings_pauses_and_restores_the_same_capture() {
+    let sel = r(100.0, 100.0, 600.0, 400.0);
+    let mut a = app(Some(sel));
+    let (x, y) = button(&mut a, Act::Tool(Tool::Rect));
+    click(&mut a, x, y);
+    drag(&mut a, (190, 180), (360, 310));
+    assert_eq!(ed(&mut a).objects.len(), 1);
+    let (x, y) = button(&mut a, Act::Settings);
+    let before = SETTINGS_OPENED.with(|n| n.get());
+    // Look between the press and the next timer tick. In tests the
+    // Settings request is recorded without showing a native window.
+    a.pointer_down(x, y);
+    assert!(matches!(a.st, State::Settings(_)));
+    assert_eq!(SETTINGS_OPENED.with(|n| n.get()), before + 1);
+    assert!(!a.idle());
+    assert!(a.relaunch(true));
+    assert_eq!(SETTINGS_OPENED.with(|n| n.get()), before + 2);
+    assert!(matches!(a.st, State::Settings(_)));
+    a.pointer_up();
+    a.on_event(Ev::Timer);
+    let edit = ed(&mut a);
+    assert_eq!(edit.sel, Some(sel));
+    assert_eq!(edit.objects.len(), 1);
+    assert!(edit.pressed.is_none() && edit.tasks.is_empty());
+    assert!(!edit.settings_requested);
+}
+
 #[test]
 fn toolbar_buttons_act_and_consume_the_press() {
     let mut a = app(Some(r(100.0, 100.0, 600.0, 400.0)));
@@ -802,8 +829,17 @@ fn output_buttons_and_keys_set_the_tasks() {
         a.apply_act(&mut e, act);
         e
     };
+    for (i, folder) in crate::export::QuickFolder::ALL.into_iter().enumerate() {
+        let act = Act::QuickSave(folder);
+        assert_eq!(run(act, true).tasks, vec![Task::QuickSave(folder)]);
+        let mut a = app(Some(r(10.0, 10.0, 50.0, 50.0)));
+        let State::Edit(mut e) = std::mem::replace(&mut a.st, State::Hidden) else { unreachable!() };
+        a.handle_key(&mut e, '1' as u32 + i as u32, false, Mods { alt: true, ..NONE });
+        assert!(e.done);
+        assert_eq!(e.tasks, vec![Task::QuickSave(folder)]);
+        assert_eq!(action_of(act).and_then(act_of), Some(act));
+    }
     assert!(matches!(run(Act::Copy, false).tasks[..], [Task::Copy]));
-    assert!(matches!(run(Act::Upload, false).tasks[..], [Task::Upload]));
     assert!(matches!(run(Act::Save, false).tasks[..], [Task::Save { path: None, ask: false }]));
     assert!(matches!(run(Act::Save, true).tasks[..], [Task::Save { path: None, ask: true }]), "save_dialog asks");
     assert!(matches!(run(Act::SaveAs, false).tasks[..], [Task::Save { path: None, ask: true }]));
@@ -811,7 +847,7 @@ fn output_buttons_and_keys_set_the_tasks() {
     assert!(e.done && e.cancelled);
     let e = run(Act::Accept, false);
     assert!(e.done && !e.cancelled && e.tasks.is_empty());
-    for (vk, mods, act) in [('C', CTRL, Act::Copy), ('U', CTRL, Act::Upload), ('S', CTRL, Act::Save)] {
+    for (vk, mods, act) in [('C', CTRL, Act::Copy), ('S', CTRL, Act::Save)] {
         let mut a = app(Some(r(10.0, 10.0, 50.0, 50.0)));
         let State::Edit(e) = std::mem::replace(&mut a.st, State::Hidden) else { unreachable!() };
         let mut e = *e;
@@ -865,7 +901,6 @@ fn enter_exports_the_selection_and_closes_a_one_shot() {
     let dec = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(&saved).expect("saved PNG")));
     let reader = dec.read_info().expect("png");
     assert_eq!((reader.info().width, reader.info().height), (300, 200), "the selection, cropped");
-    assert!(a.upload_slot.lock().unwrap().is_none());
 }
 
 #[test]
@@ -950,7 +985,7 @@ fn toast_lifecycle() {
     let mut old = Toast::new("Size 2", ToastKind::Info);
     aged(&mut old, 5000);
     ed(&mut a).notice = Some(old);
-    let mut gone = Toast::new("Uploaded", ToastKind::Success);
+    let mut gone = Toast::new("Saved", ToastKind::Success);
     aged(&mut gone, 5000);
     a.notice = Some(gone);
     assert!(a.on_event(Ev::Timer), "the toast went away: a new frame");
@@ -1012,91 +1047,12 @@ fn software_frame_and_no_gdi_damage() {
     assert_eq!(a.frame().unwrap().as_raw().as_ptr(), p);
 }
 
-// ---- upload results --------------------------------------------------------
-
+/// A retired cloud shortcut must leave the active capture and its pixels alone.
 #[test]
-fn upload_results_become_toasts() {
-    let mut a = app(None);
-    a.st = State::Hidden;
-    let tx = upload_in_flight(&a);
-    a.on_event(Ev::Timer);
-    assert!(a.upload_slot.lock().unwrap().is_some(), "still in flight");
-    assert!(a.notice.is_none());
-    tx.send(Ok("https://i.imgur.com/x.png".into())).unwrap();
-    a.on_event(Ev::Timer);
-    assert!(a.upload_slot.lock().unwrap().is_none());
-    let t = a.notice.as_ref().expect("toast");
-    assert!(t.text == "Uploaded https://i.imgur.com/x.png" && t.kind == ToastKind::Success, "{}", t.text);
-
-    let tx = upload_in_flight(&a);
-    tx.send(Err("HTTP 429".into())).unwrap();
-    a.poll_upload();
-    let t = a.notice.as_ref().expect("toast");
-    assert!(t.text == "Upload failed: HTTP 429" && t.kind == ToastKind::Error, "{}", t.text);
-
-    // The uploader went away without a word: just forget it.
-    a.notice = None;
-    drop(upload_in_flight(&a));
-    a.poll_upload();
-    assert!(a.upload_slot.lock().unwrap().is_none() && a.notice.is_none());
-}
-
-/// Ctrl+U in the daemon: the overlay hides, the upload runs, and its
-/// result reaches the user outside the hidden overlay: in the notice
-/// (shown as "Uploading…"), or a tray balloon once `gone` took it down.
-fn daemon_upload(fake: crate::export::FakeUpload, gone: bool) -> (App, Vec<crate::notice::Note>, Vec<String>) {
-    crate::export::FAKE_UPLOAD.with(|f| f.set(Some(fake)));
-    let _ = (crate::tray::take_notes(), crate::notice::take_shown());
+fn ctrl_u_does_not_export_a_capture() {
     let mut a = app(Some(r(100.0, 80.0, 300.0, 200.0)));
-    a.kind = RunKind::Daemon;
     key_m(&mut a, 'U' as u32, CTRL);
-    assert!(hidden(&a), "the overlay closed");
-    if gone {
-        crate::notice::hide();
-    }
-    let t0 = Instant::now();
-    while a.upload_slot.lock().unwrap().is_some() {
-        assert!(t0.elapsed() < Duration::from_secs(10), "upload never finished");
-        std::thread::sleep(Duration::from_millis(5));
-        a.on_event(Ev::Timer);
-    }
-    crate::export::FAKE_UPLOAD.with(|f| f.set(None));
-    let shown = crate::notice::take_shown();
-    // Bottom-centre of the monitor under the capture: its centre is the anchor.
-    assert!(shown.iter().all(|(_, at)| *at == (250, 180)), "{shown:?}");
-    (a, shown.into_iter().map(|(n, _)| n).collect(), crate::tray::take_notes())
-}
-
-fn texts(notes: &[crate::notice::Note]) -> Vec<&str> {
-    notes.iter().map(|n| n.text.as_str()).collect()
-}
-
-#[test]
-fn daemon_upload_result_is_shown_after_the_overlay_hides() {
-    let (a, shown, balloons) = daemon_upload(
-        |png| {
-            assert!(png.starts_with(b"\x89PNG"), "a PNG is uploaded");
-            Ok("https://i.imgur.com/x.png".into())
-        },
-        false,
-    );
-    assert_eq!(code(&a), 0);
-    assert_eq!(texts(&shown), ["Uploading\u{2026}", "Uploaded \u{b7} i.imgur.com/x.png"]);
-    assert!(balloons.is_empty(), "{balloons:?}");
-
-    let (_, shown, balloons) = daemon_upload(|_| Err("HTTP 429".into()), false);
-    assert_eq!(texts(&shown), ["Uploading\u{2026}", "Upload failed: HTTP 429"]);
-    assert_eq!(shown[1].kind, ToastKind::Error);
-    assert!(balloons.is_empty(), "{balloons:?}");
-}
-
-#[test]
-fn a_late_upload_result_is_a_tray_balloon() {
-    let (_, shown, balloons) = daemon_upload(|_| Ok("https://i.imgur.com/x.png".into()), true);
-    assert!(shown.is_empty(), "the notice was gone: {shown:?}");
-    assert_eq!(balloons, ["Uploaded\nhttps://i.imgur.com/x.png"]);
-    let (_, _, balloons) = daemon_upload(|_| Err("HTTP 429".into()), true);
-    assert_eq!(balloons, ["Upload failed: HTTP 429"]);
+    assert!(ed(&mut a).tasks.is_empty() && !ed(&mut a).done);
 }
 
 #[test]
@@ -1120,7 +1076,7 @@ fn a_daemon_save_says_so_after_the_overlay_hides() {
     assert!(crate::notice::take_shown().is_empty());
 
     // The next capture takes the notice down.
-    crate::notice::show(crate::notice::compose(&[crate::export::Done::Copied], false).unwrap(), (0, 0), crate::theme::DARK);
+    crate::notice::show(crate::notice::compose(&[crate::export::Done::Copied]).unwrap(), (0, 0), crate::theme::DARK);
     queue(Err(anyhow::anyhow!("no screen")));
     a.begin_capture(Pending::editor());
     assert!(crate::notice::take_shown().is_empty(), "hidden when a capture begins");
@@ -1810,11 +1766,7 @@ fn record_hotkey_selects_records_and_stops() {
     // A capture now would be recorded: ignored.
     assert!(a.on_hot(HotEvent::Capture));
     assert!(a.pending.is_none());
-    // The update gate waits for the recording.
-    let (tx, rx) = crate::chan::channel();
-    a.on_hot(HotEvent::RestartWhenIdle(tx));
-    a.idle_gate();
-    assert!(rx.try_recv().is_err(), "recording: no reply");
+    assert!(!a.idle());
     // The record hotkey again stops it; the file arrives; idle.
     assert!(a.on_hot(HotEvent::Record));
     assert_eq!(rec_phase(&a), Some(rec_ui::Phase::Stopping));
@@ -1822,7 +1774,6 @@ fn record_hotkey_selects_records_and_stops() {
     a.rec.as_mut().unwrap().fake_end = Some(rec_ui::End::Cancelled);
     a.pump();
     assert!(a.rec.is_none() && a.idle());
-    assert_eq!(rx.try_recv(), Ok(()), "idle now: the update may install");
 }
 
 /// The tray's "Stop recording" stops it (and cancels a countdown); with
@@ -1878,18 +1829,13 @@ fn tray_items_drive_the_recording() {
     assert_eq!(a.rec.as_ref().unwrap().log, [rec_ui::Effect::Go, rec_ui::Effect::Pause, rec_ui::Effect::Resume, rec_ui::Effect::Stop]);
 }
 
-/// The record hotkey while the overlay is open, or an update installing,
-/// starts nothing; keyboard Record opens the popover only with a selection.
+/// The record hotkey is ignored while the overlay is open.
 #[test]
 fn record_hotkey_refused_while_busy() {
     let mut a = app(None);
     assert!(a.on_hot(HotEvent::Record));
     assert!(a.pending.is_none(), "overlay open");
     a.st = State::Hidden;
-    a.updating = true;
-    assert!(a.on_hot(HotEvent::Record));
-    assert!(a.pending.is_none(), "update installing");
-    a.updating = false;
     a.on_hot(HotEvent::Record);
     assert_eq!(a.pending.is_some(), rec_ui::supported());
     // A config reload forgets the popover's last choices.

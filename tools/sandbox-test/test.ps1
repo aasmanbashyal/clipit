@@ -32,8 +32,8 @@ public static class W {
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, IntPtr extra);
-  // The Settings window: wind_win's "rustshot_window" class, title "Rustshot \u2014 Settings".
-  public static IntPtr Settings() { return FindWindow("rustshot_window", "Rustshot \u2014 Settings"); }
+  // The Settings window: wind_win's "rustshot_window" class, title "Rustshot Settings".
+  public static IntPtr Settings() { return FindWindow("rustshot_window", "Rustshot Settings"); }
   public static uint Owner(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); return p; }
   public static IntPtr Overlay() {
     IntPtr r = IntPtr.Zero;
@@ -84,7 +84,7 @@ function KillAll { Get-Process rustshot -ErrorAction SilentlyContinue | Stop-Pro
 # 0.5.0 (languages offline and from hand-placed files, Settings' Language
 # list, ruler, Read QR code, Scrolling capture): Checks050.
 . "$T\v050.ps1"
-# 0.6.0 (Settings > About opens the powernapps.net short link; Apache-2.0): Checks060.
+# Windows metadata and the local build's CLI.
 . "$T\v060.ps1"
 # 0.6.2 (the tray icon is the drawn app icon, no fallback): Checks062.
 . "$T\v062.ps1"
@@ -242,7 +242,7 @@ Check 'nsis: Apps & features entry' ([bool]$un) "version=$($un.DisplayVersion)"
 $newVersion = if ($setup.Name -match 'rustshot-(\d+\.\d+\.\d+)-setup') { $Matches[1] } else { '?' }
 UninstKeyChecks 'nsis:' $inst $newVersion
 $vi = (Get-Item $exe).VersionInfo
-Check 'exe: version resource' ($vi.FileDescription -eq 'rustshot') "$($vi.FileDescription) $($vi.ProductVersion) $($vi.CompanyName)"
+Check 'exe: version resource' ($vi.FileDescription -eq 'Rustshot (local build)') "$($vi.FileDescription) $($vi.ProductVersion) $($vi.CompanyName)"
 [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().Save("$out\exe-icon.png")
 Check 'exe: icon extracted to out\exe-icon.png' (Test-Path "$out\exe-icon.png")
 
@@ -346,9 +346,7 @@ Check 'uninstall: History is left in place (user data)' ($kept.Count -ge 2)
 Add-Content $log "      config.toml present after uninstall: $(Test-Path "$env:APPDATA\rustshot\config.toml")"
 
 # ---------------------------------------------------------------- installer update: old build -> this build
-# What the in-app update does for an installer install: it starts the new
-# setup.exe "/S /RELAUNCH" and the daemon exits; NSIS waits for the old
-# daemon's tray window, installs, and starts "rustshot daemon --after-update".
+# Silent upgrades wait for the old tray app to exit, then relaunch the new daemon.
 $old = Get-ChildItem "$T\old" -Filter '*-setup.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($old) {
     $p = Start-Process $old.FullName -ArgumentList '/S' -Wait -PassThru
@@ -376,8 +374,7 @@ if ($old) {
     Check 'upgrade: new daemon relaunched (tray window)' ($up -and $np -and $np.ProcessId -ne $o.Id) "$($np.CommandLine)"
     Check 'upgrade: Run value and Start menu shortcut kept' ([bool](Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run' -ErrorAction SilentlyContinue).rustshot -and (Test-Path $lnk))
     UpgradeShortcutChecks $setup.FullName $exe
-    # "/S /RELAUNCH" is what the in-app update runs: the 0.1.x entry is rewritten.
-    UninstKeyChecks 'upgrade (in-app update path):' $inst $newVersion
+    UninstKeyChecks 'upgrade (silent):' $inst $newVersion
     Start-Sleep 2
     Check 'upgrade: config.toml keeps the old build''s setting' ((Get-Content $cfgPath -Raw) -match 'capture_window_hotkey = "Shift\+Meta\+Q"')
     $e = [HK]::Probe([uint32][char]'Q')
@@ -411,7 +408,6 @@ if ($portable) {
     Check 'portable: `rustshot settings` without a daemon opens the window itself' ($sw -and [W]::Owner($h) -eq $s.Id)
     if ($sw) { [void][W]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) }
     Check 'portable: closing it ends that process (exit 0)' ((WaitFor { $s.HasExited } 5) -and $s.ExitCode -eq 0) "exit=$($s.ExitCode)"
-    Add-Content $log "SKIP  portable: self-update from a local fixture (the release exe has no test hook: RUSTSHOT_UPDATE_FEED is debug-only, and the sandbox has no network; covered on the host by update_install::tests::live_portable_update)"
     HistoryChecks "$env:TEMP\rustshot.exe"
     Checks030 "$env:TEMP\rustshot.exe"
     Checks040 "$env:TEMP\rustshot.exe"

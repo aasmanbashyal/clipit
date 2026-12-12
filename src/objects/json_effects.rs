@@ -224,7 +224,7 @@ mod tests {
         let bad = "{\"version\":1,\"objects\":[{\"type\":\"cursor\",\"at\":[0,0],\"png\":\"bm90IGEgcG5n\"}]}";
         assert!(from_json_doc(bad).is_err());
         let big = crate::pixbuf::PixBuf::new(300, 2).to_png().unwrap();
-        let doc = format!("{{\"version\":1,\"objects\":[{{\"type\":\"cursor\",\"at\":[0,0],\"png\":\"{}\"}}]}}", crate::uploads::b64_encode(&big));
+        let doc = format!("{{\"version\":1,\"objects\":[{{\"type\":\"cursor\",\"at\":[0,0],\"png\":\"{}\"}}]}}", crate::base64::encode(&big));
         assert!(from_json_doc(&doc).is_err(), "past 256 px");
     }
 

@@ -19,7 +19,6 @@ function V4Config($appdata, $save, $extra = '') {
 save_path = "$esc"
 capture_hotkey = "Ctrl+Alt+Shift+F11"
 quit_hotkey = "Ctrl+Alt+Shift+F10"
-check_updates = false
 show_thumbnail = false
 screenclip_hint = false
 "@ + "`n" + $extra)

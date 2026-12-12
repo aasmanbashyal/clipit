@@ -54,14 +54,6 @@ fn meta_round_trips() {
         title: "Stripe \u{2014} Dashboard\n".into(),
         app: "Chrome".into(),
         saved: Some(PathBuf::from(r"C:\Users\u\Pictures\rustshot\2026-10-12_09-14.png")),
-        uploaded: Some("https://i.imgur.com/a8Kq2.png".into()),
-        upload: Some(crate::uploads::Info {
-            deletehash: crate::uploads::Secret::new("dH4sh"),
-            time: 1_791_000_000,
-            kind: crate::uploads::UpKind::Video,
-            thumb: Some(vec![0x89, b'P', b'N', b'G', 0, 1, 2]),
-            s3: None,
-        }),
         duration_ms: 42_000,
         file: Some(PathBuf::from("/home/u/Videos/rec.mp4")),
         edited: true,
@@ -70,6 +62,10 @@ fn meta_round_trips() {
     };
     let back = meta_from_json(&meta_to_json(&m)).expect("parses");
     assert_eq!(back, m);
+    let old = meta_to_json(&m).replacen('{', r#"{"uploaded":"old-link","upload_deletehash":"token","upload_time":123,"#, 1);
+    let back = meta_from_json(&old).unwrap();
+    assert_eq!(back, m);
+    assert!(!meta_to_json(&back).contains("upload"));
     assert!(meta_to_json(&m).contains("\"mask\":[[1.5,2],[40,3.25],[20,30]]"));
     // A broken lasso fails closed: an empty one, the picture not shown.
     let bad = meta_to_json(&m).replace("[[1.5,2],[40,3.25],[20,30]]", "[[1,2],\"x\"]");
@@ -77,7 +73,7 @@ fn meta_round_trips() {
     assert_eq!(back.mask, Some(Vec::new()));
     assert!(mask_unreadable(&back) && !mask_unreadable(&m) && !mask_unreadable(&Meta::default()));
     assert!(mask_unreadable(&meta_from_json(&meta_to_json(&back)).unwrap()), "still unreadable once written again");
-    // The defaults (no saved file, no link) round-trip too.
+    // The defaults (no saved file) round-trip too.
     let d = Meta { captured: (2025, 1, 31, 23, 59, 59), ..Meta::default() };
     assert_eq!(meta_from_json(&meta_to_json(&d)).unwrap(), d);
     // Unknown keys are ignored; a newer version or a bad date is an error.
@@ -143,8 +139,8 @@ fn edits_keep_the_original() {
     let e = st.get(&id).unwrap();
     assert_eq!(st.objects(&e).unwrap().len(), 2);
     assert!(e.meta.edited);
-    let m = st.update(&id, |m| m.uploaded = Some("https://x/y".into())).unwrap();
-    assert_eq!(m.uploaded.as_deref(), Some("https://x/y"));
+    let m = st.update(&id, |m| m.title = "Updated".into()).unwrap();
+    assert_eq!(m.title, "Updated");
     assert!(st.get(&id).unwrap().meta.edited, "update keeps the rest");
 }
 
@@ -241,15 +237,14 @@ fn recordings_keep_their_file_and_poster() {
 }
 
 #[test]
-fn the_writer_thread_writes_in_order() {
+fn the_writer_flushes_queued_captures() {
     let r = TempRoot::new("worker");
     let cfg = crate::config::Config::default();
     let t = (2026, 10, 12, 8, 1, 2);
     let id = record(&cfg, &r.0, ShotRec { original: img(32, 32, 1), objects: vec![arrow()], meta: meta_at(t) }).expect("on by default");
-    update(&r.0, &id, |m| m.uploaded = Some("https://u".into()));
     flush(std::time::Duration::from_secs(20));
     let e = Store::new(&r.0).get(&id).expect("written");
-    assert_eq!(e.meta.uploaded.as_deref(), Some("https://u"));
+    assert_eq!(e.meta.title, meta_at(t).title);
     assert_eq!(today_count(&r.0, (2026, 10, 12)), 1);
     assert_eq!(today_count(&r.0, (2026, 10, 13)), 0);
     // History off: nothing is kept.
@@ -421,7 +416,7 @@ fn links_are_never_followed() {
     assert!(other.get(&victim).is_some(), "the target is untouched");
 }
 
-/// Many threads changing one entry at once (the upload link, Edited, the
+/// Many threads changing one entry at once (the title, Edited, the
 /// objects) lose nothing, and meta.json stays valid throughout.
 #[test]
 fn concurrent_updates_all_land() {
@@ -436,7 +431,7 @@ fn concurrent_updates_all_land() {
                     st.update(&id, |m| {
                         m.objects.push(format!("t{t}-{i}"));
                         if t % 2 == 0 {
-                            m.uploaded = Some(format!("https://u/{t}"));
+                            m.title = format!("Title {t}");
                         } else {
                             m.edited = true;
                         }
@@ -453,7 +448,7 @@ fn concurrent_updates_all_land() {
     }
     let e = st.get(&id).unwrap();
     assert_eq!(e.meta.objects.len(), 120, "no update lost");
-    assert!(e.meta.edited && e.meta.uploaded.is_some(), "both kinds of change survive");
+    assert!(e.meta.edited && e.meta.title.starts_with("Title "), "both kinds of change survive");
     let leftovers = std::fs::read_dir(&e.dir).unwrap().flatten().filter(|f| f.file_name().to_string_lossy().ends_with(".tmp")).count();
     assert_eq!(leftovers, 0);
 }
@@ -544,10 +539,11 @@ fn group_labels() {
 }
 
 #[test]
-fn civil_dates_round_trip() {
-    for (y, m, d) in [(1970, 1, 1), (2000, 2, 29), (2026, 10, 12), (1969, 12, 31), (2100, 3, 1)] {
-        assert_eq!(civil_from_days(days_from_civil(y, m, d)), (y, m, d));
-    }
+fn civil_dates_count_leap_days_and_pre_epoch_dates() {
+    assert_eq!(days_from_civil(1969, 12, 31), -1);
+    assert_eq!(days_from_civil(1970, 1, 1), 0);
+    assert_eq!(days_from_civil(2000, 3, 1) - days_from_civil(2000, 2, 28), 2);
+    assert_eq!(days_from_civil(2100, 3, 1) - days_from_civil(2100, 2, 28), 1);
     assert_eq!(days_from_civil(1970, 1, 2), 1);
     assert_eq!(short_date(2026, 10, 12, 2026), "Mon 12 Oct");
 }

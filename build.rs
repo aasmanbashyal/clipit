@@ -66,11 +66,9 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "CompanyName", "PowerNapps"
-      VALUE "FileDescription", "Rustshot"
+      VALUE "FileDescription", "Rustshot (local build)"
       VALUE "FileVersion", "{ver}"
       VALUE "InternalName", "rustshot"
-      VALUE "LegalCopyright", "© 2026 PowerNapps"
       VALUE "OriginalFilename", "rustshot.exe"
       VALUE "ProductName", "Rustshot"
       VALUE "ProductVersion", "{ver}"

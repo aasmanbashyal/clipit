@@ -108,6 +108,7 @@ fn tool_of(o: &Obj) -> Tool {
         Obj::Line { .. } => Tool::Line,
         Obj::Arrow { .. } => Tool::Arrow,
         Obj::Rect { .. } | Obj::RectFill { .. } => Tool::Rect,
+        Obj::NumberedRect { .. } => Tool::NumberedRect,
         Obj::Ellipse { .. } | Obj::EllipseFill { .. } => Tool::Ellipse,
         Obj::Marker { .. } | Obj::MarkerPath { .. } => Tool::Marker,
         Obj::Text { .. } => Tool::Text,
@@ -230,6 +231,7 @@ impl Edit {
             && self.hi + 1 == self.hist.len()
             && self.hi > 0;
         if joins && self.obj.cedit.is_none() {
+            self.fit_badges();
             self.hist[self.hi] = self.objects.clone();
         } else {
             self.commit_edits();
@@ -640,6 +642,9 @@ impl Edit {
                 let n = self.objects.len();
                 for &i in &sel {
                     let mut o = self.objects[i].clone();
+                    if let Obj::Counter { n, .. } | Obj::NumberedRect { n, .. } = &mut o {
+                        *n = self.next_counter();
+                    }
                     oe::translate(&mut o, d, d);
                     self.objects.push(o);
                 }

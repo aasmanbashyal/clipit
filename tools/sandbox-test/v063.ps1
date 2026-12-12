@@ -5,7 +5,7 @@
 #   data\icon16-new.png) and not 0.6.2's (data\icon16-062.png, when run.ps1
 #   could read it from git); the Settings window's small title-bar icon is
 #   the same frame when it is 16 x 16.
-# - Window titles: `rustshot settings` opens "Rustshot — Settings" and
+# - Window titles: `rustshot settings` opens "Rustshot Settings" and
 #   `rustshot history` "Rustshot — History" (GetWindowText of the
 #   rustshot_window owned by the PID started here); E on History's one
 #   entry opens the Edit window titled "<file> — Rustshot", and a stroke
@@ -131,8 +131,9 @@ function Checks063($exe) {
     foreach ($h in $small[0], $large[0]) { if ($h -ne [IntPtr]::Zero) { [void][V63]::DestroyIcon($h) } }
 
     # ------------------------------------------------ Settings: its title, its small icon, its DWM colours
-    $s = WithEnv $vars { Start-Process $exe -ArgumentList 'settings' -PassThru -RedirectStandardError "$out\v063-settings-stderr.txt" }; $null = $s.Handle
-    $want = "Rustshot $em Settings"
+    # Background launchers can set SW_HIDE. The first requested window must still be visible.
+    $s = WithEnv $vars { Start-Process $exe -ArgumentList 'settings' -WindowStyle Hidden -PassThru -RedirectStandardError "$out\v063-settings-stderr.txt" }; $null = $s.Handle
+    $want = "Rustshot Settings"
     $up = WaitFor { (V63Window $s $want) -ne [IntPtr]::Zero } 10
     $sw = V63Window $s $want
     Check "v063 titles: ``rustshot settings`` opens a window titled ""$want""" $up "titles: $(V63Titles $s)"

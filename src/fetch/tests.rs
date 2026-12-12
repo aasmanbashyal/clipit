@@ -38,7 +38,7 @@ impl Mock {
 impl Transport for Arc<Mock> {
     fn get(&self, url: &str, dest: &Path, _max: u64, progress: &dyn Fn(u64, Option<u64>) -> bool) -> Result<(), String> {
         *lock(&self.calls).entry(url.into()).or_default() += 1;
-        if !url.ends_with(crate::update::SUMS_NAME) {
+        if !url.ends_with(crate::release_data::SUMS_NAME) {
             self.waiting.fetch_add(1, Ordering::SeqCst);
             let mut h = lock(&self.held);
             while *h {
@@ -60,7 +60,7 @@ impl Transport for Arc<Mock> {
         let r = match r {
             Resp::Body(b) => match write(&b)? {
                 true => Ok(()),
-                false => Err(crate::update::CANCELLED.into()),
+                false => Err(crate::release_data::CANCELLED.into()),
             },
             Resp::Partial(b) => {
                 write(&b[..b.len() / 2])?;
@@ -92,7 +92,7 @@ fn entry(asset: &'static str, rel: &'static str, data: &[u8], strict: bool) -> &
 }
 
 fn sums_url() -> String {
-    format!("{}v{V}/SHA256SUMS", crate::update::DOWNLOAD_PREFIX)
+    format!("{}v{V}/SHA256SUMS", crate::release_data::DOWNLOAD_PREFIX)
 }
 
 fn sums_for(files: &[(&DataFile, &[u8])]) -> Vec<u8> {
@@ -343,7 +343,7 @@ fn manifest_is_consistent() {
     assert_eq!(assets.len(), manifest().count(), "asset names are unique");
     for f in manifest() {
         assert!(crate::datadir::safe_rel(f.rel), "{}", f.rel);
-        assert!(crate::update::is_safe_download_url(&f.url("1.2.3")), "{}", f.url("1.2.3"));
+        assert!(crate::release_data::is_safe_download_url(&f.url("1.2.3")), "{}", f.url("1.2.3"));
         assert_eq!(f.sha256.len(), 64);
         assert!(f.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     }
@@ -400,7 +400,7 @@ fn falls_back_to_the_newest_release_with_the_same_file() {
     let fe = Fetcher::new(Some(d.clone()), None, V, Box::new(Arc::clone(&m))).with_fallback(|| Ok("1.2.3".into()));
     fe.set_allowed(true);
     let fe = Arc::new(fe);
-    let old = |name: &str| format!("{}v1.2.3/{name}", crate::update::DOWNLOAD_PREFIX);
+    let old = |name: &str| format!("{}v1.2.3/{name}", crate::release_data::DOWNLOAD_PREFIX);
     // This version: no release (404); the newest: has it.
     m.set(&old("SHA256SUMS"), Resp::Body(sums_for(&[(f, data)])));
     m.set(&old(f.asset), Resp::Body(data.to_vec()));
@@ -480,7 +480,7 @@ fn stale_part_files_are_swept() {
 
 #[test]
 fn time_limits_scale_with_the_size() {
-    use crate::update::download_time_limit as t;
+    use crate::release_data::download_time_limit as t;
     assert_eq!(t(None).as_secs(), 600);
     assert_eq!(t(Some(219_338)).as_secs(), 60 + 219_338 / 4096);
     assert_eq!(t(Some(64 * 1024)).as_secs(), 76);

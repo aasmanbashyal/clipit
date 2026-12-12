@@ -24,7 +24,6 @@ fn custom() -> Config {
         theme: "light".into(),
         ui_color: "#f2a65a".into(),
         renderer: "software".into(),
-        check_updates: false,
         capture_hotkey: "Ctrl+Alt+F7".into(),
         quit_hotkey: "Ctrl+Alt+Shift+F8".into(),
         capture_full_hotkey: "Ctrl+Alt+F".into(),
@@ -33,9 +32,6 @@ fn custom() -> Config {
         show_tray: false,
         copy_after_capture: true,
         shutter_sound: true,
-        upload_client_id: "abc123".into(),
-        copy_url_after_upload: false,
-        skip_version: "0.1.9".into(),
         shortcuts: [("save".to_string(), "Ctrl+Alt+S".to_string()), ("bogus".to_string(), "Q".to_string())]
             .into_iter()
             .collect(),
@@ -69,7 +65,6 @@ fn form_writes_what_changed() {
     let mut f = Form::new(&cfg, None);
     f.theme = 2;
     f.renderer = 1;
-    f.check_updates = false;
     f.capture = Chord::parse("Ctrl+Alt+F9");
     f.quit = None;
     f.full = Chord::parse("Ctrl+Alt+F1");
@@ -85,22 +80,19 @@ fn form_writes_what_changed() {
     f.quality = 50;
     f.ask = true;
     f.filename.set("x_%S");
-    f.up.client_id.set(" mine ");
-    f.up.copy_url = false;
     f.keys.set(Action::ToolPencil, vec![Chord::parse("Shift+K").unwrap()]);
     f.keys.set(Action::Copy, vec![]);
     let c = f.apply(&cfg, &cfg);
     // The renderer choice only exists on Windows; elsewhere the form already
     // starts at "software", so the default spelling is kept.
     let renderer = if cfg!(windows) { "software" } else { "gdi" };
-    assert_eq!((c.theme.as_str(), c.renderer.as_str(), c.check_updates), ("light", renderer, false));
+    assert_eq!((c.theme.as_str(), c.renderer.as_str()), ("light", renderer));
     assert_eq!((c.capture_hotkey.as_str(), c.quit_hotkey.as_str()), ("Ctrl+Alt+F9", ""));
     assert_eq!((c.capture_full_hotkey.as_str(), c.capture_window_hotkey.as_str(), c.repeat_hotkey.as_str()), ("Ctrl+Alt+F1", "", "Ctrl+Alt+F2"));
     assert_eq!((c.show_tray, c.copy_after_capture, c.shutter_sound), (false, true, true));
     assert_eq!((c.save_path.as_str(), c.save_subfolder, c.subfolder_pattern.as_str()), (r"E:\caps", false, "%Y"));
     assert_eq!((c.save_format.as_str(), c.jpeg_quality, c.save_dialog), ("bmp", 50, true));
     assert_eq!(c.filename_pattern, "x_%S");
-    assert_eq!((c.upload_client_id.as_str(), c.copy_url_after_upload), ("mine", false));
     assert_eq!(c.shortcuts.len(), 2);
     assert_eq!((c.shortcuts["tool_pencil"].as_str(), c.shortcuts["copy"].as_str()), ("Shift+K", ""));
     // And it reads back as the same form.
@@ -109,7 +101,7 @@ fn form_writes_what_changed() {
     assert_eq!(back.keys, f.keys);
 }
 
-/// Accent: the swatches write their `ui_color` (Periwinkle: none), a
+/// Accent: the swatches write their `ui_color` (Default: none), a
 /// custom color is written only when it parses.
 #[test]
 fn accent_swatches_and_custom_color() {
@@ -120,6 +112,15 @@ fn accent_swatches_and_custom_color() {
     let c = Form::new(&Config { ui_color: "#123456".into(), ..cfg.clone() }, None);
     assert_eq!((c.accent, c.accent_hex.text.as_str()), (ACCENT_CUSTOM, "#123456"));
     let mut f = Form::new(&cfg, None);
+    for (i, &(_, dark, light)) in crate::theme::ACCENTS.iter().enumerate() {
+        f.accent = i + 1;
+        let mut saved = f.apply(&cfg, &cfg);
+        assert_eq!(Form::new(&saved, None).accent, i + 1);
+        saved.theme = "dark".into();
+        assert_eq!(crate::theme::resolve(&saved).accent, dark);
+        saved.theme = "light".into();
+        assert_eq!(crate::theme::resolve(&saved).accent, light);
+    }
     f.accent = 1;
     assert_eq!(f.apply(&cfg, &cfg).ui_color, "#5cc8c2");
     f.accent = 2;
@@ -137,14 +138,13 @@ fn accent_swatches_and_custom_color() {
 
 #[test]
 fn untouched_values_follow_the_file() {
-    // The file changed while the window was open (Skip this version, an
-    // edit by hand): only the user's own change is written over it.
+    // A concurrent file edit survives an unrelated settings change.
     let loaded = Config::default();
     let mut f = Form::new(&loaded, None);
     f.format = 1;
-    let disk = Config { skip_version: "0.2.0".into(), theme: "dark".into(), ..Config::default() };
+    let disk = Config { save_path: "other".into(), theme: "dark".into(), ..Config::default() };
     let c = f.apply(&loaded, &disk);
-    assert_eq!((c.save_format.as_str(), c.skip_version.as_str(), c.theme.as_str()), ("jpg", "0.2.0", "dark"));
+    assert_eq!((c.save_format.as_str(), c.save_path.as_str(), c.theme.as_str()), ("jpg", "other", "dark"));
     // Unknown shortcut entries stay when the keymap is edited.
     let cfg = custom();
     let mut f = Form::new(&cfg, None);
@@ -657,7 +657,7 @@ fn broken_file_is_never_written() {
     assert_eq!(s.modal, Some(Modal::Broken("line 2: expected key = value".into())));
     assert_eq!(broken_text("line 2: expected key = value"), "config.toml has an error (line 2: expected key = value). Fix it or reset it.");
     s.form.theme = 2; // as if edited anyway
-    for c in [Click::Ok, Click::Apply, Click::Enter, Click::Save, Click::Back, Click::Restore, Click::ResetAll, Click::Replace, Click::CheckUpdates] {
+    for c in [Click::Ok, Click::Apply, Click::Enter, Click::Save, Click::Back, Click::Restore, Click::ResetAll, Click::Replace] {
         assert_eq!(s.on(c), vec![], "{c:?}");
         assert!(s.broken(), "{c:?}");
     }
@@ -751,14 +751,19 @@ fn overlay_helper_settings_are_saved() {
     s.form.magnifier_square = true;
     s.form.accept = 1;
     s.form.hints = false;
+    s.form.start_tool = 3;
+    s.form.dim_percent = 0;
     assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(_)]));
     let text = std::fs::read_to_string(&p).unwrap();
     let back = config::parse_config(&text).unwrap();
     assert!(!back.magnifier && back.magnifier_square && back.accept_on_select == "copy" && !back.overlay_hints, "{text}");
+    assert_eq!(back.start_tool, "numbered_rectangle");
+    assert_eq!(back.contrast_opacity, 0);
     assert!(!config::rewrite_loses(&text), "nothing the writer drops");
     assert!(text.contains("accept_on_select = \"copy\""));
     let mut s = settings_at(&p);
     assert_eq!((s.form.magnifier, s.form.magnifier_square, s.form.accept, s.form.hints), (false, true, 1, false));
+    assert_eq!((s.form.start_tool, s.form.dim_percent), (3, 0));
     s.form.accept = 2;
     assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(c)] if c.accept_on_select == "save"));
     // Copy text: "Let me select" by default; "Copy all at once" is saved.
@@ -919,152 +924,6 @@ fn save_at_round_trips() {
     assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(c)] if c.save_scale == "custom" && c.save_scale_percent == 50));
     assert_eq!(settings_at(&p).form.save_at, 2);
     let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Poll the Upload section's workers until the secret is saved (or 10 s);
-/// the window's acts from it.
-fn settle_save(s: &mut Settings) -> Vec<Act> {
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-    let mut acts = Vec::new();
-    while s.upload.saving() && std::time::Instant::now() < until {
-        acts.extend(s.poll_upload().1);
-        std::thread::sleep(std::time::Duration::from_millis(5));
-    }
-    acts
-}
-
-/// Upload › S3-compatible: every value saves and reads back; the typed
-/// secret (trimmed) goes to the credential store (here the in-memory
-/// one) on a worker, under the endpoint, bucket and key id, never into
-/// config.toml, and the field empties.
-#[test]
-fn s3_settings_save_and_the_secret_goes_to_the_store() {
-    let dir = scratch("s3-save");
-    let p = dir.join("config.toml");
-    config::save_at(&p, &Config::default()).unwrap();
-    let mut s = settings_at(&p);
-    assert_eq!(s.form.up.dest, 0, "Imgur by default");
-    let f = &mut s.form.up;
-    f.dest = upload::S3;
-    f.endpoint.set(" https://acc.r2.cloudflarestorage.com ");
-    f.region.set("auto");
-    f.bucket.set("rs-save-test");
-    f.access_key.set("AKIDSAVE");
-    f.secret.set(" s3cr3t+Key/forTest ");
-    f.public_url.set("https://cdn.example.com");
-    f.prefix.set("shots/%Y/");
-    f.path_style = false;
-    f.auto_rec = true;
-    assert!(s.dirty());
-    assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(_)]), "{:?}", s.modal);
-    assert!(s.upload.saving(), "on a worker, not the window's thread");
-    assert!(settle_save(&mut s).is_empty(), "Apply keeps the window open");
-    assert!(s.modal.is_none(), "{:?}", s.modal);
-    let text = std::fs::read_to_string(&p).unwrap();
-    assert!(!text.contains("s3cr3t"), "never in the file: {text}");
-    let c = config::parse_config(&text).unwrap();
-    assert_eq!(
-        (c.upload_destination.as_str(), c.s3_endpoint.as_str(), c.s3_bucket.as_str(), c.s3_access_key_id.as_str()),
-        ("s3", "https://acc.r2.cloudflarestorage.com", "rs-save-test", "AKIDSAVE")
-    );
-    assert_eq!((c.s3_public_url.as_str(), c.s3_key_prefix.as_str(), c.s3_path_style, c.upload_recordings), ("https://cdn.example.com", "shots/%Y/", false, true));
-    let name = "rustshot:s3:rs-save-test@acc.r2.cloudflarestorage.com/AKIDSAVE";
-    assert_eq!(crate::keystore::os().get(name).unwrap().as_deref(), Some("s3cr3t+Key/forTest"), "trimmed");
-    assert!(s.form.up.secret.text.is_empty() && !s.dirty(), "the field empties");
-    assert_eq!(s.upload.stored(s.form.up.slot()), Some(true));
-    assert!(!format!("{:?}", s.form).contains("s3cr3t"), "never in a Debug print");
-    // Read back into a new window.
-    let s2 = settings_at(&p);
-    assert_eq!((s2.form.up.dest, s2.form.up.bucket.text.as_str(), s2.form.up.path_style), (upload::S3, "rs-save-test", false));
-    // OK closes once the secret is kept.
-    let mut s = settings_at(&p);
-    s.form.up.secret.set("second");
-    assert!(matches!(&s.on(Click::Ok)[..], [Act::Saved(_)]), "not closed yet");
-    assert_eq!(settle_save(&mut s), vec![Act::Close]);
-    assert_eq!(crate::keystore::os().get(name).unwrap().as_deref(), Some("second"));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// A secret without a bucket or a key id is not kept anywhere: the window
-/// says why and keeps it typed.
-#[test]
-fn a_secret_needs_a_bucket() {
-    let dir = scratch("s3-nobucket");
-    let p = dir.join("config.toml");
-    config::save_at(&p, &Config::default()).unwrap();
-    let mut s = settings_at(&p);
-    s.form.up.secret.set("orphan");
-    s.on(Click::Apply);
-    assert!(matches!(&s.modal, Some(Modal::Error(e)) if e.contains("bucket")), "{:?}", s.modal);
-    assert!(!s.upload.saving());
-    assert_eq!(s.form.up.secret.text, "orphan");
-    assert!(!std::fs::read_to_string(&p).unwrap().contains("orphan"));
-    let slot = ("h".to_string(), "b".to_string(), "k".to_string());
-    assert!(upload::store_secret(crate::keystore::os(), &slot, " \n").is_ok(), "nothing typed: nothing to do");
-    assert_eq!(crate::keystore::os().get("rustshot:s3:b@h/k"), Ok(None));
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-/// Whether a secret is stored is asked on a worker, once the slot has
-/// stayed as typed for a moment, and remembered per (endpoint, bucket,
-/// key id); drawing never asks the store.
-#[test]
-fn the_stored_check_is_settled_and_cached() {
-    let slot = ("acc.r2.cloudflarestorage.com".to_string(), "rs-check".to_string(), "AKC".to_string());
-    crate::keystore::os().set("rustshot:s3:rs-check@acc.r2.cloudflarestorage.com/AKC", "", "x").unwrap();
-    let mut st = upload::State::default();
-    assert_eq!(st.stored(Some(slot.clone())), None, "not known while drawing");
-    assert!(!st.poll().changed, "not settled yet: not asked");
-    st.settle_now();
-    st.poll();
-    st.wait();
-    assert_eq!(st.stored(Some(slot.clone())), Some(true));
-    let other = (slot.0.clone(), slot.1.clone(), "AKOTHER".to_string());
-    assert_eq!(st.stored(Some(other.clone())), None, "another key id is another slot");
-    st.settle_now();
-    st.poll();
-    st.wait();
-    assert_eq!(st.stored(Some(other)), Some(false));
-    assert_eq!(st.stored(None), None);
-    assert_eq!(upload::secret_help(false, None, false), format!("Kept in {}", crate::keystore::place()));
-    assert!(upload::secret_help(false, Some(true), true).starts_with("Saving"));
-}
-
-/// No public URL base: a warning, and the copied link is the endpoint's.
-#[test]
-fn an_empty_public_url_warns() {
-    assert_eq!(upload::public_help(" "), (upload::PUBLIC_WARNING.get(), true));
-    assert!(upload::PUBLIC_WARNING.starts_with("Links won't be public unless the bucket is public"));
-    assert!(!upload::public_help("https://cdn.example.com").1);
-}
-
-/// Test connection runs on a worker with the form's values and says how
-/// it went (tests: never over the network, so it fails and says why).
-#[test]
-fn test_connection_reports_on_the_row() {
-    let mut s = sample();
-    s.section = S3_STORAGE;
-    s.form.up.dest = upload::S3;
-    let mut focus = FocusState::default();
-    reveal(&mut s, &mut focus, "s3_test");
-    assert!(!upload::probe_help(None).1);
-    assert_eq!(click(&mut s, &mut focus, "s3_test", 1.0), Some(Click::TestUpload));
-    assert_eq!(s.on(Click::TestUpload), vec![]);
-    assert_eq!(s.upload.probe, Some(upload::Probe::Running));
-    s.upload.wait();
-    // No endpoint yet: it says so.
-    assert_eq!(s.upload.probe, Some(upload::Probe::Failed("no endpoint is set".into())));
-    s.form.up.endpoint.set("https://acc.r2.cloudflarestorage.com");
-    s.form.up.bucket.set("rs-probe");
-    s.form.up.access_key.set("AK");
-    s.form.up.secret.set("typed");
-    s.on(Click::TestUpload);
-    s.upload.wait();
-    // Tried ATTEMPTS times (no waits in tests), then the transport's reason.
-    assert_eq!(s.upload.probe, Some(upload::Probe::Failed("upload failed: no network in tests".into())));
-    let (text, err) = upload::probe_help(s.upload.probe.as_ref());
-    assert_eq!((text.as_str(), err), ("Upload failed: no network in tests", true));
-    assert!(!s.upload.poll().changed, "answered once");
 }
 
 // The file breaks while the window is open: Save refuses to write
@@ -1525,8 +1384,6 @@ fn restore_clear_reset_and_links() {
     assert_eq!(s.form.capture, Chord::parse("Shift+Meta+X"));
     assert_eq!(s.on(Click::Browse), vec![Act::Browse]);
     assert_eq!(s.on(Click::OpenConfig), vec![Act::OpenConfig]);
-    assert_eq!(s.on(Click::CheckUpdates), vec![Act::CheckUpdates]);
-    assert_eq!(s.on(Click::Link(crate::actions::POWERNAPPS)), vec![Act::Link(crate::actions::POWERNAPPS)]);
 }
 
 /// Capture › History and the History hotkey row write their keys; a
@@ -1643,8 +1500,7 @@ fn slug(i: usize) -> String {
 /// The window with every note and warning a section can show at once
 /// (the longest it gets): a relative save folder, the tray hidden
 /// without a working capture hotkey (Win+Shift+S's red line under its
-/// toggle), the Linux encoder row, no camera, S3 chosen with no public
-/// URL and a failed test, every global hotkey taken by another app, and
+/// toggle), the Linux encoder row, no camera, every global hotkey taken by another app, and
 /// every overlay and while-recording key on the same bare P.
 fn crowded() -> Settings {
     use crate::hotkey::{Cause, Failure};
@@ -1656,8 +1512,6 @@ fn crowded() -> Settings {
     s.rec_lists.linux = true;
     s.rec_lists.found = Some(recording::Found::default());
     s.form.rec.format = 1;
-    s.form.up.dest = upload::S3;
-    s.upload.probe = Some(upload::Probe::Failed("upload failed: the bucket does not exist or this access key cannot write to it (NoSuchBucket)".into()));
     s.hotkey_failures = (0..hotkey::SLOTS)
         .map(|slot| Failure { slot, wanted: "Ctrl+Shift+S".into(), cause: Cause::InUse, kept: None, alt: None, free: Some("Ctrl+Alt+Shift+F12".into()) })
         .collect();
@@ -2086,41 +1940,6 @@ fn preview_settings_pngs() {
             let th2 = s.preview_theme();
             let (img, _) = render(&mut s, &th2, k, &Input::default(), &mut FocusState::default());
             preview::save(&png("overlay-teal-reset", tname, k), &img);
-            // Upload › Imgur with the shared built-in key: its line and
-            // "Get a key".
-            let mut s = sample();
-            s.section = UPLOAD;
-            let (img, _) = render(&mut s, th, k, &Input::default(), &mut FocusState::default());
-            preview::save(&png("upload-imgur", tname, k), &img);
-            // Upload › S3-compatible, filled in, a secret stored and the
-            // test failed; then one being typed.
-            let mut s = sample();
-            s.section = UPLOAD;
-            let f = &mut s.form.up;
-            f.dest = upload::S3;
-            f.endpoint.set("https://4f1c0e.r2.cloudflarestorage.com");
-            f.bucket.set("rs-preview-shots");
-            f.access_key.set("8a1d3c9e2b7f40d6");
-            f.public_url.set("https://cdn.example.com");
-            let _ = crate::keystore::os().set("rustshot:s3:rs-preview-shots@4f1c0e.r2.cloudflarestorage.com/8a1d3c9e2b7f40d6", "", "x");
-            // The stored check answered (it runs on a worker).
-            render(&mut s, th, k, &Input::default(), &mut FocusState::default());
-            s.upload.settle_now();
-            s.upload.poll();
-            s.upload.wait();
-            s.upload.probe = Some(upload::Probe::Failed("upload failed: Access Denied (AccessDenied)".into()));
-            let (img, _) = render(&mut s, th, k, &Input::default(), &mut FocusState::default());
-            preview::save(&png("upload-s3", tname, k), &img);
-            s.section = S3_STORAGE;
-            let (img, _) = render(&mut s, th, k, &Input::default(), &mut FocusState::default());
-            preview::save(&png("s3-storage-failed", tname, k), &img);
-            s.form.up.secret.set("wJalrXUtnFEMI/K7MDENG");
-            s.upload.probe = Some(upload::Probe::Passed);
-            let mut focus = FocusState::default();
-            render(&mut s, th, k, &Input::default(), &mut focus);
-            focus.focus("s3_secret");
-            let (img, _) = render(&mut s, th, k, &Input::default(), &mut focus);
-            preview::save(&png("s3-storage-typing", tname, k), &img);
             // The questions.
             for (name, m) in [
                 ("rewrite", Modal::Rewrite { close: true }),
@@ -2315,7 +2134,7 @@ fn rail_names_fit_in_every_language() {
 #[test]
 fn every_key_is_in_its_section() {
     let mut drawn: Vec<(usize, FocusState)> = Vec::new();
-    for sec in KEYS_GLOBAL..=KEYS_EDIT_WINDOW {
+    for sec in std::iter::once(QUICK_SAVE).chain(KEYS_GLOBAL..=KEYS_EDIT_WINDOW) {
         let mut s = sample();
         s.section = sec;
         let mut focus = FocusState::default();
@@ -2492,12 +2311,15 @@ fn general_controls_click() {
     assert!(s.form.show_tray && s.modal.is_none());
     click(&mut s, &mut focus, "autostart", 1.0);
     assert_eq!(s.form.autostart, Some(false));
-    click(&mut s, &mut focus, "check_updates", 1.0);
-    assert!(!s.form.check_updates, "update checks are in General");
     click(&mut s, &mut focus, "accent_teal", 1.5);
     assert_eq!(s.form.accent, 1);
     s.form.theme = 1; // Dark
     assert_eq!(s.preview_theme().accent, crate::uifb::C4::rgb(0x5C, 0xC8, 0xC2), "previewed before Apply");
+    for (i, &(id, dark, _)) in crate::theme::ACCENTS.iter().enumerate() {
+        click(&mut s, &mut focus, id, 1.0);
+        assert_eq!(s.form.accent, i + 1);
+        assert_eq!(s.preview_theme().accent, dark);
+    }
     s.form.theme = 0;
     click(&mut s, &mut focus, "accent_custom", 1.0);
     assert_eq!(s.form.accent, ACCENT_CUSTOM);
@@ -2541,6 +2363,17 @@ fn capture_controls_click() {
     assert!(gfocus.rect_of("autostart").is_some());
 }
 
+#[test]
+fn shortcut_buttons_open_the_correct_key_editor() {
+    for (section, page) in [(GENERAL, KEYS_GLOBAL), (CAPTURE, KEYS_GLOBAL), (OVERLAY, KEYS_TOOLS)] {
+        let mut s = sample();
+        s.section = section;
+        let mut focus = FocusState::default();
+        click(&mut s, &mut focus, "edit_shortcuts", 1.0);
+        assert_eq!(s.section, page);
+    }
+}
+
 /// Overlay's controls: the magnifier (round unless Square), the hint
 /// card, the UI size, Reset tool sizes.
 #[test]
@@ -2562,6 +2395,28 @@ fn overlay_controls_click() {
 }
 
 /// Saving's controls: the folder picker, Ask, the format and quality.
+#[test]
+fn quick_save_folders_and_keys_are_independent_of_saving() {
+    let mut s = sample();
+    s.section = QUICK_SAVE;
+    let mut focus = FocusState::default();
+    for folder in export::QuickFolder::ALL {
+        let i = folder as usize;
+        assert_eq!(click(&mut s, &mut focus, &format!("quick_browse_{i}"), 1.0), Some(Click::BrowseQuick(folder)));
+        assert!(focus.rect_of(&format!("quick_folder_{i}")).is_some());
+        assert_eq!(s.on(Click::BrowseQuick(folder)), vec![Act::BrowseQuick(folder)]);
+    }
+    s.form.quick_folders[1].set("D:/Work/Images");
+    s.form.keys.set(Action::SaveAngelswing, vec![Chord::parse("Alt+8").unwrap()]);
+    let cfg = s.form.apply(&s.loaded, &s.loaded);
+    assert_eq!(cfg.save_path, s.loaded.save_path);
+    assert_eq!(cfg.quick_folders, ["", "D:/Work/Images", ""]);
+    assert_eq!(cfg.shortcuts["save_angelswing"], "Alt+8");
+    let mut form = Form::new(&cfg, None);
+    form.quick_folders[1].set("");
+    assert!(form.apply(&cfg, &cfg).quick_folders[1].is_empty());
+}
+
 #[test]
 fn saving_controls_click() {
     let mut s = sample();
@@ -2699,73 +2554,15 @@ fn key_rows_cover_every_action() {
     }
 }
 
-/// About: the links open only their fixed URLs, Check for updates the
-/// update dialog.
 #[test]
-fn about_links() {
+fn about_has_no_promotions_or_updater() {
     let mut s = sample();
     s.section = ABOUT;
     let mut focus = FocusState::default();
-    assert_eq!(click(&mut s, &mut focus, "check_updates_now", 1.0), Some(Click::CheckUpdates));
-    assert_eq!(click(&mut s, &mut focus, "link_powernapps", 1.0), Some(Click::Link(crate::actions::POWERNAPPS)));
-}
-
-/// Upload: with the shared built-in Imgur key, a line under the field
-/// says so and "Get a key" opens Imgur's app registration (one of the
-/// links `open_link` allows); with a key of one's own, or S3, no line.
-#[test]
-fn upload_get_a_key_link() {
-    let mut s = sample();
-    s.section = UPLOAD;
-    assert!(upload::builtin_key(&s.form.up.client_id.text), "the default is the built-in key");
-    let mut focus = FocusState::default();
-    assert_eq!(click(&mut s, &mut focus, "imgur_get_key", 1.0), Some(Click::Link(crate::actions::IMGUR_ADD_CLIENT)));
-    assert_eq!(s.on(Click::Link(crate::actions::IMGUR_ADD_CLIENT)), vec![Act::Link(crate::actions::IMGUR_ADD_CLIENT)]);
-    assert!(crate::actions::LINKS.iter().any(|(k, u)| *u == "https://api.imgur.com/oauth2/addclient" && k.get() == "Get a key"));
-    // The link sits under the field, inside the body.
-    let field = focus.rect_of("upload_client_id").expect("the field");
-    let link = focus.rect_of("imgur_get_key").expect("the link");
-    assert!(link.y >= field.y1() && link.x1() <= field.x1() + 0.5, "{field:?} {link:?}");
-    s.form.up.client_id.set(" abc123 ");
-    assert!(!upload::builtin_key(&s.form.up.client_id.text));
-    let mut focus = FocusState::default();
     render(&mut s, &DARK, 1.0, &Input::default(), &mut focus);
-    assert!(focus.rect_of("imgur_get_key").is_none(), "an own key: no line");
-    s.form.up.client_id.set(crate::config::BUILTIN_IMGUR_CLIENT_ID);
-    s.form.up.dest = upload::S3;
-    let mut focus = FocusState::default();
-    render(&mut s, &DARK, 1.0, &Input::default(), &mut focus);
-    assert!(focus.rect_of("imgur_get_key").is_none(), "S3: no Imgur line");
-}
-
-/// The built-in key's line is one line in English and the
-/// `RUSTSHOT_FIT_LANGS` catalogs: its text is never cut short with "…"
-/// next to "Get a key". (The 40 %-longer pseudo-languages cut it; the
-/// layout still fits, `every_section_fits`.)
-#[test]
-fn upload_builtin_key_line_fits() {
-    let mut cut = Vec::new();
-    for lang in crate::ui::preview::langs().into_iter().filter(|l| !l.starts_with("qps")) {
-        crate::i18n::with_lang(lang, || {
-            let mut s = sample();
-            s.section = UPLOAD;
-            for k in [1.0f32, 2.0] {
-                let mut focus = FocusState::default();
-                render(&mut s, &DARK, k, &Input::default(), &mut focus);
-                let field = focus.rect_of("upload_client_id").expect("the field");
-                let link = focus.rect_of("imgur_get_key").expect("the link");
-                assert!(link.y >= field.y1(), "{lang}");
-                let body_w = viewport().w - 2.0 * super::draw::PAD_X;
-                // As the kit measures it (`Ui::text_w`).
-                let text_w = crate::uifb::text_width(&crate::fonts::UI, 11.0 * crate::ui::compact::CSS * k, tr!("settings.upload.builtin_key")) / k;
-                let over = text_w + 6.0 + link.w / k - body_w;
-                if over > 0.0 {
-                    cut.push(format!("{lang} at {k}: {over:.0} px over"));
-                }
-            }
-        });
+    for id in ["check_updates_now", "link_powernapps"] {
+        assert!(focus.rect_of(id).is_none(), "{id}");
     }
-    assert!(cut.is_empty(), "{cut:#?}");
 }
 
 /// Smoke (needs a display; CI runs it under `xvfb-run` on Linux): the real

@@ -9,15 +9,15 @@
 //! * `thumb.png`: the annotated picture fitted into 200 × 140;
 //! * `meta.json`: what is known about it ([`Meta`]): when, its size, the
 //!   saved file and its size and format, the monitor, the window it came
-//!   from, the uploaded link, the kind (screenshot, MP4, GIF), a
+//!   from, the kind (screenshot, MP4, GIF), a
 //!   recording's length and file, whether it was edited and the kinds of
 //!   its objects. Written last: a folder without it is not an entry.
 //!
 //! Recordings keep only `thumb.png` (the area when it started) and
 //! `meta.json`; the video stays where it was saved. Entries older than
 //! `history_days` go, then the oldest until the history fits in
-//! `history_max_mb` ([`Store::prune`]). Saved and uploaded files are never
-//! touched by that (only "Clear history…" with "Also delete saved files").
+//! `history_max_mb` ([`Store::prune`]). Pruning preserves saved files.
+//! "Clear history…" can separately delete them if requested.
 //! The daemon prunes when it starts, hourly and when the limits change
 //! ([`keep_pruned`]), with History on or off; entries open in an Edit
 //! window stay ([`hold_open`]), and folders left without a valid
@@ -107,12 +107,7 @@ pub struct Meta {
     /// The window it came from: its title and app ("Chrome").
     pub title: String,
     pub app: String,
-    /// Where it was saved, the link it was uploaded to.
     pub saved: Option<PathBuf>,
-    pub uploaded: Option<String>,
-    /// The upload's record (its deletehash, time, kind, 72 × 48
-    /// thumbnail; [`crate::uploads`]), when it was kept.
-    pub upload: Option<crate::uploads::Info>,
     /// A recording's length.
     pub duration_ms: u64,
     /// A recording's file.
@@ -224,6 +219,7 @@ pub fn kind_name(o: &Obj) -> &'static str {
         Obj::Pixelate { .. } => "Pixelate",
         Obj::Invert { .. } => "Invert",
         Obj::Counter { .. } => "Number",
+        Obj::NumberedRect { .. } => "NumberedRect",
         Obj::Callout { .. } => "Callout",
         Obj::Spotlight { .. } => "Spotlight",
         Obj::Magnify { .. } => "Magnify",
@@ -243,20 +239,6 @@ pub fn days_from_civil(y: i32, m: u32, d: u32) -> i64 {
     let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + d as i64 - 1;
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     era * 146_097 + doe - 719_468
-}
-
-/// The civil date `days` after 1970-01-01 (also S3 request dates).
-pub fn civil_from_days(days: i64) -> (i32, u32, u32) {
-    let z = days + 719_468;
-    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = (doy - (153 * mp + 2) / 5 + 1) as u32;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
-    let y = (yoe + era * 400 + if m <= 2 { 1 } else { 0 }) as i32;
-    (y, m, d)
 }
 
 const WEEKDAYS: [crate::i18n::Key; 7] = [
@@ -422,21 +404,19 @@ fn lower_map(s: &str) -> (String, Vec<usize>) {
     (out, map)
 }
 
-/// Captures, Screenshots, Recordings or Uploaded (the header's filter).
+/// Filter the history by capture type.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Filter {
     #[default]
     All,
     Shots,
     Recordings,
-    /// Those with an upload link.
-    Uploaded,
 }
 
 impl Filter {
     pub fn keeps(self, k: Kind) -> bool {
         match self {
-            Filter::All | Filter::Uploaded => true,
+            Filter::All => true,
             Filter::Shots => !k.is_recording(),
             Filter::Recordings => k.is_recording(),
         }
@@ -444,10 +424,7 @@ impl Filter {
 
     /// Whether the capture `m` is shown.
     pub fn keeps_meta(self, m: &Meta) -> bool {
-        match self {
-            Filter::Uploaded => m.uploaded.is_some(),
-            f => f.keeps(m.kind),
-        }
+        self.keeps(m.kind)
     }
 }
 
@@ -489,23 +466,6 @@ pub fn meta_to_json(m: &Meta) -> String {
     if let Some(p) = &m.saved {
         s("saved", &p.to_string_lossy());
     }
-    if let Some(u) = &m.uploaded {
-        s("uploaded", u);
-    }
-    if let Some(i) = &m.upload {
-        // Kept on this computer only (PRIVACY.md); never logged.
-        s("upload_deletehash", i.deletehash.reveal());
-        s("upload_kind", i.kind.id());
-        if let Some(obj) = &i.s3 {
-            s("upload_dest", i.dest());
-            for (k, v) in crate::uploads::s3_fields(obj) {
-                s(&format!("upload_{k}"), &v);
-            }
-        }
-        if let Some(t) = &i.thumb {
-            s("upload_thumb", &crate::uploads::b64_encode(t));
-        }
-    }
     if let Some(p) = &m.file {
         s("file", &p.to_string_lossy());
     }
@@ -514,9 +474,6 @@ pub fn meta_to_json(m: &Meta) -> String {
         ",\"w\":{},\"h\":{},\"bytes\":{},\"scale\":{},\"duration_ms\":{},\"edited\":{}",
         m.w, m.h, m.bytes, scale, m.duration_ms, m.edited
     ));
-    if let Some(i) = &m.upload {
-        o.push_str(&format!(",\"upload_time\":{}", i.time));
-    }
     // An unreadable lasso stays (empty: still unreadable, fail closed).
     if let Some(pts) = m.mask.as_ref() {
         o.push_str(",\"mask\":[");
@@ -605,14 +562,6 @@ pub fn meta_from_json(s: &str) -> Result<Meta> {
         title: st("title"),
         app: st("app"),
         saved: opt("saved").map(PathBuf::from),
-        upload: opt("uploaded").and(opt("upload_kind")).map(|k| crate::uploads::Info {
-            deletehash: crate::uploads::Secret::new(opt("upload_deletehash").unwrap_or_default()),
-            time: num("upload_time") as u64,
-            kind: crate::uploads::UpKind::from_id(&k),
-            thumb: opt("upload_thumb").and_then(|t| crate::uploads::b64_decode(&t)),
-            s3: (opt("upload_dest").as_deref() == Some("s3")).then(|| crate::uploads::s3_from_fields(|k| opt(&format!("upload_{k}")))).flatten(),
-        }),
-        uploaded: opt("uploaded"),
         duration_ms: num("duration_ms") as u64,
         file: opt("file").map(PathBuf::from),
         edited: matches!(get("edited"), Some(V::Bool(true))),
@@ -836,11 +785,6 @@ impl Store {
         let (day, name) = id.split_once('/')?;
         parse_day(day)?;
         entry_name(name).then(|| self.root.join(day).join(name))
-    }
-
-    /// Entry `id`'s folder (None: not an entry id).
-    pub fn dir_of(&self, id: &str) -> Option<PathBuf> {
-        self.entry_dir(id)
     }
 
     /// A new entry's folder for a capture taken at `now`:
@@ -1264,7 +1208,6 @@ pub struct ShotRec {
 enum Job {
     Shot { root: PathBuf, id: String, dir: PathBuf, shot: Box<ShotRec>, days: u32, max: u64 },
     Recording { root: PathBuf, id: String, dir: PathBuf, poster: Option<PixBuf>, meta: Box<Meta>, days: u32, max: u64 },
-    Update { root: PathBuf, id: String, f: Box<dyn FnOnce(&mut Meta) + Send> },
     Prune { root: PathBuf, days: u32, max: u64 },
     Flush(Sender<()>),
 }
@@ -1321,12 +1264,6 @@ fn run(rx: Receiver<Job>) {
                 }
                 lock(&WRITING).retain(|w| *w != id);
                 prune_now(&st, today(&meta.captured), days, max);
-                changed();
-            }
-            Job::Update { root, id, f } => {
-                if let Err(e) = Store::new(root).update(&id, f) {
-                    eprintln!("rustshot: history: {e:#}");
-                }
                 changed();
             }
             Job::Prune { root, days, max } => {
@@ -1419,11 +1356,6 @@ pub fn keep_pruned(root: &Path, cfg: &crate::config::Config) {
             }
         });
     });
-}
-
-/// Change `id`'s meta on the history thread (after its files are written).
-pub fn update(root: &Path, id: &str, f: impl FnOnce(&mut Meta) + Send + 'static) {
-    send(Job::Update { root: root.to_path_buf(), id: id.to_string(), f: Box::new(f) });
 }
 
 /// Wait (up to `limit`) until everything sent so far is written.

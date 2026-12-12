@@ -39,7 +39,6 @@ pub enum Quick {
     Edit,
     Copy,
     Save,
-    Upload,
     Pin,
     Open,
     Folder,
@@ -52,7 +51,6 @@ impl Quick {
             Quick::Edit => "pencil",
             Quick::Copy => "copy",
             Quick::Save => "save",
-            Quick::Upload => "cloud",
             Quick::Pin => "pin",
             Quick::Open => "play",
             Quick::Folder => "folder",
@@ -66,7 +64,6 @@ impl Quick {
             Quick::Edit => (tr!("history.edit"), "E"),
             Quick::Copy => (tr!("common.copy"), "Ctrl+C"),
             Quick::Save => (tr!("common.save"), "Ctrl+S"),
-            Quick::Upload => (tr!("history.upload"), "Ctrl+U"),
             Quick::Pin => (tr!("history.pin"), "P"),
             Quick::Open => (tr!("history.open"), "Enter"),
             Quick::Folder => (tr!("history.show_in_folder"), ""),
@@ -93,7 +90,6 @@ pub enum Target {
     PanelEdit,
     PanelOpen,
     PanelDelete,
-    PanelLink,
     /// The action bar.
     BarCopy,
     BarSave,
@@ -126,8 +122,6 @@ pub enum MenuAct {
     Share,
     ShowInFolder,
     CopyPath,
-    CopyLink,
-    DeleteUpload,
     Delete,
 }
 
@@ -140,8 +134,6 @@ impl MenuAct {
             MenuAct::SaveAs => tr!("history.menu.save_as"),
             MenuAct::OpenWith => tr!("history.menu.open_with"),
             MenuAct::Share => tr!("history.menu.share"),
-            MenuAct::CopyLink => tr!("history.menu.copy_link"),
-            MenuAct::DeleteUpload => tr!("history.menu.delete_upload"),
             MenuAct::ShowInFolder => tr!("history.menu.show_in_folder"),
             MenuAct::CopyPath => tr!("history.menu.copy_file_path"),
             MenuAct::Delete => tr!("history.menu.delete"),
@@ -212,11 +204,10 @@ impl Lay {
 }
 
 /// The filter labels.
-pub const FILTERS: [(Filter, crate::i18n::Key); 4] = [
+pub const FILTERS: [(Filter, crate::i18n::Key); 3] = [
     (Filter::All, key!("history.filter.all")),
     (Filter::Shots, key!("history.filter.shots")),
     (Filter::Recordings, key!("history.filter.recordings")),
-    (Filter::Uploaded, key!("history.filter.uploaded")),
 ];
 
 fn seg_item_w(ui: &Ui, label: &str) -> f32 {
@@ -361,7 +352,7 @@ pub fn layout(ui: &Ui, h: &History, w: f32, hh: f32) -> Lay {
 pub fn quick(lay: &Lay, it: &ItemLay, e: &Entry, scroll: f32, list: bool) -> Vec<(FRect, Quick)> {
     let rec = e.meta.kind.is_recording();
     let acts: &[Quick] = match (list, rec) {
-        (false, false) => &[Quick::Edit, Quick::Copy, Quick::Save, Quick::Upload, Quick::Pin, Quick::More],
+        (false, false) => &[Quick::Edit, Quick::Copy, Quick::Save, Quick::Pin, Quick::More],
         (false, true) => &[Quick::Open, Quick::Copy, Quick::Folder, Quick::More],
         (true, false) => &[Quick::Edit, Quick::Copy, Quick::Save, Quick::More],
         (true, true) => &[Quick::Open, Quick::Copy, Quick::Folder, Quick::More],
@@ -473,7 +464,7 @@ pub fn menu_lay(lay: &Lay, h: &History, items: &[(FRect, Target)]) -> Option<(FR
         Menu::Card(id) => {
             let a = items.iter().find(|(_, t)| *t == Target::Quick(id.clone(), Quick::More)).map(|x| x.0)?;
             let e = h.entry(id)?;
-            (card_acts(h, e), a)
+            (card_acts(e), a)
         }
     };
     let acts = &acts[..];
@@ -486,11 +477,8 @@ pub fn menu_lay(lay: &Lay, h: &History, items: &[(FRect, Target)]) -> Option<(FR
     Some((r, rows))
 }
 
-/// A card's ⋯ menu: Save As (screenshots), Open with, Share (Windows,
-/// macOS), Show in folder, Copy file path, then Copy link and Delete
-/// upload… when it was
-/// uploaded (the latter when its deletehash was kept), Delete.
-pub fn card_acts(h: &History, e: &Entry) -> Vec<MenuAct> {
+/// Actions available for this type of capture on the current platform.
+pub fn card_acts(e: &Entry) -> Vec<MenuAct> {
     let mut v = Vec::new();
     if !e.meta.kind.is_recording() {
         v.push(MenuAct::SaveAs);
@@ -500,12 +488,6 @@ pub fn card_acts(h: &History, e: &Entry) -> Vec<MenuAct> {
         v.push(MenuAct::Share);
     }
     v.extend([MenuAct::ShowInFolder, MenuAct::CopyPath]);
-    if e.meta.uploaded.is_some() {
-        v.push(MenuAct::CopyLink);
-        if h.can_unupload(&e.id) {
-            v.push(MenuAct::DeleteUpload);
-        }
-    }
     v.push(MenuAct::Delete);
     v
 }
@@ -623,12 +605,6 @@ pub fn targets(ui: &Ui, lay: &Lay, h: &History, mouse: (f32, f32)) -> Vec<(FRect
             t.push((pl.edit, Target::PanelEdit));
             t.push((pl.open, Target::PanelOpen));
             t.push((pl.delete, Target::PanelDelete));
-            if let Some(e) = h.single()
-                && e.meta.uploaded.is_some()
-            {
-                // The "Uploaded" row's copy button.
-                t.push((FRect { x: p.x + 16.0 + 98.0, y: pl.rows_y + 5.0 * 24.0, w: p.w - 32.0 - 98.0, h: 24.0 }, Target::PanelLink));
-            }
         }
         if h.sel.len() > 1 {
             let (r, b, _) = bar_lay(ui, lay, h.sel.len());
@@ -1002,13 +978,6 @@ fn fit_tag(ui: &Ui, size: f32, s: &str, w: f32) -> Option<String> {
     (cut.chars().count() >= 4).then_some(cut)
 }
 
-/// "Uploaded": a cloud badge beside the kind's.
-fn upload_badge(ui: &mut Ui, x: f32, y: f32, t: &WTok) {
-    let b = FRect { x, y, w: 26.0, h: 20.0 };
-    fill(ui, b, 5.0, t.badge);
-    icon(ui, "cloud", x + 6.0, y + 3.0, 14.0, C4::rgb(0xEC, 0xEE, 0xF3));
-}
-
 /// The picture of `id` in `box_` (contained, over the checkerboard).
 fn picture(ui: &mut Ui, h: &mut History, id: &str, box_: FRect, rad: f32, cell: f32, t: &WTok) {
     let q = p(ui, box_);
@@ -1062,7 +1031,7 @@ fn paint_card(ui: &mut Ui, h: &mut History, lay: &Lay, it: &ItemLay, e: &Entry, 
         paint::outer_ring(&mut ui.fb, q, 10.0 * k, 2.0 * k, 2.0 * k, t.ac);
     }
     // Where the badges on the left end.
-    let mut left;
+    let left;
     if multi {
         let cb = FRect { x: th.x + 8.0, y: th.y + 8.0, w: 20.0, h: 20.0 };
         checkbox(ui, cb, selected, t);
@@ -1070,10 +1039,6 @@ fn paint_card(ui: &mut Ui, h: &mut History, lay: &Lay, it: &ItemLay, e: &Entry, 
     } else {
         let bw = kind_badge(ui, e, th.x + 8.0, th.y + 8.0, t);
         left = th.x + 8.0 + bw;
-        if e.meta.uploaded.is_some() {
-            upload_badge(ui, left + 4.0, th.y + 8.0, t);
-            left += 4.0 + 26.0;
-        }
     }
     // The Edited tag on the right, cut (or left out) before it reaches
     // them.
@@ -1206,10 +1171,8 @@ fn paint_row(ui: &mut Ui, h: &mut History, lay: &Lay, it: &ItemLay, e: &Entry, t
     let dim_x = time_x - 14.0 - 90.0;
     let ty_x = dim_x - 14.0 - 92.0;
     let title = history::title(&e.meta);
-    // The name and its Edited tag end before the cloud (or the type),
-    // a gap between: the tag takes at most half the room, cut first.
-    let end = if e.meta.uploaded.is_some() { ty_x - 19.0 - 8.0 } else { ty_x - 14.0 };
-    let room = (end - x).max(20.0);
+    // Reserve space for the type label before fitting the name and Edited tag.
+    let room = (ty_x - 14.0 - x).max(20.0);
     let tag = if e.meta.edited { fit_tag(ui, 10.5, tr!("history.edited"), room * 0.5) } else { None };
     let edited_w = tag.as_ref().map_or(0.0, |s| ui.text_w(10.5, s) + 6.0);
     let name = ui.fit_text(12.5, &title, (room - edited_w).max(20.0));
@@ -1220,10 +1183,6 @@ fn paint_row(ui: &mut Ui, h: &mut History, lay: &Lay, it: &ItemLay, e: &Entry, t
     }
     let rec = e.meta.kind.is_recording();
     icon(ui, if rec { "video" } else { "camera" }, ty_x, cy - 7.0, 14.0, t.tx2);
-    if e.meta.uploaded.is_some() {
-        // Uploaded: the cloud before the type.
-        icon(ui, "cloud", ty_x - 19.0, cy - 7.0, 14.0, t.tx2);
-    }
     let ty = if rec { format!("{} \u{b7} {}", e.meta.kind.label(), history::duration_text(e.meta.duration_ms)) } else { e.meta.format.clone() };
     let ty = ui.fit_text(11.5, &ty, 92.0 - 19.0);
     text(ui, 11.5, &ty, ty_x + 19.0, cy, t.tx2, false);
@@ -1289,17 +1248,6 @@ fn paint_panel(ui: &mut Ui, h: &mut History, pr: FRect, t: &WTok, hover: Option<
         text(ui, 11.5, k, pr.x + 16.0, y + 12.0, t.tx3, false);
         let v = ui.fit_text(11.5, v, pr.w - 32.0 - 98.0);
         text(ui, 11.5, &v, pr.x + 16.0 + 98.0, y + 12.0, t.tx, false);
-        y += 24.0;
-    }
-    if let Some(u) = &e.meta.uploaded {
-        text(ui, 11.5, tr!("history.row.uploaded"), pr.x + 16.0, y + 12.0, t.tx3, false);
-        let shown = u.trim_start_matches("https://").trim_start_matches("http://");
-        let v = ui.fit_text(11.5, shown, pr.w - 32.0 - 98.0 - 28.0);
-        let vw = text(ui, 11.5, &v, pr.x + 16.0 + 98.0, y + 12.0, t.acfg, false);
-        let b = FRect { x: pr.x + 16.0 + 98.0 + vw + 6.0, y: y + 1.0, w: 22.0, h: 22.0 };
-        let hov = hover == Some(&Target::PanelLink);
-        btn_bg(ui, b, t, false, hov, 5.0);
-        icon(ui, "copy", b.x + 4.0, b.y + 4.0, 14.0, if hov { t.ich } else { t.ic });
         y += 24.0;
     }
     if !e.meta.kind.is_recording() {
@@ -1414,7 +1362,7 @@ fn paint_menu(ui: &mut Ui, h: &History, lay: &Lay, t: &WTok, hover: Option<&Targ
     ring(ui, r, 10.0, t.bd);
     for (rr, a) in rows {
         let hov = hover == Some(&Target::MenuItem(a));
-        let danger = matches!(a, MenuAct::Delete | MenuAct::Clear | MenuAct::DeleteUpload);
+        let danger = matches!(a, MenuAct::Delete | MenuAct::Clear);
         if hov {
             fill(ui, rr, 6.0, if danger { t.erbg } else { t.acbg });
         }
@@ -1453,7 +1401,7 @@ fn paint_dialog(ui: &mut Ui, h: &History, lay: &Lay, t: &WTok, hover: Option<&Ta
         text(ui, 12.0, &check, cb.x + 24.0, cb.y + 9.0, t.tx, false);
     }
     button(ui, cancel, tr!("common.cancel"), None, Style::Plain, hover == Some(&Target::ClearCancel), t);
-    let style = if h.ask_delete.is_some() || h.ask_unupload.is_some() { Style::Danger } else { Style::Solid };
+    let style = if h.ask_delete.is_some() { Style::Danger } else { Style::Solid };
     button(ui, ok, okl, None, style, hover == Some(&Target::ClearOk), t);
 }
 

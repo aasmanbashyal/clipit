@@ -169,7 +169,7 @@ pub fn outcome(on: bool, after: Status) -> Result<(), Refusal> {
 /// task; elsewhere [`is_enabled`].
 pub fn status() -> Option<Status> {
     #[cfg(windows)]
-    if crate::update::is_msix() {
+    if crate::installation::is_msix() {
         return Some(match crate::package_win::startup_state() {
             Ok(s) => Status::from_task_state(s),
             Err(e) => {
@@ -178,7 +178,7 @@ pub fn status() -> Option<Status> {
             }
         });
     }
-    if crate::update::managed_install().is_some() {
+    if crate::installation::managed_install().is_some() {
         return None;
     }
     Some(if is_enabled() { Status::On } else { Status::Off })
@@ -191,7 +191,7 @@ pub fn is_enabled() -> bool {
 /// Turn "Start at login" on or off ([`status`]'s kind of install).
 pub fn set(on: bool) -> Result<(), Refusal> {
     #[cfg(windows)]
-    if crate::update::is_msix() {
+    if crate::installation::is_msix() {
         let after = crate::package_win::set_startup(on)?;
         return outcome(on, Status::from_task_state(after));
     }

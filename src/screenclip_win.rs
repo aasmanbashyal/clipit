@@ -688,7 +688,7 @@ pub fn available() -> bool {
 
 /// The Store (MSIX) build: nothing to register, the manifest declares it.
 pub fn packaged() -> bool {
-    cfg!(windows) && crate::update::is_msix()
+    cfg!(windows) && crate::installation::is_msix()
 }
 
 /// The Store build: the user turned the toggle on in this process (the

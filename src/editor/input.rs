@@ -236,8 +236,12 @@ impl Edit {
                 }
             }
             Action::SelectAll => {
+                let fresh = self.sel.is_none();
                 self.sel = Some(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
                 self.interact = Interact::None;
+                if fresh {
+                    self.start_annotation();
+                }
             }
             // The palette popover hangs off the toolbar, which needs a selection.
             Action::TogglePalette if self.sel.is_none() => {}
@@ -928,6 +932,10 @@ impl Edit {
                 self.tasks = vec![Task::Save { path: None, ask: true }];
                 self.done = true;
             }
+            Act::QuickSave(folder) => {
+                self.tasks = vec![Task::QuickSave(folder)];
+                self.done = true;
+            }
             Act::SaveDesktop => {
                 self.tasks = vec![Task::SaveDesktop];
                 self.done = true;
@@ -940,14 +948,11 @@ impl Edit {
                 self.tasks = vec![Task::Share];
                 self.done = true;
             }
-            Act::Upload => {
-                self.tasks = vec![Task::Upload];
-                self.done = true;
-            }
             Act::Pin => {
                 self.tasks = vec![Task::Pin];
                 self.done = true;
             }
+            Act::Settings => self.settings_requested = true,
             Act::Exit => {
                 self.cancelled = true;
                 self.done = true;

@@ -55,7 +55,7 @@ function ConvertTo-IconDib([string]$path) {
 }
 
 # rustshot.ico: classic DIB entries below 256 px, a PNG entry at 256 px.
-$tmp = Join-Path ([IO.Path]::GetTempPath()) ("rustshot-ico-" + [guid]::NewGuid())
+$tmp = Join-Path $d ("rustshot-ico-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Force $tmp | Out-Null
 try {
     $sizes = 16, 20, 24, 32, 40, 48, 64, 256
@@ -86,5 +86,10 @@ try {
     $bw.Flush()
     [IO.File]::WriteAllBytes((Join-Path $d 'rustshot.ico'), $ms.ToArray())
 } finally {
-    Remove-Item -Recurse -Force $tmp
+    $root = [IO.Path]::GetFullPath($d).TrimEnd('\')
+    $target = [IO.Path]::GetFullPath($tmp)
+    if ([IO.Path]::GetDirectoryName($target) -ne $root -or [IO.Path]::GetFileName($target) -notmatch '^rustshot-ico-[0-9a-f-]{36}$') {
+        throw "Unexpected icon staging path"
+    }
+    Remove-Item -LiteralPath $target -Recurse -Force
 }

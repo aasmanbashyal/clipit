@@ -30,7 +30,6 @@ pub enum MenuItem {
     /// The History window; payload = captures kept today ("4 today").
     History(usize),
     Settings,
-    CheckUpdates,
     /// Start at login; payload = currently enabled.
     Autostart(bool),
     /// Start at login fixed by policy (the Store build's startup task):
@@ -45,14 +44,6 @@ pub enum MenuItem {
     CaptureIn(u8),
     /// A delayed capture is counting down: call it off.
     CancelDelay,
-    /// The "Recent uploads" submenu; its items ([`MenuItem::Upload`])
-    /// follow it in the list.
-    RecentUploads,
-    /// Upload `i` of the recent ones (a click copies its link); `tag`
-    /// changes with the link, so a changed list is a changed menu.
-    Upload { i: u8, tag: u32 },
-    /// "Delete upload ……" for upload `i` (its question first).
-    DeleteUpload { i: u8, tag: u32 },
     /// The Make QR code window (with the launcher items; not on macOS).
     MakeQr,
 }
@@ -68,8 +59,6 @@ impl MenuItem {
                 0 => tr!("tray.cancel_delay").into(),
                 n => tr!("tray.cancel_delay_n", n).into(),
             },
-            MenuItem::Upload { tag, .. } => upload_label(tag).into(),
-            MenuItem::DeleteUpload { tag, .. } => tr!("tray.delete_upload", link = upload_label(tag)).into(),
             m => m.fixed_label().into(),
         }
     }
@@ -90,15 +79,12 @@ impl MenuItem {
             MenuItem::Capture => tr!("tray.capture_region"),
             MenuItem::ClosePins => tr!("tray.close_all_pins"),
             MenuItem::Settings => tr!("tray.settings"),
-            MenuItem::CheckUpdates => tr!("tray.check_for_updates"),
             MenuItem::Autostart(_) | MenuItem::AutostartLocked(_) => tr!("tray.start_at_login"),
             MenuItem::Quit => tr!("tray.quit_rustshot"),
             MenuItem::Separator => "",
             MenuItem::Launcher => tr!("tray.capture"),
             MenuItem::CaptureIn(_) => tr!("tray.capture_in"),
             MenuItem::CancelDelay => tr!("tray.cancel_delayed_capture"),
-            MenuItem::RecentUploads => tr!("tray.recent_uploads"),
-            MenuItem::Upload { .. } | MenuItem::DeleteUpload { .. } => "",
             MenuItem::MakeQr => tr!("qr.make"),
         }
     }
@@ -132,7 +118,6 @@ impl MenuItem {
             MenuItem::Discard => 6,
             MenuItem::Capture => 10,
             MenuItem::Settings => 11,
-            MenuItem::CheckUpdates => 12,
             MenuItem::Autostart(_) | MenuItem::AutostartLocked(_) => 13,
             MenuItem::Quit => 14,
             MenuItem::ClosePins => 15,
@@ -145,10 +130,7 @@ impl MenuItem {
             MenuItem::CaptureIn(10) => 22,
             MenuItem::CaptureIn(_) => 23,
             MenuItem::CancelDelay => 24,
-            MenuItem::RecentUploads => 25,
             MenuItem::MakeQr => 26,
-            MenuItem::Upload { i, .. } => 30 + 2 * i as i32,
-            MenuItem::DeleteUpload { i, .. } => 31 + 2 * i as i32,
             MenuItem::Separator => SEPARATOR_IDS,
         }
     }
@@ -202,7 +184,7 @@ pub fn menu_with(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool) -> V
 
 /// The menu: the capture actions (Record when `record`), "Close all pins"
 /// with `pins`, then History (`history`: today's count; `None`: History
-/// is off), then Settings, updates, Start at login, Quit.
+/// is off), then Settings, Start at login, Quit.
 pub fn menu_full(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool, history: Option<usize>, record: bool) -> Vec<MenuItem> {
     let mut v = menu_old(autostart, rec, pins);
     let at = v.iter().position(|m| *m == MenuItem::Capture).map_or(0, |i| i + 1);
@@ -234,7 +216,7 @@ fn menu_old(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool) -> Vec<Me
     if pins {
         v.push(MenuItem::ClosePins);
     }
-    v.extend([MenuItem::Settings, MenuItem::CheckUpdates]);
+    v.push(MenuItem::Settings);
     if let Some(on) = autostart {
         v.push(MenuItem::Autostart(on));
     }
@@ -242,23 +224,16 @@ fn menu_old(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool) -> Vec<Me
     v
 }
 
-/// What [`menu_more`] adds to [`menu_full`]: the launcher items, a
-/// countdown's Cancel, the recent uploads (their tags).
+/// Add launcher commands and a countdown cancellation action to the tray.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Extras {
     /// "Capture…", "Capture in 3 s", "Capture in 10 s" (not while recording).
     pub launcher: bool,
     /// A delayed capture is counting down.
     pub delay: bool,
-    /// One tag per recent upload (newest first).
-    pub uploads: Vec<u32>,
-    /// Which of them can be deleted (an S3 object, or an Imgur upload whose key was kept).
-    pub deletable: Vec<bool>,
 }
 
-/// [`menu_full`] with `x`: a countdown's Cancel first, the launcher items
-/// after the capture actions, "Recent uploads" (its items following it)
-/// before Settings.
+/// Include the launcher actions after Capture and put Cancel first during a countdown.
 pub fn menu_more(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool, history: Option<usize>, record: bool, x: &Extras) -> Vec<MenuItem> {
     let mut v = menu_full(autostart, rec, pins, history, record);
     if x.launcher && rec.is_none() {
@@ -269,36 +244,10 @@ pub fn menu_more(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool, hist
             v.insert(at, MenuItem::MakeQr);
         }
     }
-    if !x.uploads.is_empty() {
-        let at = v.iter().position(|m| *m == MenuItem::Settings).unwrap_or(v.len());
-        let mut items = vec![MenuItem::RecentUploads];
-        for (i, t) in x.uploads.iter().take(32).enumerate() {
-            items.push(MenuItem::Upload { i: i as u8, tag: *t });
-            if x.deletable.get(i).copied().unwrap_or(false) {
-                items.push(MenuItem::DeleteUpload { i: i as u8, tag: *t });
-            }
-        }
-        v.splice(at..at, items);
-    }
     if x.delay {
         v.splice(0..0, [MenuItem::CancelDelay, MenuItem::Separator]);
     }
     v
-}
-
-/// The menu's items grouped for backends with submenus: each top item's
-/// index with its submenu's ("Recent uploads": the uploads after it).
-pub fn nest(menu: &[MenuItem]) -> Vec<(usize, Vec<usize>)> {
-    let mut out: Vec<(usize, Vec<usize>)> = Vec::new();
-    for (i, m) in menu.iter().enumerate() {
-        match out.last_mut() {
-            Some((p, kids)) if matches!(m, MenuItem::Upload { .. } | MenuItem::DeleteUpload { .. }) && menu[*p] == MenuItem::RecentUploads => {
-                kids.push(i)
-            }
-            _ => out.push((i, Vec::new())),
-        }
-    }
-    out
 }
 
 /// Current menu for this install.
@@ -311,14 +260,10 @@ pub fn current_menu() -> Vec<MenuItem> {
         (t.0, t.1, t.2)
     };
     let history = cfg.history.then(|| crate::history::today_count(&crate::history::default_root(), today));
-    let recent = crate::uploads::recent();
     let x = Extras {
         launcher: true,
         delay: DELAYING.load(Ordering::SeqCst),
-        uploads: recent.iter().map(|r| tag_of(&r.link)).collect(),
-        deletable: recent.iter().map(|r| r.info.deletable()).collect(),
     };
-    *RECENT.lock().unwrap_or_else(|e| e.into_inner()) = recent.into_iter().map(|r| r.link).collect();
     let mut v = menu_more(auto, rec_menu(), crate::pin::count() > 0, history, crate::rec_ui::supported(), &x);
     if status.is_some_and(crate::autostart::Status::locked) {
         lock_autostart(&mut v);
@@ -333,32 +278,6 @@ pub fn lock_autostart(menu: &mut [MenuItem]) {
             *m = MenuItem::AutostartLocked(on);
         }
     }
-}
-
-/// The links "Recent uploads" lists (as the menu was last built).
-static RECENT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-/// A short hash of `link` (a [`MenuItem::Upload`]'s tag).
-pub fn tag_of(link: &str) -> u32 {
-    link.bytes().fold(0x811c_9dc5u32, |h, b| (h ^ b as u32).wrapping_mul(0x0100_0193))
-}
-
-/// The listed link with menu tag `tag` (never another one: a menu built
-/// from an older list finds nothing).
-fn recent_link(tag: u32) -> Option<String> {
-    RECENT.lock().unwrap_or_else(|e| e.into_inner()).iter().find(|l| tag_of(l) == tag).cloned()
-}
-
-/// An upload's menu text: "i.imgur.com/aB3x.png".
-fn upload_label(tag: u32) -> String {
-    recent_link(tag).map_or_else(|| tr!("tray.gone").into(), |l| crate::uploads::short_link(&l))
-}
-
-/// An upload record was filed or forgotten: "Recent uploads" follows.
-pub fn uploads_changed() {
-    bump();
-    #[cfg(all(target_os = "macos", not(test)))]
-    crate::tray_macos::refresh();
 }
 
 /// Seconds left of a delayed capture (0: none counting).
@@ -403,20 +322,16 @@ pub fn item_event(item: MenuItem) -> Option<HotEvent> {
         MenuItem::Quit => HotEvent::Quit,
         MenuItem::CaptureIn(n) => HotEvent::Launch(crate::launcher::Plan::region_in(n as u32)),
         MenuItem::CancelDelay => HotEvent::CancelDelay,
-        MenuItem::DeleteUpload { tag, .. } => HotEvent::UploadDelete(tag),
         MenuItem::Settings
-        | MenuItem::CheckUpdates
         | MenuItem::Autostart(_)
         | MenuItem::AutostartLocked(_)
         | MenuItem::Separator
         | MenuItem::Launcher
-        | MenuItem::MakeQr
-        | MenuItem::RecentUploads
-        | MenuItem::Upload { .. } => return None,
+        | MenuItem::MakeQr => return None,
     })
 }
 
-/// Carry out `item`: its event goes to `tx`; Settings, updates and Start
+/// Carry out `item`: its event goes to `tx`; Settings and Start
 /// at login run here. `Err`: what to tell the user.
 pub fn activate(item: MenuItem, tx: &Sender<HotEvent>) -> Result<(), String> {
     if let Some(ev) = item_event(item) {
@@ -427,12 +342,6 @@ pub fn activate(item: MenuItem, tx: &Sender<HotEvent>) -> Result<(), String> {
         MenuItem::Settings => crate::settings_ui::show(),
         MenuItem::Launcher => crate::launcher::show(),
         MenuItem::MakeQr => crate::qr_make::show(),
-        MenuItem::Upload { tag, .. } => {
-            let link = recent_link(tag).ok_or(tr!("editor.upload_gone"))?;
-            crate::export::copy_text_to_clipboard(&link).map_err(|e| tr!("tray.copy_link_failed", e = format!("{e:#}")))?;
-            notify(&tr!("notice.upload_done", head = tr!("history.link_copied"), link = crate::uploads::short_link(&link)));
-        }
-        MenuItem::CheckUpdates => crate::actions::check_updates(),
         MenuItem::Autostart(_) => {
             use crate::autostart::Refusal;
             let res = crate::actions::toggle_autostart();
@@ -678,17 +587,16 @@ const GLYPH_DOT_R: f32 = 2.4;
 pub const REC_RED: (u8, u8, u8) = (0xF0, 0x3E, 0x3E);
 const REC_DOT_R: f32 = 3.6;
 
-/// The app icon's tile: its gradient's top-left and bottom-right colors
-/// (packaging/icons/make-icon.ps1) and corner radius (of the side).
-const TILE_TOP: (u8, u8, u8) = (79, 142, 247);
-const TILE_BOTTOM: (u8, u8, u8) = (37, 78, 196);
+/// Neutral tile shared by the tray, About and the native app icons.
+const TILE_TOP: (u8, u8, u8) = (82, 82, 82);
+const TILE_BOTTOM: (u8, u8, u8) = (30, 30, 30);
 const TILE_RADIUS: f32 = 56.0 / 256.0;
 /// The glyph's box, of the tile's side: the app icon's brackets span 55%
 /// of it, the glyph's 91% of its box.
 const TILE_GLYPH: f32 = 0.6;
 
 /// The tray icon as straight-alpha RGBA, `size`x`size`: the app icon (the
-/// blue tile with the white glyph); with `recording` the centre dot is a
+/// charcoal tile with the white glyph); with `recording` the centre dot is a
 /// larger red one. Each shape's coverage is rasterised white-on-black into
 /// an opaque scratch buffer (the rasterizer assumes an opaque destination).
 pub fn tray_icon_rgba(size: u32, recording: bool) -> Vec<u8> {
@@ -789,8 +697,7 @@ fn small_icon_rgba(size: u32, recording: bool) -> Option<Vec<u8>> {
 }
 
 /// The app icon ([`tray_icon_rgba`]) blended into `fb` with its top-left
-/// at physical px (x, y), `size` px square: the Settings rail and About,
-/// the update dialog.
+/// at physical px (x, y), `size` px square.
 pub fn draw_app_icon(fb: &mut crate::uifb::Fb, x: i32, y: i32, size: u32) {
     let n = size as usize;
     for (i, p) in tray_icon_rgba(size, false).as_chunks::<4>().0.iter().enumerate() {
@@ -850,13 +757,12 @@ mod tests {
                 MenuItem::CaptureFull,
                 MenuItem::CaptureWindow,
                 MenuItem::Settings,
-                MenuItem::CheckUpdates,
                 MenuItem::Autostart(true),
                 MenuItem::Separator,
                 MenuItem::Quit
             ]
         );
-        assert_eq!(menu(None, None).len(), 7);
+        assert_eq!(menu(None, None).len(), 6);
         // The full menu: Record with the capture actions, History before Settings.
         let f = menu_full(None, None, false, Some(4), true);
         assert_eq!(f[..6], [MenuItem::Capture, MenuItem::CaptureFull, MenuItem::CaptureWindow, MenuItem::Record, MenuItem::History(4), MenuItem::Settings]);
@@ -957,18 +863,15 @@ mod tests {
         assert_eq!(seps, [SEPARATOR_IDS, SEPARATOR_IDS + 1]);
     }
 
-    /// The launcher's items follow the capture actions; "Recent uploads"
-    /// (its uploads after it) comes before Settings; a countdown puts
-    /// Cancel first. Ids stay unique; submenus nest.
     #[test]
-    fn menu_with_launcher_uploads_and_a_countdown() {
-        let x = Extras { launcher: true, delay: false, uploads: vec![tag_of("a"), tag_of("b")], deletable: vec![false, true] };
+    fn launcher_follows_capture_and_cancel_comes_first() {
+        let x = Extras { launcher: true, delay: false };
         let m = menu_more(Some(true), None, false, Some(2), true, &x);
         // Make QR code… after the launcher's items (not on macOS).
         assert_eq!(m.iter().position(|i| *i == MenuItem::MakeQr), cfg!(not(target_os = "macos")).then_some(7));
         let m: Vec<MenuItem> = m.into_iter().filter(|i| *i != MenuItem::MakeQr).collect();
         assert_eq!(
-            m[..11],
+            m[..9],
             [
                 MenuItem::Capture,
                 MenuItem::CaptureFull,
@@ -978,13 +881,9 @@ mod tests {
                 MenuItem::CaptureIn(3),
                 MenuItem::CaptureIn(10),
                 MenuItem::History(2),
-                MenuItem::RecentUploads,
-                MenuItem::Upload { i: 0, tag: tag_of("a") },
-                MenuItem::Upload { i: 1, tag: tag_of("b") },
+                MenuItem::Settings,
             ]
         );
-        assert_eq!(m[11], MenuItem::DeleteUpload { i: 1, tag: tag_of("b") }, "only the one whose key was kept");
-        assert_eq!(m[12], MenuItem::Settings);
         // Without Record (not supported here), after Capture window.
         let m2 = menu_more(None, None, false, None, false, &x);
         assert_eq!(m2[3], MenuItem::Launcher);
@@ -993,22 +892,13 @@ mod tests {
         // Not while recording; Cancel first while counting down.
         let r = menu_more(None, Some(RecMenu::default()), false, None, true, &x);
         assert!(!r.contains(&MenuItem::Launcher));
-        let d = menu_more(None, None, false, None, true, &Extras { delay: true, ..x.clone() });
+        let d = menu_more(None, None, false, None, true, &Extras { delay: true, ..x });
         assert_eq!(d[..2], [MenuItem::CancelDelay, MenuItem::Separator]);
-        // Ids unique; the submenu nests its uploads.
         let ids = with_ids(&d);
         let mut seen: Vec<i32> = ids.iter().map(|(i, _)| *i).collect();
         seen.sort();
         seen.dedup();
         assert_eq!(seen.len(), ids.len());
-        let tree = nest(&d);
-        let ru = d.iter().position(|i| *i == MenuItem::RecentUploads).unwrap();
-        let (_, kids) = tree.iter().find(|(p, _)| *p == ru).unwrap();
-        assert_eq!(kids, &vec![ru + 1, ru + 2, ru + 3]);
-        assert_eq!(tree.len(), d.len() - 3, "the uploads are not top items");
-        // A changed list is a changed menu (the Linux tray re-sends it).
-        let other = menu_more(None, None, false, None, true, &Extras { uploads: vec![tag_of("c"), tag_of("b")], ..x.clone() });
-        assert_ne!(other, menu_more(None, None, false, None, true, &x));
     }
 
     #[test]
@@ -1016,24 +906,12 @@ mod tests {
         assert_eq!(MenuItem::Launcher.label(), "Capture\u{2026}");
         assert_eq!(MenuItem::CaptureIn(3).label(), "Capture in 3 s");
         assert_eq!(MenuItem::CaptureIn(10).label(), "Capture in 10 s");
-        assert_eq!(MenuItem::RecentUploads.label(), "Recent uploads");
         assert_ne!(MenuItem::CaptureIn(3).id(), MenuItem::CaptureIn(10).id());
-        assert_eq!(MenuItem::Upload { i: 2, tag: 1 }.id(), MenuItem::Upload { i: 2, tag: 9 }.id());
         let ev = |i| format!("{:?}", item_event(i));
         assert_eq!(ev(MenuItem::CaptureIn(3)), format!("Some(Launch({:?}))", crate::launcher::Plan::region_in(3)));
         assert_eq!(ev(MenuItem::CancelDelay), "Some(CancelDelay)");
-        // Done here, not by the daemon: the window, copying a link.
-        for i in [MenuItem::Launcher, MenuItem::RecentUploads, MenuItem::Upload { i: 0, tag: 0 }] {
-            assert_eq!(ev(i), "None");
-        }
+        assert_eq!(ev(MenuItem::Launcher), "None");
         assert_eq!(delay_tip(3), "Rustshot \u{2014} capturing in 3 s");
-        // An upload's text is its link, as the menu was built.
-        let l = "https://i.imgur.com/aB3x.png";
-        *RECENT.lock().unwrap() = vec!["https://i.imgur.com/zz.png".into(), l.into()];
-        assert_eq!(MenuItem::Upload { i: 0, tag: tag_of(l) }.label(), "i.imgur.com/aB3x.png", "by its tag, not its place");
-        assert_eq!(MenuItem::DeleteUpload { i: 0, tag: tag_of(l) }.label(), "Delete upload i.imgur.com/aB3x.png\u{2026}");
-        assert_eq!(MenuItem::Upload { i: 4, tag: 7 }.label(), "(gone)");
-        assert_eq!(format!("{:?}", item_event(MenuItem::DeleteUpload { i: 0, tag: 5 })), "Some(UploadDelete(5))");
     }
 
     #[test]
@@ -1045,7 +923,7 @@ mod tests {
             let i = ((c * size + c) * 4) as usize;
             assert_eq!(&plain[i..i + 4], &[255, 255, 255, 255]);
             assert_eq!(&rec[i..i + 4], &[REC_RED.0, REC_RED.1, REC_RED.2, 255]);
-            // The red dot is larger than the plain one: white or red, not the tile's blue.
+            // The red recording dot extends past the smaller idle dot.
             let off = ((c * size + c + (size as f32 * 0.11) as u32) * 4) as usize;
             assert!(rec[off] > plain[off], "dot radius {:?} {:?}", &rec[off..off + 4], &plain[off..off + 4]);
         }
@@ -1060,7 +938,6 @@ mod tests {
         assert_eq!(MenuItem::History(4).id(), MenuItem::History(0).id());
         assert_eq!(format!("{:?}", item_event(MenuItem::History(2))), "Some(History)");
         assert_eq!(MenuItem::Settings.label(), "Settings…");
-        assert_eq!(MenuItem::CheckUpdates.label(), "Check for updates");
         assert_eq!(MenuItem::Autostart(false).label(), "Start at login");
         assert_eq!(MenuItem::Quit.label(), "Quit Rustshot");
     }
@@ -1076,7 +953,8 @@ mod tests {
             assert_eq!(px(c, c)[..3], [255, 255, 255]);
             let (_, lo, _, _) = small_spec(size).unwrap();
             assert_eq!(px(lo as u32 + 2, lo as u32)[..3], [255, 255, 255], "{size}");
-            assert!(px(c - 2, c - 2)[2] > px(c - 2, c - 2)[0] + 100, "{size}: blue between");
+            let gap = px(c - 2, c - 2);
+            assert!(gap[0] < 100 && gap[..3] == [gap[0]; 3], "{size}: {gap:?}");
             assert!(tray_icon_rgba(size, true)[((c * size + c - 2) * 4) as usize] == REC_RED.0, "{size}: larger red dot");
         }
     }
@@ -1095,16 +973,16 @@ mod tests {
     }
 
     #[test]
-    fn icon_is_the_blue_tile_with_the_white_glyph() {
+    fn icon_is_a_neutral_tile_with_a_white_glyph() {
         for size in [16u32, 20, 24, 32] {
             let b = tray_icon_rgba(size, false);
             assert_eq!(b.len(), (size * size * 4) as usize);
             let px = |x: u32, y: u32| &b[((y * size + x) * 4) as usize..][..4];
-            // The tile is opaque blue just inside its edge; its corners are rounded off.
+            // The tile is opaque just inside its edge; its corners are rounded off.
             let m = size / 2;
             for (x, y) in [(m, 1), (1, m), (m, size - 2), (size - 2, m)] {
                 let p = px(x, y);
-                assert!(p[3] == 255 && p[2] > 180 && p[0] < 100, "edge {x},{y}: {p:?}");
+                assert!(p[3] == 255 && p[..3] == [p[0]; 3] && (30..=82).contains(&p[0]), "edge {x},{y}: {p:?}");
             }
             for (x, y) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
                 assert!(px(x, y)[3] < 128, "corner {x},{y}");

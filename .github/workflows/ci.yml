@@ -35,8 +35,7 @@ jobs:
       - name: Test
         run: cargo test
       # X11 under Xvfb: the live capture tests read the virtual screen; the
-      # windows (the overlay, run_window, the Settings window, the update
-      # dialog) open for about a second and close themselves.
+      # overlay and Settings windows close themselves after about a second.
       - name: X11 capture and windows under Xvfb
         timeout-minutes: 10
         env:

@@ -1,7 +1,6 @@
 #![cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))] // no notice window elsewhere
 //! The confirmation toast after a capture: the overlay closes at once, so
-//! a small notice ("Copied to clipboard", "Saved · shot.png",
-//! "Uploading…" then "Link copied · i.imgur.com/…") says what happened,
+//! a small notice gives the result of a save or copy
 //! bottom-centre on the work area of the monitor where the capture was.
 //! It never takes focus; a plain note lets clicks through, one with
 //! buttons (after a recording) takes them.
@@ -27,9 +26,6 @@ use std::time::{Duration, Instant};
 /// Visible time before the fade-out: success, and errors.
 pub const TTL: Duration = Duration::from_millis(1800);
 pub const ERROR_TTL: Duration = Duration::from_millis(4000);
-/// "Uploading…" stays up while the upload runs, at most this long (a
-/// later result is a tray balloon).
-pub const UPLOAD_TTL: Duration = Duration::from_secs(30);
 pub const FADE_IN: Duration = Duration::from_millis(120);
 pub const FADE_OUT: Duration = Duration::from_millis(250);
 
@@ -42,8 +38,6 @@ pub const ACTION_TTL: Duration = Duration::from_secs(6);
 /// A button on a note (the toast after a recording, the thumbnail card).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NoteAct {
-    /// Upload the file and copy its link (only with upload configured).
-    CopyLink,
     /// Copy the file itself (a GIF; Windows: as a file drop, CF_HDROP).
     Copy,
     Open,
@@ -60,23 +54,17 @@ pub enum NoteAct {
     Card,
     /// The delayed capture's pill: call the capture off.
     CancelDelay,
-    /// The tray's "Delete upload?": delete it, or not.
-    DeleteUpload,
-    KeepUpload,
     /// "Rustshot is now in …": back to English (`language = "en"`).
     UseEnglish,
     /// Read QR code's toast: copy the codes' text; open the http(s) link
     /// it shows ([`crate::qr_ui`]).
     QrCopy,
     QrOpen,
-    /// Imgur refused an upload for its client ID: Settings › Upload.
-    UploadSettings,
 }
 
 impl NoteAct {
     pub fn label(self) -> &'static str {
         match self {
-            NoteAct::CopyLink => tr!("notice.act.copy_link"),
             NoteAct::Copy | NoteAct::ThumbCopy => tr!("notice.act.copy"),
             NoteAct::Open => tr!("notice.act.open"),
             NoteAct::ShowInFolder => tr!("notice.act.show_in_folder"),
@@ -85,12 +73,10 @@ impl NoteAct {
             NoteAct::Edit => tr!("notice.act.edit"),
             NoteAct::Dismiss => tr!("notice.act.close"),
             NoteAct::Card => "",
-            NoteAct::CancelDelay | NoteAct::KeepUpload => tr!("notice.act.cancel"),
-            NoteAct::DeleteUpload => tr!("notice.act.delete_upload"),
+            NoteAct::CancelDelay => tr!("notice.act.cancel"),
             NoteAct::UseEnglish => tr!("notice.act.use_english"),
             NoteAct::QrCopy => tr!("notice.act.qr_copy"),
             NoteAct::QrOpen => tr!("notice.act.qr_open"),
-            NoteAct::UploadSettings => tr!("notice.act.upload_settings"),
         }
     }
 
@@ -107,7 +93,7 @@ impl NoteAct {
 
     /// The first button is the accent one.
     fn primary(self) -> bool {
-        matches!(self, NoteAct::CopyLink | NoteAct::Copy | NoteAct::Edit | NoteAct::DeleteUpload | NoteAct::QrCopy | NoteAct::UploadSettings)
+        matches!(self, NoteAct::Copy | NoteAct::Edit | NoteAct::QrCopy)
     }
 }
 
@@ -187,11 +173,9 @@ pub fn file_size(bytes: u64) -> String {
     }
 }
 
-/// The toast after a recording: "Saved <file> · 00:42 · 1.4 MB" (what was
-/// left out after it) with Copy link (an MP4, when uploading is set up) or
-/// Copy (a GIF: the file itself), Open and Show in folder; it stays
-/// [`ACTION_TTL`].
-pub fn recording_saved(path: &std::path::Path, length: Duration, bytes: u64, warnings: &[String], upload: bool) -> Note {
+/// Saved recording with actions to open the file or its folder. GIFs
+/// can also be copied to the clipboard.
+pub fn recording_saved(path: &std::path::Path, length: Duration, bytes: u64, warnings: &[String]) -> Note {
     let mut text = tr!("notice.rec_saved", name = file_name(path), length = clock(length), size = file_size(bytes));
     for w in warnings {
         text.push_str(" \u{2014} ");
@@ -201,8 +185,6 @@ pub fn recording_saved(path: &std::path::Path, length: Duration, bytes: u64, war
     let mut actions = Vec::new();
     if gif {
         actions.push(NoteAct::Copy);
-    } else if upload {
-        actions.push(NoteAct::CopyLink);
     }
     actions.extend([NoteAct::Open, NoteAct::ShowInFolder]);
     let kind = if warnings.is_empty() { ToastKind::Success } else { ToastKind::Error };
@@ -223,12 +205,10 @@ fn file_name(p: &std::path::Path) -> String {
     p.file_name().map_or_else(|| p.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
-/// One line for what an export did (`uploading`: an upload started).
-/// A single action reads in full ("Copied to clipboard"); several are
-/// joined short ("Copied · Saved shot.png · Uploading…"). None when
-/// nothing is worth saying (a cancelled save dialog, CLI-only tasks).
-pub fn compose(done: &[Done], uploading: bool) -> Option<Note> {
-    let single = done.len() + usize::from(uploading) == 1;
+/// Show one result in full or combine several in a compact message.
+/// Cancelled dialogs and CLI-only requests produce no notice.
+pub fn compose(done: &[Done]) -> Option<Note> {
+    let single = done.len() == 1;
     let mut parts = Vec::new();
     let mut failed = false;
     for d in done {
@@ -245,61 +225,11 @@ pub fn compose(done: &[Done], uploading: bool) -> Option<Note> {
             }
         });
     }
-    if uploading {
-        parts.push(tr!("history.uploading").to_string());
-    }
     if parts.is_empty() {
         return None;
     }
     let text = parts.join(" \u{b7} ");
-    Some(if failed {
-        Note::new(text, ToastKind::Error)
-    } else if uploading {
-        let kind = if done.is_empty() { ToastKind::Info } else { ToastKind::Success };
-        Note { ttl: UPLOAD_TTL, ..Note::new(text, kind) }
-    } else {
-        Note::new(text, ToastKind::Success)
-    })
-}
-
-/// The finished upload: "Link copied · i.imgur.com/x.png" (or "Uploaded ·
-/// …" when the link was not copied), or "Upload failed: <reason>".
-pub fn upload_note(res: &Result<String, String>, copied: bool) -> Note {
-    match res {
-        Ok(url) => {
-            let short = url.trim_start_matches("https://").trim_start_matches("http://");
-            let head = if copied { tr!("history.link_copied") } else { tr!("editor.uploaded") };
-            Note::new(tr!("notice.upload_done", head, link = short), ToastKind::Success)
-        }
-        Err(e) => upload_failed_note(e),
-    }
-}
-
-/// A refused Imgur upload's note stays this long (it reads longer).
-pub const REFUSED_TTL: Duration = Duration::from_secs(10);
-
-/// What a failed upload says: Imgur's refusal for the client ID (see
-/// [`crate::imgur::REFUSED`]) with what to do about it, else "Upload
-/// failed: <reason>".
-pub fn upload_failed_text(e: &str) -> String {
-    refused_text(e).unwrap_or_else(|| tr!("editor.upload_failed", e = reason(e)))
-}
-
-/// Imgur's refusal for the client ID, with what to do about it; None for
-/// any other upload error.
-pub fn refused_text(e: &str) -> Option<String> {
-    crate::imgur::refused_reason(e).map(|r| tr!("notice.imgur_refused", reason = reason(r)))
-}
-
-/// [`upload_failed_text`] as a note; a refusal's has Open Upload
-/// settings.
-pub fn upload_failed_note(e: &str) -> Note {
-    let mut n = Note::new(upload_failed_text(e), ToastKind::Error);
-    if crate::imgur::refused_reason(e).is_some() {
-        n.actions = vec![NoteAct::UploadSettings, NoteAct::Dismiss];
-        n.ttl = REFUSED_TTL;
-    }
-    n
+    Some(Note::new(text, if failed { ToastKind::Error } else { ToastKind::Success }))
 }
 
 /// Room around the panel for its shadow (logical px): sides, top (also
@@ -323,8 +253,7 @@ pub struct ActLayout {
     pub panel: FRect,
     pub text_x: f32,
     pub buttons: Vec<(NoteAct, FRect)>,
-    /// The text's lines: one, unless it is wider than [`TEXT_MAX`]
-    /// (Imgur's refusal reads in a few).
+    /// Text wrapped to fit the notification.
     pub lines: Vec<String>,
 }
 
@@ -460,67 +389,6 @@ fn use_english() {
         eprintln!("rustshot: could not save the language: {e}");
     }
     crate::i18n::set_language("en");
-}
-
-/// Whether uploading is set up (an Imgur client id; for S3 an endpoint,
-/// bucket and access key id): Copy link is offered.
-pub fn upload_configured(cfg: &crate::config::Config) -> bool {
-    match crate::s3::Dest::of(cfg) {
-        crate::s3::Dest::S3 => crate::s3::Target::from_config(cfg).check().is_ok() && !cfg.s3_access_key_id.trim().is_empty(),
-        crate::s3::Dest::Imgur => !cfg.upload_client_id.trim().is_empty(),
-    }
-}
-
-/// Carry out button `a` of a note about `file`: the note to show next, if
-/// any ("Copied", "Uploading…"; an upload's result follows on `done`).
-pub fn run_action(a: NoteAct, file: &std::path::Path, entry: Option<String>, done: impl FnOnce(Note) + Send + 'static) -> Option<Note> {
-    match a {
-        // A thumbnail's buttons act on its picture (`run_note_action`).
-        NoteAct::ThumbCopy | NoteAct::ThumbSave | NoteAct::Pin | NoteAct::Edit | NoteAct::Dismiss | NoteAct::Card | NoteAct::CancelDelay | NoteAct::DeleteUpload | NoteAct::KeepUpload | NoteAct::UseEnglish | NoteAct::QrCopy | NoteAct::QrOpen | NoteAct::UploadSettings => None,
-        NoteAct::Open => {
-            crate::actions::open_path(file);
-            None
-        }
-        NoteAct::ShowInFolder => {
-            show_in_folder(file);
-            None
-        }
-        NoteAct::Copy => Some(match copy_file(file) {
-            Ok(()) => Note::plain(tr!("history.copied"), ToastKind::Success),
-            Err(e) => Note::plain(tr!("ocr.copy_failed", e = reason(&format!("{e:#}"))), ToastKind::Error),
-        }),
-        // The upload may be under way already (Upload recordings
-        // automatically): see `rec_upload`.
-        NoteAct::CopyLink => Some(crate::rec_upload::copy_link(file, entry, done)),
-    }
-}
-
-/// Upload the recording `file` to the configured destination (tests
-/// never do): an S3 bucket (`s3`, in parts when large), or Imgur, an
-/// MP4 through its video upload (multipart, then the transcode polled,
-/// see `imgur`), a GIF like a screenshot.
-pub fn upload_recording(file: &std::path::Path, cfg: &crate::config::Config) -> Result<String, String> {
-    #[cfg(test)]
-    {
-        let _ = (file, cfg);
-        Err("no uploader in tests".into())
-    }
-    #[cfg(not(test))]
-    {
-        if crate::s3::Dest::of(cfg) == crate::s3::Dest::S3 {
-            return crate::s3::upload_now(cfg, crate::s3::Source::File(file));
-        }
-        if is_video(file) {
-            crate::imgur::upload_video_file(file, &cfg.upload_client_id)
-        } else {
-            std::fs::read(file).map_err(|e| format!("read {}: {e}", file.display())).and_then(|b| crate::export::do_upload(&b, &cfg.upload_client_id))
-        }
-    }
-}
-
-/// An MP4 (a video for Imgur, not an image).
-fn is_video(p: &std::path::Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4"))
 }
 
 /// Open the folder with `file` selected (Windows Explorer, macOS Finder;
@@ -685,13 +553,12 @@ pub fn with_edit(n: Note, entry: Option<String>) -> Note {
 /// toast's line under a thumbnail of `img` (its top-left at `at`), with
 /// Copy, Save, Pin (and Edit) on hover; it stays [`ACTION_TTL`], held
 /// while the pointer is on it. None when the toast should say it instead:
-/// nothing was copied or saved, something failed, or an upload runs (its
-/// link comes in the toast).
-pub fn thumbnail(done: &[Done], uploading: bool, img: Arc<PixBuf>, at: (i32, i32), entry: Option<String>) -> Option<Note> {
-    if uploading || done.is_empty() || done.iter().any(|d| matches!(d, Done::Failed(..))) || img.width() == 0 || img.height() == 0 {
+/// nothing was copied or saved, or an action failed.
+pub fn thumbnail(done: &[Done], img: Arc<PixBuf>, at: (i32, i32), entry: Option<String>) -> Option<Note> {
+    if done.is_empty() || done.iter().any(|d| matches!(d, Done::Failed(..))) || img.width() == 0 || img.height() == 0 {
         return None;
     }
-    let text = compose(done, false)?.text;
+    let text = compose(done)?.text;
     // Edit first (the accent one): the capture's next step.
     let mut actions = vec![NoteAct::Dismiss];
     if edit_enabled() && entry.is_some() {
@@ -712,7 +579,7 @@ fn saved_file(done: &[Done]) -> Option<std::path::PathBuf> {
 /// The card after one of its buttons did `done`: the same card saying
 /// so (and knowing the file it saved), or the error toast when it failed.
 pub fn thumb_after(note: &Note, done: &[Done]) -> Option<Note> {
-    let n = compose(done, false)?;
+    let n = compose(done)?;
     if n.kind == ToastKind::Error || note.thumb.is_none() {
         return Some(n);
     }
@@ -938,10 +805,8 @@ pub enum Next {
     Hide,
 }
 
-/// Carry out button `a` of `note` (`th`: the theme it is drawn in); an
-/// upload's result follows on `done`.
-#[cfg_attr(test, allow(dead_code))]
-pub fn run_note_action(note: &Note, a: NoteAct, th: Theme, done: impl FnOnce(Note) + Send + 'static) -> Next {
+/// Carry out a button action in the theme used to draw the note.
+pub fn run_note_action(note: &Note, a: NoteAct, th: Theme) -> Next {
     match a {
         NoteAct::Card => Next::Keep,
         NoteAct::Dismiss => Next::Hide,
@@ -954,14 +819,8 @@ pub fn run_note_action(note: &Note, a: NoteAct, th: Theme, done: impl FnOnce(Not
             crate::launcher::cancel();
             Next::Hide
         }
-        NoteAct::DeleteUpload | NoteAct::KeepUpload => crate::uploads::answer(a == NoteAct::DeleteUpload, done).map_or(Next::Hide, Next::Show),
         NoteAct::UseEnglish => {
             use_english();
-            Next::Hide
-        }
-        NoteAct::UploadSettings => {
-            #[cfg(not(test))]
-            crate::settings_ui::show_at(crate::settings_ui::UPLOAD);
             Next::Hide
         }
         NoteAct::Edit => {
@@ -990,10 +849,23 @@ pub fn run_note_action(note: &Note, a: NoteAct, th: Theme, done: impl FnOnce(Not
             }
             thumb_after(note, &res.done).map_or(Next::Keep, Next::Show)
         }
-        NoteAct::CopyLink | NoteAct::Copy | NoteAct::Open | NoteAct::ShowInFolder => match &note.file {
-            Some(f) => run_action(a, f, note.entry.clone(), done).map_or(Next::Hide, Next::Show),
+        NoteAct::Copy => match &note.file {
+            Some(file) => Next::Show(match copy_file(file) {
+                Ok(()) => Note::plain(tr!("history.copied"), ToastKind::Success),
+                Err(e) => Note::plain(tr!("ocr.copy_failed", e = reason(&format!("{e:#}"))), ToastKind::Error),
+            }),
             None => Next::Hide,
         },
+        NoteAct::Open | NoteAct::ShowInFolder => {
+            if let Some(file) = &note.file {
+                if a == NoteAct::Open {
+                    crate::actions::open_path(file);
+                } else {
+                    show_in_folder(file);
+                }
+            }
+            Next::Hide
+        }
     }
 }
 
@@ -1042,16 +914,6 @@ pub fn showing() -> bool {
     return win::showing();
     #[cfg(any(not(windows), test))]
     false
-}
-
-/// [`show`] on the monitor with the pointer (a window's notice: Imgur's
-/// refusal from the History or Edit window).
-pub fn show_at_pointer(note: Note, th: Theme) -> bool {
-    #[cfg(not(test))]
-    let at = crate::capture::cursor_pos();
-    #[cfg(test)]
-    let at = (0, 0);
-    show(note, at, th)
 }
 
 /// Show `note` near global point `at` (the capture's centre), replacing
@@ -1166,67 +1028,36 @@ mod tests {
 
     #[test]
     fn single_actions_read_in_full() {
-        let n = compose(&[Done::Copied], false).unwrap();
+        let n = compose(&[Done::Copied]).unwrap();
         assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Copied to clipboard", ToastKind::Success, TTL));
-        let n = compose(&[saved("shot.png")], false).unwrap();
+        let n = compose(&[saved("shot.png")]).unwrap();
         assert_eq!(n.text, "Saved \u{b7} shot.png");
-        let n = compose(&[], true).unwrap();
-        assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Uploading\u{2026}", ToastKind::Info, UPLOAD_TTL));
-        let n = compose(&[Done::Failed("Save", "access denied".into())], false).unwrap();
+        let n = compose(&[Done::Failed("Save", "access denied".into())]).unwrap();
         assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Save failed: access denied", ToastKind::Error, ERROR_TTL));
-        assert_eq!(compose(&[], false), None, "nothing to say (a cancelled save dialog)");
+        assert_eq!(compose(&[]), None, "nothing to say (a cancelled save dialog)");
     }
 
     #[test]
     fn several_actions_make_one_line() {
-        let n = compose(&[Done::Copied, saved("a.jpg")], false).unwrap();
+        let n = compose(&[Done::Copied, saved("a.jpg")]).unwrap();
         assert_eq!((n.text.as_str(), n.kind), ("Copied \u{b7} Saved a.jpg", ToastKind::Success));
-        let n = compose(&[Done::Copied], true).unwrap();
-        assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Copied \u{b7} Uploading\u{2026}", ToastKind::Success, UPLOAD_TTL));
         let desk = Done::SavedDesktop(PathBuf::from("/home/me/Desktop").join("b.png"));
-        let n = compose(&[Done::Copied, desk.clone()], false).unwrap();
+        let n = compose(&[Done::Copied, desk.clone()]).unwrap();
         assert_eq!((n.text.as_str(), n.kind), ("Copied \u{b7} Saved b.png to Desktop", ToastKind::Success));
-        let n = compose(&[desk], false).unwrap();
+        let n = compose(&[desk]).unwrap();
         assert_eq!((n.text.as_str(), n.kind), ("Saved to Desktop \u{b7} b.png", ToastKind::Success));
-        let n = compose(&[Done::Copied, Done::Failed("Save", "disk full".into())], false).unwrap();
+        let n = compose(&[Done::Copied, Done::Failed("Save", "disk full".into())]).unwrap();
         assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Copied \u{b7} Save failed: disk full", ToastKind::Error, ERROR_TTL));
     }
 
     #[test]
-    fn upload_results() {
-        let n = upload_note(&Ok("https://i.imgur.com/abc.png".into()), true);
-        assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Link copied \u{b7} i.imgur.com/abc.png", ToastKind::Success, TTL));
-        assert_eq!(upload_note(&Ok("https://i.imgur.com/abc.png".into()), false).text, "Uploaded \u{b7} i.imgur.com/abc.png");
-        let n = upload_note(&Err("HTTP 429".into()), true);
-        assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Upload failed: HTTP 429", ToastKind::Error, ERROR_TTL));
-        let long = upload_note(&Err("x".repeat(500)), true).text;
-        assert_eq!(long.chars().count(), "Upload failed: ".len() + REASON_MAX);
-        assert!(long.ends_with('\u{2026}'));
-        assert!(n.actions.is_empty(), "other failures: no Settings button");
-    }
-
-    /// Imgur refused the upload for its client ID: says why and what to
-    /// do, with Open Upload settings (which opens Settings › Upload).
-    #[test]
-    fn imgur_refusals_offer_upload_settings() {
-        let n = upload_note(&Err(format!("{}HTTP 429", crate::imgur::REFUSED)), true);
-        assert_eq!(
-            n.text,
-            "Imgur refused the upload (HTTP 429). The built-in Imgur key is shared and can hit limits \u{2014} add your own client ID in Settings \u{203a} Upload, or upload to your own S3/R2 storage."
-        );
-        assert_eq!((n.kind, n.ttl, n.actions.as_slice()), (ToastKind::Error, REFUSED_TTL, &[NoteAct::UploadSettings, NoteAct::Dismiss][..]));
-        assert_eq!(NoteAct::UploadSettings.label(), "Open Upload settings");
-        assert_eq!(run_note_action(&n, NoteAct::UploadSettings, crate::theme::DARK, |_| {}), Next::Hide);
-        assert_eq!(refused_text("HTTP 500"), None);
-        assert_eq!(upload_failed_text("HTTP 500"), "Upload failed: HTTP 500");
-        // From the transport's reply to the note: a refusal, or not.
-        let refused = crate::imgur::refused_error(Some(403), r#"{"data":{"error":"Invalid client_id"},"success":false,"status":403}"#).unwrap();
-        assert!(upload_failed_text(&refused).starts_with("Imgur refused the upload (Invalid client_id)."));
-        // The long text wraps (a few lines, the buttons beside them).
+    fn long_local_errors_are_readable() {
+        let n = compose(&[Done::Failed("Save", "x".repeat(500))]).unwrap();
+        assert!(n.text.chars().count() <= "Save failed: ".len() + REASON_MAX);
+        let mut n = n;
+        n.actions.push(NoteAct::Dismiss);
         let l = act_layout(&n, 1.0);
-        assert!(l.lines.len() >= 2 && l.lines.concat().replace(" ", "") == n.text.replace(" ", ""), "{:?}", l.lines);
         assert!(l.buttons.iter().all(|(_, r)| r.y >= l.panel.y && r.y1() <= l.panel.y1()));
-        assert_eq!(act_layout(&upload_note(&Err("HTTP 500".into()), true), 1.0).lines.len(), 1);
     }
 
     #[test]
@@ -1275,15 +1106,11 @@ mod tests {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let notes = [
-            ("copied", compose(&[Done::Copied], false)),
-            ("saved", compose(&[saved("2026-10-10_19-48.jpg")], false)),
-            ("copied-saved", compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")], false)),
-            ("uploading", compose(&[], true)),
-            ("link-copied", Some(upload_note(&Ok("https://i.imgur.com/aB3xYz9.png".into()), true))),
-            ("upload-failed", Some(upload_note(&Err("WinHttpSendRequest: The operation timed out".into()), true))),
-            ("imgur-refused", Some(upload_note(&Err(format!("{}HTTP 429", crate::imgur::REFUSED)), true))),
-            ("save-failed", compose(&[Done::Failed("Save", "access denied (os error 5)".into())], false)),
-            ("saved-desktop", compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))], false)),
+            ("copied", compose(&[Done::Copied])),
+            ("saved", compose(&[saved("2026-10-10_19-48.jpg")])),
+            ("copied-saved", compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")])),
+            ("save-failed", compose(&[Done::Failed("Save", "access denied (os error 5)".into())])),
+            ("saved-desktop", compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))])),
         ];
         for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
             for s in [1.0f32, 2.0] {
@@ -1304,15 +1131,11 @@ mod tests {
         for lang in crate::ui::preview::langs() {
             crate::i18n::with_lang(lang, || {
                 let notes = [
-                    compose(&[Done::Copied], false),
-                    compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")], false),
-                    compose(&[], true),
-                    Some(upload_note(&Ok("https://i.imgur.com/aB3xYz9.png".into()), true)),
-                    Some(upload_note(&Err("WinHttpSendRequest: The operation timed out".into()), true)),
-                    Some(upload_note(&Err(format!("{}Imgur is temporarily over capacity. Please try again later.", crate::imgur::REFUSED)), true)),
-                    compose(&[Done::Failed("Save", "access denied (os error 5)".into())], false),
-                    compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))], false),
-                    Some(recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[], true)),
+                    compose(&[Done::Copied]),
+                    compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")]),
+                    compose(&[Done::Failed("Save", "access denied (os error 5)".into())]),
+                    compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))]),
+                    Some(recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[])),
                     Some(language_note("Deutsch")),
                     Some(crate::qr_ui::note(vec!["https://example.com/some/long/path?q=1".into(), "hello".into()])),
                     Some(crate::qr_ui::note(Vec::new())),
@@ -1328,44 +1151,33 @@ mod tests {
         }
     }
 
-    /// After a recording: "Saved <file> · 00:42 · 1.4 MB" with Copy link
-    /// (an MP4, uploading set up) or Copy (a GIF: the file), Open and Show
-    /// in folder; it stays 6 s.
+    /// Both recordings have local file actions. A GIF also offers Copy.
     #[test]
     fn the_toast_after_a_recording_has_buttons() {
         let mp4 = PathBuf::from("shots").join("rustshot-2026-10-10-2131.mp4");
-        let n = recording_saved(&mp4, Duration::from_secs(42), 1_400_000, &[], true);
+        let n = recording_saved(&mp4, Duration::from_secs(42), 1_400_000, &[]);
         assert_eq!(n.text, "Saved rustshot-2026-10-10-2131.mp4 \u{b7} 00:42 \u{b7} 1.4 MB");
         assert_eq!((n.kind, n.ttl), (ToastKind::Success, ACTION_TTL));
-        assert_eq!(n.actions, [NoteAct::CopyLink, NoteAct::Open, NoteAct::ShowInFolder]);
+        assert_eq!(n.actions, [NoteAct::Open, NoteAct::ShowInFolder]);
         assert_eq!(n.file.as_deref(), Some(mp4.as_path()));
-        let n = recording_saved(&mp4, Duration::from_secs(3725), 36_200_000, &[], false);
-        assert_eq!(n.actions, [NoteAct::Open, NoteAct::ShowInFolder], "no upload set up: no Copy link");
+        let n = recording_saved(&mp4, Duration::from_secs(3725), 36_200_000, &[]);
         assert!(n.text.ends_with("1:02:05 \u{b7} 36 MB"), "{}", n.text);
         let gif = PathBuf::from("/home/me/Videos/clip.gif");
-        let n = recording_saved(&gif, Duration::from_secs(7), 820_400, &["microphone not recorded: busy".into()], true);
+        let n = recording_saved(&gif, Duration::from_secs(7), 820_400, &["microphone not recorded: busy".into()]);
         assert_eq!(n.actions, [NoteAct::Copy, NoteAct::Open, NoteAct::ShowInFolder], "a GIF: Copy copies the file");
         assert_eq!(n.text, "Saved clip.gif \u{b7} 00:07 \u{b7} 820 KB \u{2014} microphone not recorded: busy");
         assert_eq!(n.kind, ToastKind::Error, "something was left out");
         assert_eq!(NoteAct::ShowInFolder.label(), "Show in folder");
-        assert!(upload_configured(&crate::config::Config::default()));
-        assert!(!upload_configured(&crate::config::Config { upload_client_id: " ".into(), ..Default::default() }));
     }
 
     /// The buttons: 24 px high, 8 px apart, inside the 36 px panel, right
     /// of the text; hits find them; the window holds them and the shadow.
     #[test]
-    fn mp4s_go_to_the_video_upload() {
-        assert!(is_video(std::path::Path::new("a/b.MP4")));
-        assert!(!is_video(std::path::Path::new("a/b.gif")));
-    }
-
-    #[test]
     fn note_buttons_layout_and_hits() {
-        let n = recording_saved(&PathBuf::from("a.mp4"), Duration::from_secs(1), 10, &[], true);
+        let n = recording_saved(&PathBuf::from("a.mp4"), Duration::from_secs(1), 10, &[]);
         for s in [1.0f32, 2.0] {
             let l = act_layout(&n, s);
-            assert_eq!(l.buttons.len(), 3);
+            assert_eq!(l.buttons.len(), 2);
             assert_eq!(l.panel.h, (36.0 * s).round());
             let mut x = l.text_x;
             for (a, r) in &l.buttons {
@@ -1402,38 +1214,37 @@ mod tests {
     }
 
     /// The card comes for a screenshot that was copied or saved, not for
-    /// a failure, an upload or nothing; it knows the file saved.
+    /// a failure or nothing; it knows the file saved.
     #[test]
     fn a_thumbnail_for_copied_or_saved_captures() {
         let img = shot(320, 200);
-        let n = thumbnail(&[Done::Copied], false, img.clone(), (40, 50), None).unwrap();
+        let n = thumbnail(&[Done::Copied], img.clone(), (40, 50), None).unwrap();
         assert_eq!((n.text.as_str(), n.kind, n.ttl), ("Copied to clipboard", ToastKind::Success, ACTION_TTL));
         assert_eq!(n.file, None);
         assert_eq!(n.thumb.as_ref().map(|t| t.at), Some((40, 50)));
         assert_eq!(n.actions, [NoteAct::Dismiss, NoteAct::ThumbCopy, NoteAct::ThumbSave, NoteAct::Pin], "no History entry: no Edit");
         assert!(edit_enabled());
         // Kept in History: Edit comes first, the accent one.
-        let e = thumbnail(&[Done::Copied], false, img.clone(), (40, 50), Some("2026-10-12/091407".into())).unwrap();
+        let e = thumbnail(&[Done::Copied], img.clone(), (40, 50), Some("2026-10-12/091407".into())).unwrap();
         assert_eq!(e.actions, [NoteAct::Dismiss, NoteAct::Edit, NoteAct::ThumbCopy, NoteAct::ThumbSave, NoteAct::Pin]);
         assert!(NoteAct::Edit.primary());
         let l = thumb_layout(e.thumb.as_ref().unwrap(), 1.0);
         assert_eq!(l.act.buttons.iter().map(|b| b.0).collect::<Vec<_>>()[1], NoteAct::Edit, "first in the pill");
         // The toast (no thumbnail) gets Edit too.
-        let t = with_edit(compose(&[Done::Copied], false).unwrap(), Some("2026-10-12/091407".into()));
+        let t = with_edit(compose(&[Done::Copied]).unwrap(), Some("2026-10-12/091407".into()));
         assert_eq!((t.actions.as_slice(), t.ttl), (&[NoteAct::Edit][..], ACTION_TTL));
-        let f = with_edit(compose(&[Done::Failed("Save", "disk full".into())], false).unwrap(), Some("x/1".into()));
+        let f = with_edit(compose(&[Done::Failed("Save", "disk full".into())]).unwrap(), Some("x/1".into()));
         assert!(f.actions.is_empty(), "not on a failure");
-        let n = thumbnail(&[Done::Copied, saved("a.png")], false, img.clone(), (0, 0), None).unwrap();
+        let n = thumbnail(&[Done::Copied, saved("a.png")], img.clone(), (0, 0), None).unwrap();
         assert_eq!(n.text, "Copied \u{b7} Saved a.png");
         assert_eq!(n.file, Some(PathBuf::from("D:\\Downloads").join("a.png")));
         let desk = Done::SavedDesktop(PathBuf::from("/home/me/Desktop/b.png"));
-        assert_eq!(thumbnail(&[desk], false, img.clone(), (0, 0), None).unwrap().file, Some(PathBuf::from("/home/me/Desktop/b.png")));
-        assert_eq!(thumbnail(&[Done::Copied], true, img.clone(), (0, 0), None), None, "an upload: the toast says its link");
-        assert_eq!(thumbnail(&[Done::Copied, Done::Failed("Save", "disk full".into())], false, img.clone(), (0, 0), None), None);
-        assert_eq!(thumbnail(&[], false, img.clone(), (0, 0), None), None, "a cancelled save dialog");
-        assert_eq!(thumbnail(&[Done::Copied], false, Arc::new(PixBuf::default()), (0, 0), None), None);
+        assert_eq!(thumbnail(&[desk], img.clone(), (0, 0), None).unwrap().file, Some(PathBuf::from("/home/me/Desktop/b.png")));
+        assert_eq!(thumbnail(&[Done::Copied, Done::Failed("Save", "disk full".into())], img.clone(), (0, 0), None), None);
+        assert_eq!(thumbnail(&[], img.clone(), (0, 0), None), None, "a cancelled save dialog");
+        assert_eq!(thumbnail(&[Done::Copied], Arc::new(PixBuf::default()), (0, 0), None), None);
         // After its own Save button: the same card, saying so, with the file.
-        let n = thumbnail(&[Done::Copied], false, img, (0, 0), None).unwrap();
+        let n = thumbnail(&[Done::Copied], img, (0, 0), None).unwrap();
         let after = thumb_after(&n, &[saved("c.png")]).unwrap();
         assert_eq!((after.text.as_str(), after.thumb.clone()), ("Saved \u{b7} c.png", n.thumb.clone()));
         assert_eq!(after.file, Some(PathBuf::from("D:\\Downloads").join("c.png")));
@@ -1478,7 +1289,7 @@ mod tests {
                 assert_eq!(act_at(&l.act, Pt::new(1.0, 1.0)), None, "the shadow room");
             }
         }
-        let note = thumbnail(&[Done::Copied], false, shot(800, 600), (0, 0), None).unwrap();
+        let note = thumbnail(&[Done::Copied], shot(800, 600), (0, 0), None).unwrap();
         assert_eq!(note_size(&note, 1.0), act_layout(&note, 1.0).size);
     }
 
@@ -1486,7 +1297,7 @@ mod tests {
     /// its right edge, 24 above its bottom); a toast stays bottom-centre.
     #[test]
     fn the_thumbnail_sits_bottom_right_of_the_work_area() {
-        let n = thumbnail(&[Done::Copied], false, shot(800, 450), (0, 0), None).unwrap();
+        let n = thumbnail(&[Done::Copied], shot(800, 450), (0, 0), None).unwrap();
         for (work, s) in [((0, 0, 1920, 1032), 1.0f32), ((1920, 0, 2560, 1400), 1.5), ((-1280, -1024, 1280, 984), 2.0)] {
             let size = note_size(&n, s);
             let (x, y) = place_note(work, &n, size);
@@ -1496,7 +1307,7 @@ mod tests {
             let bottom = work.1 + work.3 as i32 - (y + card.y1() as i32);
             assert_eq!((right, bottom), ((16.0 * s).round() as i32, (24.0 * s).round() as i32));
         }
-        let toast = compose(&[Done::Copied], false).unwrap();
+        let toast = compose(&[Done::Copied]).unwrap();
         let work = (1920, 0, 1920, 1032);
         assert_eq!(place_note(work, &toast, (300, 80)), place(work, (300, 80)));
     }
@@ -1537,7 +1348,7 @@ mod tests {
     /// clear (the shadow fits), the buttons only with the pointer on it.
     #[test]
     fn the_thumbnail_renders() {
-        let n = thumbnail(&[Done::Copied], false, shot(640, 400), (0, 0), None).unwrap();
+        let n = thumbnail(&[Done::Copied], shot(640, 400), (0, 0), None).unwrap();
         for th in [&crate::theme::DARK, &crate::theme::LIGHT] {
             for s in [1.0f32, 2.0] {
                 let l = act_layout(&n, s);
@@ -1576,11 +1387,11 @@ mod tests {
     /// the card itself is no action; dragging takes the saved file.
     #[test]
     fn thumbnail_actions_and_the_drag_file() {
-        let n = thumbnail(&[Done::Copied], false, shot(64, 48), (5, 6), None).unwrap();
-        assert_eq!(run_note_action(&n, NoteAct::Card, crate::theme::DARK, |_| {}), Next::Keep);
-        assert_eq!(run_note_action(&n, NoteAct::Dismiss, crate::theme::DARK, |_| {}), Next::Hide);
+        let n = thumbnail(&[Done::Copied], shot(64, 48), (5, 6), None).unwrap();
+        assert_eq!(run_note_action(&n, NoteAct::Card, crate::theme::DARK), Next::Keep);
+        assert_eq!(run_note_action(&n, NoteAct::Dismiss, crate::theme::DARK), Next::Hide);
         let _ = crate::pin::take_opened();
-        assert_eq!(run_note_action(&n, NoteAct::Pin, crate::theme::DARK, |_| {}), Next::Hide);
+        assert_eq!(run_note_action(&n, NoteAct::Pin, crate::theme::DARK), Next::Hide);
         assert_eq!(crate::pin::take_opened(), [((64, 48), (5, 6))], "pinned where it was captured");
         // Not saved: the picture as a PNG in the temp folder.
         let f = drag_file(&n).expect("a file to drag");
@@ -1610,9 +1421,9 @@ mod tests {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let cards = [
-            ("copied", thumbnail(&[Done::Copied], false, shot(1280, 720), (0, 0), None).unwrap(), None),
-            ("saved-hover", thumbnail(&[saved("2026-10-12_09-41-07.png")], false, shot(1280, 720), (0, 0), None).unwrap(), Some(NoteAct::Pin)),
-            ("tall-hover", thumbnail(&[Done::Copied, saved("a-rather-long-file-name-2026-10-12.png")], false, shot(400, 900), (0, 0), None).unwrap(), Some(NoteAct::Card)),
+            ("copied", thumbnail(&[Done::Copied], shot(1280, 720), (0, 0), None).unwrap(), None),
+            ("saved-hover", thumbnail(&[saved("2026-10-12_09-41-07.png")], shot(1280, 720), (0, 0), None).unwrap(), Some(NoteAct::Pin)),
+            ("tall-hover", thumbnail(&[Done::Copied, saved("a-rather-long-file-name-2026-10-12.png")], shot(400, 900), (0, 0), None).unwrap(), Some(NoteAct::Card)),
         ];
         for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
             for s in [1.0f32, 2.0] {
@@ -1633,8 +1444,8 @@ mod tests {
         let dir = PathBuf::from(dir);
         std::fs::create_dir_all(&dir).unwrap();
         let notes = [
-            ("saved-mp4", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[], true), Some(NoteAct::CopyLink)),
-            ("saved-gif", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.gif"), Duration::from_secs(12), 3_100_000, &[], true), None),
+            ("saved-mp4", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[]), Some(NoteAct::Open)),
+            ("saved-gif", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.gif"), Duration::from_secs(12), 3_100_000, &[]), None),
             ("no-mic-input", Note::plain(crate::rec_ui::NO_MIC_INPUT, ToastKind::Error), None),
         ];
         for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {

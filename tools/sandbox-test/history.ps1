@@ -24,7 +24,6 @@ save_path = "$esc"
 capture_hotkey = "Ctrl+Alt+Shift+F11"
 quit_hotkey = "Ctrl+Alt+Shift+F10"
 history_hotkey = "Ctrl+Alt+Shift+F8"
-check_updates = false
 show_thumbnail = false
 history = $(if ($on) { 'true' } else { 'false' })
 "@

@@ -1,8 +1,10 @@
 //! X11 export backend: CLIPBOARD selection serving (the `SetClipboardData`
-//! equivalent), a zenity/kdialog save dialog, and the curl Imgur upload.
+//! equivalent) and a zenity/kdialog save dialog.
 
 use super::*;
 
+use crate::chan as mpsc;
+use std::time::Duration;
 use core::ffi::{c_char, c_int, c_long, c_uint, c_ulong, c_void};
 use std::sync::Mutex;
 
@@ -327,89 +329,8 @@ fn finish_dialog(out: std::process::Output) -> Option<PathBuf> {
     Some(PathBuf::from(text))
 }
 
-/// Imgur upload via `curl` (the OS TLS stack, mirroring export_win's WinHTTP
-/// approach instead of adding a Rust HTTP/TLS crate).
-pub fn do_upload(png: &[u8], client_id: &str) -> Result<String, String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let mut child = Command::new("curl")
-        .args(["-sS", "--max-time", "60"])
-        .args(["-X", "POST"])
-        .arg("-H")
-        .arg(format!("Authorization: Client-ID {client_id}"))
-        .args(["-H", "Content-Type: application/octet-stream"])
-        .args(["--data-binary", "@-"])
-        .arg("https://api.imgur.com/3/image?title=rustshot&description=rustshot%20capture")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("spawn curl: {e}"))?;
-    {
-        let mut stdin = child.stdin.take().ok_or_else(|| "curl stdin".to_string())?;
-        stdin.write_all(png).map_err(|e| format!("write curl stdin: {e}"))?;
-    } // dropping stdin closes the pipe so curl sees EOF
-    let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!(
-            "curl: {}{}",
-            String::from_utf8_lossy(&out.stderr),
-            String::from_utf8_lossy(&out.stdout)
-        ));
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    // A rate limit or a refused client ID (the reply's own status): the
-    // notices offer Settings.
-    if let Some(e) = crate::imgur::refused_error(None, &text) {
-        return Err(e);
-    }
-    crate::uploads::note_reply(&text, crate::uploads::UpKind::Image);
-    extract_json_string(&text, "link").ok_or_else(|| format!("no link in response: {}", crate::uploads::redact(&text)))
-}
-
-/// HTTPS DELETE via `curl` (an upload, by its deletehash); (status, body).
-#[cfg_attr(test, allow(dead_code))] // tests never delete
-pub fn http_delete(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<(u32, String), String> {
-    super::curl::http_delete(host, path, headers)
-}
-
-/// HTTPS POST of `body` (on curl's stdin) with `headers`; returns (status,
-/// body). Up to 10 minutes: a recording can be tens of MB.
-#[cfg_attr(test, allow(dead_code))] // tests never upload
-pub fn http_post(host: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> Result<(u32, String), String> {
-    use std::io::Write;
-    use std::process::{Command, Stdio};
-
-    let mut cmd = Command::new("curl");
-    cmd.args(["-sS", "--max-time", "600", "-X", "POST", "-w", "\n%{http_code}"]);
-    for (k, v) in headers {
-        cmd.arg("-H").arg(format!("{k}: {v}"));
-    }
-    cmd.args(["--data-binary", "@-"]).arg(format!("https://{host}{path}"));
-    let mut child = cmd
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| format!("spawn curl: {e}"))?;
-    let mut stdin = child.stdin.take().ok_or_else(|| "curl stdin".to_string())?;
-    let body = body.to_vec();
-    // Fed on a thread: curl may answer (an error) before it read it all.
-    let feed = std::thread::spawn(move || {
-        let _ = stdin.write_all(&body);
-    });
-    let out = child.wait_with_output().map_err(|e| format!("curl: {e}"))?;
-    let _ = feed.join();
-    if !out.status.success() {
-        return Err(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let (body, code) = text.rsplit_once('\n').unwrap_or(("", &text));
-    Ok((code.trim().parse().unwrap_or(0), body.to_string()))
-}
-
 /// HTTPS GET via `curl`; a non-2xx status fails (`-f`).
+#[cfg(not(test))]
 pub fn http_get(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<String, String> {
     use std::process::Command;
 
@@ -424,29 +345,4 @@ pub fn http_get(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<Stri
         return Err(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim()));
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}
-
-/// Minimal `"key": "value"` extraction; a verbatim copy of export_win's
-/// helper (shared sources are read-only for this change set).
-fn extract_json_string(body: &str, key: &str) -> Option<String> {
-    let needle = format!("\"{key}\"");
-    let i = body.find(&needle)? + needle.len();
-    let rest = &body[i..];
-    let q1 = rest.find('"')?;
-    let q2 = rest[q1 + 1..].find('"')? + q1 + 1;
-    Some(rest[q1 + 1..q2].to_string())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn json_extract() {
-        let body = r#"{"data":{"link":"https://i.imgur.com/abc.png","id":"abc"}}"#;
-        assert_eq!(
-            extract_json_string(body, "link").as_deref(),
-            Some("https://i.imgur.com/abc.png")
-        );
-    }
 }

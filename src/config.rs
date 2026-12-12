@@ -3,16 +3,13 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 use crate::uisize::UiSize;
 
-/// The built-in Imgur client ID (`upload_client_id`'s default): shared
-/// with other installs, so it can hit Imgur's limits (Settings › Upload
-/// says so and links to registering one's own).
-pub const BUILTIN_IMGUR_CLIENT_ID: &str = "313baf0c7b4d3ff";
-
 /// Settings, mirroring Flameshot's key names where they apply.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
     /// Directory to save captures into. Empty = `<Pictures>/rustshot`.
     pub save_path: String,
+    /// Quick-save destinations. Blank entries follow the system Pictures folder.
+    pub quick_folders: [String; 3],
     /// Put each capture in a subfolder of `save_path` named by
     /// `subfolder_pattern` (one folder per day by default).
     pub save_subfolder: bool,
@@ -67,8 +64,7 @@ pub struct Config {
     /// Show the notification-area (tray) icon; off, the daemon runs
     /// without one (hotkeys and a second launch still capture).
     pub show_tray: bool,
-    /// Also copy the image to the clipboard when a capture is saved or
-    /// uploaded.
+    /// Also copy the image to the clipboard when saving a capture.
     pub copy_after_capture: bool,
     /// A short shutter sound when a capture is taken.
     pub shutter_sound: bool,
@@ -102,31 +98,6 @@ pub struct Config {
     pub selection_mode: String,
     /// Palette shown in the color picker.
     pub user_colors: Vec<String>,
-    /// Imgur client id used for uploads.
-    pub upload_client_id: String,
-    /// Copy the resulting URL to the clipboard after upload.
-    pub copy_url_after_upload: bool,
-    /// Where uploads go: "imgur" or "s3" (an S3-compatible bucket, see
-    /// `crate::s3`).
-    pub upload_destination: String,
-    /// S3: the endpoint (`https://<account>.r2.cloudflarestorage.com`,
-    /// `https://s3.<region>.amazonaws.com`), the signing region ("auto"
-    /// for R2), the bucket and the access key id. The secret access key
-    /// is never here: it is in the OS credential store (`crate::keystore`).
-    pub s3_endpoint: String,
-    pub s3_region: String,
-    pub s3_bucket: String,
-    pub s3_access_key_id: String,
-    /// S3: the public URL base links start with ("" = the object's URL).
-    pub s3_public_url: String,
-    /// S3: the key prefix, with strftime tokens (`%Y/%m/%d/`).
-    pub s3_key_prefix: String,
-    /// S3: path-style URLs (`<endpoint>/<bucket>/<key>`); off,
-    /// virtual-hosted (`<bucket>.<endpoint>/<key>`).
-    pub s3_path_style: bool,
-    /// Upload a recording as soon as it is saved (the toast's Copy link
-    /// then copies at once).
-    pub upload_recordings: bool,
     /// If true, GUI captures only the monitor under the cursor even when
     /// all monitors share the same scale factor.
     pub capture_active_monitor: bool,
@@ -137,15 +108,10 @@ pub struct Config {
     /// Show "Tab: parts of the window" while snapping, until Tab is first
     /// used (then written as `false`).
     pub snap_tab_hint: bool,
-    /// Let the daemon check GitHub for a newer release once a day.
-    pub check_updates: bool,
     /// Download data files from this version's GitHub release when they
     /// are first needed (a language file, the camera blur's model). Off:
     /// Settings says which file to get and where to put it.
     pub download_data: bool,
-    /// A release version the user chose to skip; the daily check ignores it
-    /// (a manual check still offers it). Empty = none.
-    pub skip_version: String,
     /// Overlay renderer on Windows: "gdi" (screenshot kept in GDI bitmaps,
     /// only changed rects repainted; the default) or "software" (whole
     /// frame composed in memory). Linux/macOS always use software.
@@ -240,6 +206,8 @@ pub struct Config {
     /// Releasing the mouse on a new region runs this at once and closes:
     /// "off", "copy" or "save" (Shift while releasing skips it).
     pub accept_on_select: String,
+    /// Tool to activate once a new screenshot selection is ready for editing.
+    pub start_tool: String,
     /// The hint card when the overlay opens (Settings › Overlay).
     pub overlay_hints: bool,
     /// Settings › Capture "Trim margins automatically": every new region
@@ -277,7 +245,7 @@ pub struct Config {
     /// Settings › Saving "Save at": "screen" (the screen's pixels, as
     /// captured), "logical" (1×: a high-DPI capture scaled down by its
     /// scale, area-averaged) or "custom" (`save_scale_percent`, 10-100 %).
-    /// Copy, Save and Upload get it; a pin and History keep the original size.
+    /// Copy and Save get it; a pin and History keep the original size.
     pub save_scale: String,
     pub save_scale_percent: u32,
     /// Windows: the daemon reminds how to pick Rustshot for Win+Shift+S
@@ -294,7 +262,7 @@ pub const BORDER_MAX: u32 = 8;
 
 /// The drawing tools whose size and color are remembered
 /// (`tool_<id>_size`, `tool_<id>_color`).
-pub const TOOL_IDS: [&str; 13] = ["pencil", "line", "arrow", "rect", "ellipse", "marker", "text", "counter", "pixelate", "callout", "magnify", "blur", "ruler"];
+pub const TOOL_IDS: [&str; 14] = ["pencil", "line", "arrow", "rect", "numbered_rect", "ellipse", "marker", "text", "counter", "pixelate", "callout", "magnify", "blur", "ruler"];
 
 /// The tools that draw filled or outlined (`tool_<id>_fill`).
 pub const FILL_IDS: [&str; 3] = ["rect", "ellipse", "callout"];
@@ -379,6 +347,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             save_path: String::new(),
+            quick_folders: Default::default(),
             save_subfolder: true,
             subfolder_pattern: "%F".into(),
             filename_pattern: "%F_%H-%M".into(),
@@ -410,6 +379,7 @@ impl Default for Config {
             magnifier: true,
             magnifier_square: false,
             accept_on_select: "off".into(),
+            start_tool: "off".into(),
             overlay_hints: true,
             trim_margins: false,
             hdr_screenshots: "tonemap".into(),
@@ -446,23 +416,10 @@ impl Default for Config {
             .iter()
             .map(|s| s.to_string())
             .collect(),
-            upload_client_id: BUILTIN_IMGUR_CLIENT_ID.into(),
-            copy_url_after_upload: true,
-            upload_destination: "imgur".into(),
-            s3_endpoint: String::new(),
-            s3_region: crate::s3::DEFAULT_REGION.into(),
-            s3_bucket: String::new(),
-            s3_access_key_id: String::new(),
-            s3_public_url: String::new(),
-            s3_key_prefix: crate::s3::DEFAULT_PREFIX.into(),
-            s3_path_style: true,
-            upload_recordings: false,
             capture_active_monitor: false,
             snap_windows: true,
             snap_tab_hint: true,
-            check_updates: true,
             download_data: true,
-            skip_version: String::new(),
             renderer: "gdi".into(),
             rec_format: "mp4".into(),
             rec_fps: 30,
@@ -547,7 +504,11 @@ pub fn ensure_config_file() -> std::io::Result<PathBuf> {
             use std::io::Write;
             f.write_all(to_toml(&Config::default()).as_bytes())?;
         }
-        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+            // Also cover opening the file directly (including on macOS).
+            // A broken file must still open in the user's editor.
+            let _ = load_at(&path);
+        }
         Err(e) => return Err(e),
     }
     Ok(path)
@@ -555,15 +516,12 @@ pub fn ensure_config_file() -> std::io::Result<PathBuf> {
 
 pub fn load() -> Config {
     let path = config_path();
-    match std::fs::read_to_string(&path) {
-        Ok(text) => match parse_config(&text) {
-            Ok(cfg) => cfg,
-            Err(e) => {
-                eprintln!("warning: ignoring invalid config {}: {e}", path.display());
-                Config::default()
-            }
-        },
-        Err(_) => Config::default(),
+    match load_at(&path) {
+        Ok(cfg) => cfg.unwrap_or_default(),
+        Err(e) => {
+            eprintln!("warning: ignoring invalid config {}: {e}", path.display());
+            Config::default()
+        }
     }
 }
 
@@ -572,8 +530,24 @@ pub fn load() -> Config {
 /// cannot be read or does not parse. Unlike [`load`] it never falls back
 /// to the defaults, so a caller cannot write them over a broken file.
 pub fn read_at(path: &std::path::Path) -> Result<Option<Config>, String> {
+    read_text(path)?.as_deref().map(parse_config).transpose()
+}
+
+/// App startup and Settings also clean valid old files. Validation and
+/// language lookups use [`read_at`] so they never change anything on disk.
+pub fn load_at(path: &std::path::Path) -> Result<Option<Config>, String> {
+    let Some(text) = read_text(path)? else { return Ok(None) };
+    let (cfg, retired) = parse_document(&text)?;
+    // Re-read under the lock so a concurrent edit survives the migration.
+    if !retired.is_empty() && let Err(e) = edit_top_keys_at(path, &[]) {
+        eprintln!("warning: could not remove obsolete settings from {}: {e}", path.display());
+    }
+    Ok(Some(cfg))
+}
+
+fn read_text(path: &std::path::Path) -> Result<Option<String>, String> {
     match std::fs::read_to_string(path) {
-        Ok(text) => parse_config(&text).map(Some),
+        Ok(text) => Ok(Some(text)),
         // A file where a folder of the path should be: no config there either.
         Err(e) if matches!(e.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Ok(None),
         Err(e) => Err(format!("cannot read it: {e}")),
@@ -602,9 +576,9 @@ pub fn lock_path(path: &std::path::Path) -> std::path::PathBuf {
 /// Run `f`, a read-modify-write of the config file at `path`, holding
 /// the process-wide config mutex and an advisory lock on [`lock_path`]
 /// (`LockFileEx` on Windows, `flock` on Unix, through `File::lock`), so
-/// neither another thread nor another rustshot process (`rustshot
-/// settings`, an update dialog) can write in between. Re-entrant on one
-/// thread (a nested call just runs `f`). Without a lock file (its folder
+/// neither a concurrent edit in Settings nor another process can write
+/// in between. The lock is re-entrant within a single thread, so a
+/// nested call just runs `f`. Without a lock file (its folder
 /// cannot be created) only this process is serialised.
 pub fn with_config_lock<R>(path: &std::path::Path, f: impl FnOnce() -> R) -> R {
     use std::cell::Cell;
@@ -647,42 +621,16 @@ pub fn rewrite_loses(text: &str) -> bool {
     text.lines().map(str::trim).any(|l| !l.is_empty() && !kept.contains(l))
 }
 
-/// "Skip this version": set `skip_version` in the config file at `path`
-/// (normally [`config_path`]), editing only that line (comments, unknown
-/// keys and even an invalid rest of the file stay as they are; a missing
-/// file is created with defaults). Written atomically.
-#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS: no update dialog yet
-pub fn save_skip_version_at(path: &std::path::Path, version: &str) -> std::io::Result<()> {
-    save_top_key_at(path, "skip_version", version)
-}
-
 /// Set the top-level string `key` to `value` in the config file at
-/// `path`, keeping everything else as written (`skip_version`, the Linux
-/// recording encoder chosen in the first-use dialog).
+/// `path`, keeping comments and unrelated entries as written.
+#[cfg(any(target_os = "linux", test))]
 pub fn save_top_key_at(path: &std::path::Path, key: &str, value: &str) -> std::io::Result<()> {
-    with_config_lock(path, || {
-        let text = match std::fs::read_to_string(path) {
-            Ok(t) => t,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => to_toml(&Config::default()),
-            Err(e) => return Err(e),
-        };
-        if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
-            std::fs::create_dir_all(dir)?;
-        }
-        write_atomic(path, with_top_key(&text, key, value).as_bytes())
-    })
+    edit_top_keys_at(path, &[(key.into(), Some(toml_str(value)))])
 }
 
-/// `text` with its top-level `skip_version` line replaced by `version`
-/// (inserted before the first `[table]`, or appended, when absent).
+/// Replace the top-level string, or insert it before the first table.
 #[cfg(test)]
-pub fn with_skip_version(text: &str, version: &str) -> String {
-    with_top_key(text, "skip_version", version)
-}
-
-/// `text` with its top-level `key` line set to the string `value` (see
-/// [`with_skip_version`]).
-pub fn with_top_key(text: &str, key: &str, value: &str) -> String {
+fn with_top_key(text: &str, key: &str, value: &str) -> String {
     with_top_raw(text, key, Some(&toml_str(value)))
 }
 
@@ -761,18 +709,27 @@ pub fn with_top_raw(text: &str, key: &str, raw: Option<&str>) -> String {
 
 /// Set (`Some(raw TOML value)`) or remove (`None`) top-level keys of the
 /// config file at `path`, editing only their lines ([`with_top_raw`]);
-/// written atomically. A missing file is created with the defaults first.
+/// written atomically. Empty edits only remove retired settings from an
+/// existing file. Otherwise a missing file starts with the defaults.
 /// A file that does not parse is left alone (an `InvalidData` error): a
 /// remembered size is never worth touching a file the user is fixing.
 pub fn edit_top_keys_at(path: &std::path::Path, edits: &[(String, Option<String>)]) -> std::io::Result<()> {
     with_config_lock(path, || {
-        let text = match std::fs::read_to_string(path) {
+        let mut text = match std::fs::read_to_string(path) {
             Ok(t) => t,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound && edits.is_empty() => return Ok(()),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => to_toml(&Config::default()),
             Err(e) => return Err(e),
         };
-        if let Err(e) = parse_config(&text) {
-            return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("config.toml does not parse ({e})")));
+        let (_, retired) = parse_document(&text).map_err(|e| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("config.toml does not parse ({e})"))
+        })?;
+        if !retired.is_empty() {
+            text = text.split_inclusive('\n').enumerate()
+                .filter_map(|(i, line)| retired.binary_search(&i).is_err().then_some(line))
+                .collect();
+        } else if edits.is_empty() {
+            return Ok(());
         }
         let out = edits.iter().fold(text, |t, (k, v)| with_top_raw(&t, k, v.as_deref()));
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
@@ -1146,7 +1103,14 @@ pub fn renderer_warning(v: &str) -> Option<String> {
 /// Hand-rolled parser for the flat `key = value` subset of TOML this config
 /// uses: quoted strings, numbers, booleans, and arrays of strings.
 pub fn parse_config(text: &str) -> Result<Config, String> {
+    parse_document(text).map(|(cfg, _)| cfg)
+}
+
+/// Keep only the line numbers of removed options, never their values.
+/// The original text stays intact until the entire file has parsed.
+fn parse_document(text: &str) -> Result<(Config, Vec<usize>), String> {
     let mut cfg = Config::default();
+    let mut retired = Vec::new();
     // Current `[table]`: "" = top level; keys of other tables are ignored.
     let mut table = String::new();
     for (idx, raw) in text.lines().enumerate() {
@@ -1166,6 +1130,10 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
         let bad = |kind: &str, v: &str| format!("line {}: invalid {kind} for '{key}': {v}", idx + 1);
         if table == "shortcuts" {
             let key = if key.starts_with('"') { as_string(key).map_err(|e| bad("key", &e))? } else { key.to_string() };
+            if key == "upload" {
+                retired.push(idx);
+                continue;
+            }
             let v = as_string(val).map_err(|e| bad("string", &e))?;
             cfg.shortcuts.insert(key, v);
             continue;
@@ -1174,6 +1142,10 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
             continue;
         }
         match key {
+            "quick_folders" => {
+                cfg.quick_folders = as_array(val).map_err(|e| bad("array", &e))?
+                    .try_into().map_err(|_| bad("three folders", "expected Personal, Angelswing, Prompts"))?;
+            }
             "save_path" => cfg.save_path = as_string(val).map_err(|e| bad("string", &e))?,
             "filename_pattern" => {
                 cfg.filename_pattern = as_string(val).map_err(|e| bad("string", &e))?
@@ -1205,6 +1177,7 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
             "accept_on_select" => {
                 cfg.accept_on_select = one_of(val, &["off", "copy", "save"]).map_err(|e| bad("value", &e))?
             }
+            "start_tool" => cfg.start_tool = one_of(val, &["off", "rectangle", "number", "numbered_rectangle"]).map_err(|e| bad("value", &e))?,
             "overlay_hints" => cfg.overlay_hints = as_bool(val).map_err(|e| bad("boolean", &e))?,
             "trim_margins" => cfg.trim_margins = as_bool(val).map_err(|e| bad("boolean", &e))?,
             "hdr_screenshots" => cfg.hdr_screenshots = one_of(val, &["tonemap", "keep"]).map_err(|e| bad("value", &e))?,
@@ -1260,9 +1233,6 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
             "redact_kinds" => cfg.redact_kinds = as_string(val).map_err(|e| bad("string", &e))?,
             "redact_style" => cfg.redact_style = one_of(val, &["solid", "blur"]).map_err(|e| bad("value", &e))?,
             "selection_mode" => cfg.selection_mode = one_of(val, &["rect", "freeform"]).map_err(|e| bad("value", &e))?,
-            "upload_client_id" => {
-                cfg.upload_client_id = as_string(val).map_err(|e| bad("string", &e))?
-            }
             "contrast_opacity" => {
                 cfg.contrast_opacity = as_u64(val)
                     .map_err(|e| bad("number", &e))?
@@ -1301,31 +1271,16 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
                     .map_err(|_| bad("number", "out of range"))?
             }
             "user_colors" => cfg.user_colors = as_array(val).map_err(|e| bad("array", &e))?,
-            "upload_destination" => cfg.upload_destination = one_of(val, &["imgur", "s3"]).map_err(|e| bad("value", &e))?,
-            "s3_endpoint" => cfg.s3_endpoint = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_region" => cfg.s3_region = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_bucket" => cfg.s3_bucket = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_access_key_id" => cfg.s3_access_key_id = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_public_url" => cfg.s3_public_url = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_key_prefix" => cfg.s3_key_prefix = as_string(val).map_err(|e| bad("string", &e))?,
-            "s3_path_style" => cfg.s3_path_style = as_bool(val).map_err(|e| bad("boolean", &e))?,
-            "upload_recordings" => cfg.upload_recordings = as_bool(val).map_err(|e| bad("boolean", &e))?,
-            "copy_url_after_upload" => {
-                cfg.copy_url_after_upload =
-                    as_bool(val).map_err(|e| bad("boolean", &e))?
-            }
+            "s3_endpoint" | "s3_region" | "s3_bucket" | "s3_access_key_id" | "s3_public_url"
+            | "s3_key_prefix" | "s3_path_style" | "upload_client_id" | "upload_destination"
+            | "copy_url_after_upload" | "upload_recordings" | "show_upload_button"
+            | "check_updates" | "skip_version" => retired.push(idx),
             "capture_active_monitor" => {
                 cfg.capture_active_monitor = as_bool(val).map_err(|e| bad("boolean", &e))?
             }
             "snap_windows" => cfg.snap_windows = as_bool(val).map_err(|e| bad("boolean", &e))?,
             "snap_tab_hint" => cfg.snap_tab_hint = as_bool(val).map_err(|e| bad("boolean", &e))?,
-            "check_updates" => {
-                cfg.check_updates = as_bool(val).map_err(|e| bad("boolean", &e))?
-            }
             "download_data" => cfg.download_data = as_bool(val).map_err(|e| bad("boolean", &e))?,
-            "skip_version" => {
-                cfg.skip_version = as_string(val).map_err(|e| bad("string", &e))?
-            }
             "renderer" => cfg.renderer = as_string(val).map_err(|e| bad("string", &e))?,
             "rec_format" => cfg.rec_format = one_of(val, &["mp4", "gif"]).map_err(|e| bad("value", &e))?,
             "rec_fps" => cfg.rec_fps = fps_of(val, &[30, 60]).map_err(|e| bad("number", &e))?,
@@ -1408,7 +1363,7 @@ pub fn parse_config(text: &str) -> Result<Config, String> {
             },
         }
     }
-    Ok(cfg)
+    Ok((cfg, retired))
 }
 
 /// Render the config as the same flat TOML subset.
@@ -1419,6 +1374,7 @@ pub fn to_toml(c: &Config) -> String {
     let colors: Vec<String> = c.user_colors.iter().map(|s| q(s)).collect();
     let mut out = format!(
         "save_path = {}\n\
+         quick_folders = [{}]\n\
          save_subfolder = {}\n\
          subfolder_pattern = {}\n\
          filename_pattern = {}\n\
@@ -1445,14 +1401,10 @@ pub fn to_toml(c: &Config) -> String {
          copy_after_capture = {}\n\
          shutter_sound = {}\n\
          user_colors = [{}]\n\
-         upload_client_id = {}\n\
-         copy_url_after_upload = {}\n\
          capture_active_monitor = {}\n\
          snap_windows = {}\n\
          snap_tab_hint = {}\n\
-         check_updates = {}\n\
          download_data = {}\n\
-         skip_version = {}\n\
          renderer = {}\n\
          rec_format = {}\n\
          rec_fps = {}\n\
@@ -1473,6 +1425,7 @@ pub fn to_toml(c: &Config) -> String {
          rec_camera_ring_width = {}\n\
          recent_colors = [{}]\n",
         q(&c.save_path),
+        c.quick_folders.each_ref().map(|p| q(p)).join(", "),
         c.save_subfolder,
         q(&c.subfolder_pattern),
         q(&c.filename_pattern),
@@ -1499,14 +1452,10 @@ pub fn to_toml(c: &Config) -> String {
         c.copy_after_capture,
         c.shutter_sound,
         colors.join(", "),
-        q(&c.upload_client_id),
-        c.copy_url_after_upload,
         c.capture_active_monitor,
         c.snap_windows,
         c.snap_tab_hint,
-        c.check_updates,
         c.download_data,
-        q(&c.skip_version),
         q(&c.renderer),
         q(&c.rec_format),
         c.rec_fps,
@@ -1540,10 +1489,11 @@ pub fn to_toml(c: &Config) -> String {
     out.push_str(&format!("show_thumbnail = {}\n", c.show_thumbnail));
     out.push_str(&format!("language = {}\n", q(&c.language)));
     out.push_str(&format!(
-        "magnifier = {}\nmagnifier_square = {}\naccept_on_select = {}\noverlay_hints = {}\n",
+        "magnifier = {}\nmagnifier_square = {}\naccept_on_select = {}\nstart_tool = {}\noverlay_hints = {}\n",
         c.magnifier,
         c.magnifier_square,
         q(&c.accept_on_select),
+        q(&c.start_tool),
         c.overlay_hints
     ));
     out.push_str(&format!("screenclip_hint = {}\n", c.screenclip_hint));
@@ -1576,18 +1526,6 @@ pub fn to_toml(c: &Config) -> String {
         q(&c.launcher_source),
         c.launcher_delay,
         q(&c.launcher_after)
-    ));
-    out.push_str(&format!(
-        "upload_destination = {}\ns3_endpoint = {}\ns3_region = {}\ns3_bucket = {}\ns3_access_key_id = {}\ns3_public_url = {}\ns3_key_prefix = {}\ns3_path_style = {}\nupload_recordings = {}\n",
-        q(&c.upload_destination),
-        q(&c.s3_endpoint),
-        q(&c.s3_region),
-        q(&c.s3_bucket),
-        q(&c.s3_access_key_id),
-        q(&c.s3_public_url),
-        q(&c.s3_key_prefix),
-        c.s3_path_style,
-        c.upload_recordings
     ));
     out.push_str(&format!(
         "history = {}\nhistory_days = {}\nhistory_max_mb = {}\nhistory_hotkey = {}\nedit_save = {}\n",
@@ -1836,31 +1774,31 @@ oops
     }
 
     #[test]
-    fn skip_version_edits_only_its_line() {
-        let text = "# my config\nsave_format = \"jpg\" # comment\nskip_version = \"0.1.0\"\nunknown = 1\n\n[shortcuts]\nsave = \"Ctrl+S\"\n";
-        let out = with_skip_version(text, "0.1.2");
+    fn save_path_edits_only_its_line() {
+        let text = "# my config\nsave_format = \"jpg\" # comment\nsave_path = \"0.1.0\"\nunknown = 1\n\n[shortcuts]\nsave = \"Ctrl+S\"\n";
+        let out = with_top_key(text, "save_path", "0.1.2");
         assert_eq!(out, text.replace("\"0.1.0\"", "\"0.1.2\""));
         let cfg = parse_config(&out).unwrap();
-        assert_eq!((cfg.skip_version.as_str(), cfg.save_format.as_str()), ("0.1.2", "jpg"));
+        assert_eq!((cfg.save_path.as_str(), cfg.save_format.as_str()), ("0.1.2", "jpg"));
         assert_eq!(cfg.shortcuts.get("save").map(String::as_str), Some("Ctrl+S"));
     }
 
     #[test]
-    fn skip_version_inserted_when_missing() {
+    fn save_path_inserted_when_missing() {
         // Before the first table (a key after it would belong to the table).
-        let out = with_skip_version("theme = \"dark\"\n[shortcuts]\nundo = \"Z\"\n", "0.1.2");
-        assert_eq!(out, "theme = \"dark\"\nskip_version = \"0.1.2\"\n\n[shortcuts]\nundo = \"Z\"\n");
-        assert_eq!(parse_config(&out).unwrap().skip_version, "0.1.2");
+        let out = with_top_key("theme = \"dark\"\n[shortcuts]\nundo = \"Z\"\n", "save_path", "0.1.2");
+        assert_eq!(out, "theme = \"dark\"\nsave_path = \"0.1.2\"\n\n[shortcuts]\nundo = \"Z\"\n");
+        assert_eq!(parse_config(&out).unwrap().save_path, "0.1.2");
         // Appended; a missing final newline is supplied; CRLF kept.
-        assert_eq!(with_skip_version("theme = \"dark\"", "1.0.0"), "theme = \"dark\"\nskip_version = \"1.0.0\"\n");
-        assert_eq!(with_skip_version("a = 1\r\n", "1.0.0"), "a = 1\r\nskip_version = \"1.0.0\"\r\n");
-        assert_eq!(with_skip_version("", "1.0.0"), "skip_version = \"1.0.0\"\n");
-        // A `skip_version` inside a table is not the top-level key.
-        let t = "[other]\nskip_version = \"x\"\n";
-        assert_eq!(with_skip_version(t, "2.0.0"), format!("skip_version = \"2.0.0\"\n\n{t}"));
+        assert_eq!(with_top_key("theme = \"dark\"", "save_path", "1.0.0"), "theme = \"dark\"\nsave_path = \"1.0.0\"\n");
+        assert_eq!(with_top_key("a = 1\r\n", "save_path", "1.0.0"), "a = 1\r\nsave_path = \"1.0.0\"\r\n");
+        assert_eq!(with_top_key("", "save_path", "1.0.0"), "save_path = \"1.0.0\"\n");
+        // A `save_path` inside a table is not the top-level key.
+        let t = "[other]\nsave_path = \"x\"\n";
+        assert_eq!(with_top_key(t, "save_path", "2.0.0"), format!("save_path = \"2.0.0\"\n\n{t}"));
         // Duplicates collapse to one line; a commented-out key is left alone.
-        let d = with_skip_version("# skip_version = \"0\"\nskip_version = \"a\"\nskip_version = \"b\"\n", "3.0.0");
-        assert_eq!(d, "# skip_version = \"0\"\nskip_version = \"3.0.0\"\n");
+        let d = with_top_key("# save_path = \"0\"\nsave_path = \"a\"\nsave_path = \"b\"\n", "save_path", "3.0.0");
+        assert_eq!(d, "# save_path = \"0\"\nsave_path = \"3.0.0\"\n");
     }
 
     fn scratch(tag: &str) -> PathBuf {
@@ -2000,18 +1938,18 @@ oops
     }
 
     #[test]
-    fn save_skip_version_edits_the_file_in_place() {
+    fn save_top_key_edits_the_file_in_place() {
         let dir = scratch("skip");
         let p = dir.join("config.toml");
         std::fs::write(&p, "# mine
 theme = \"dark\"
-skip_version = \"0.1.0\"
+save_path = \"0.1.0\"
 bogus = 1
 ").unwrap();
-        save_skip_version_at(&p, "9.9.9").unwrap();
+        save_top_key_at(&p, "save_path", "9.9.9").unwrap();
         assert_eq!(std::fs::read_to_string(&p).unwrap(), "# mine
 theme = \"dark\"
-skip_version = \"9.9.9\"
+save_path = \"9.9.9\"
 bogus = 1
 ");
         assert_eq!(only(&dir), ["config.toml"]);
@@ -2019,16 +1957,16 @@ bogus = 1
     }
 
     #[test]
-    fn save_skip_version_creates_a_missing_file() {
+    fn save_top_key_creates_a_missing_file() {
         let dir = scratch("skip-missing");
         let p = dir.join("sub").join("config.toml");
-        save_skip_version_at(&p, "9.9.9").unwrap();
+        save_top_key_at(&p, "save_path", "9.9.9").unwrap();
         let cfg = parse_config(&std::fs::read_to_string(&p).unwrap()).unwrap();
-        assert_eq!(cfg.skip_version, "9.9.9");
+        assert_eq!(cfg.save_path, "9.9.9");
         assert_eq!(cfg.save_format, Config::default().save_format, "the rest are defaults");
         assert_eq!(only(&dir.join("sub")), ["config.toml"]);
         // A path that cannot be a file reports the error.
-        assert!(save_skip_version_at(&dir, "1.0.0").is_err());
+        assert!(save_top_key_at(&dir, "save_path", "1.0.0").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -2039,6 +1977,7 @@ bogus = 1
         let cfg = Config {
             save_format: "jpg".into(),
             jpeg_quality: 70,
+            quick_folders: ["D:\\a,b".into(), "C:\\Shots\\旅".into(), String::new()],
             save_path: "D:\\shots \"x\"".into(),
             shortcuts: [("save".to_string(), "Ctrl+Alt+S".to_string())].into_iter().collect(),
             ..Config::default()
@@ -2048,6 +1987,7 @@ bogus = 1
         let back = parse_config(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!(to_toml(&back), to_toml(&cfg), "every value survives");
         assert_eq!(back.save_path, cfg.save_path);
+        assert_eq!(back.quick_folders, cfg.quick_folders);
         assert_eq!(only(&dir.join("sub")), ["config.toml"], "no temp file left");
         // An unwritable target fails without touching anything.
         assert!(save_at(&dir, &cfg).is_err());
@@ -2158,13 +2098,7 @@ bogus = 1
         assert_eq!(back.draw_thickness, 3.0);
         assert_eq!(back.contrast_opacity, 148);
         assert_eq!(back.user_colors.len(), 10);
-        assert!(back.copy_url_after_upload);
-        assert!(back.check_updates);
-        let off = to_toml(&Config { check_updates: false, ..Config::default() });
-        assert!(!parse_config(&off).unwrap().check_updates);
-        assert_eq!(back.skip_version, "");
-        let skip = to_toml(&Config { skip_version: "0.1.2".into(), ..Config::default() });
-        assert_eq!(parse_config(&skip).unwrap().skip_version, "0.1.2");
+        assert!(!text.contains("upload") && !text.contains("s3_") && !text.contains("check_updates"));
         assert_eq!(back.renderer, "gdi");
         let sw = to_toml(&Config { renderer: "software".into(), ..Config::default() });
         assert_eq!(parse_config(&sw).unwrap().renderer, "software");
@@ -2327,6 +2261,45 @@ record_hotkey = \"Ctrl+Shift+R\"
     }
 
     #[test]
+    fn retired_settings_are_removed_without_reformatting_the_file() {
+        let dir = scratch("retired");
+        let p = dir.join("config.toml");
+        let retired = concat!(
+            "check_updates = true\ncopy_url_after_upload = 1\ns3_access_key_id = \"old-id\"\n",
+            "  s3_bucket = \"photos\" # old\ns3_endpoint = \"\"\ns3_key_prefix = \"%Y/\"\n",
+            "s3_path_style = true\ns3_public_url = \"\"\ns3_region = \"auto\"\n",
+            "show_upload_button = false\nskip_version = \"\"\nupload_client_id = \"abc\"\n",
+            "upload_destination = \"imgur\"\nupload_recordings = false\ns3_bucket = \"duplicate\"\n",
+        );
+        let keep = "# mine\r\nui_color = \"#123456\" # custom\r\nunknown = 12\r\n";
+        let tables = "[shortcuts]\r\nsave = \"Ctrl+S\"\r\n[other]\r\ns3_bucket = \"unrelated\"";
+        let old = format!("{keep}{retired}{}", tables.replace("save =", "\"upload\" = \"Ctrl+U\"\r\nsave ="));
+        let clean = format!("{keep}{tables}");
+        let cfg = parse_config(&old).unwrap();
+        assert_eq!(cfg, parse_config(&clean).unwrap());
+        assert!(!format!("{cfg:?}").contains("old-id"));
+        assert!(!to_toml(&cfg).contains("upload"));
+        assert!(!to_toml(&cfg).contains("s3_"));
+        std::fs::write(&p, &old).unwrap();
+        assert_eq!(read_at(&p).unwrap().as_ref(), Some(&cfg));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), old);
+        assert_eq!(load_at(&p).unwrap(), Some(cfg));
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), clean);
+        let before = std::fs::metadata(&p).unwrap().modified().unwrap();
+        load_at(&p).unwrap();
+        assert_eq!(std::fs::metadata(&p).unwrap().modified().unwrap(), before);
+        // Remembering one setting also cleans a file changed outside the app.
+        std::fs::write(&p, &old).unwrap();
+        edit_top_keys_at(&p, &[("ui_color".into(), None)]).unwrap();
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), clean.replace("ui_color = \"#123456\" # custom\r\n", ""));
+        let broken = format!("{retired}theme = 1\n");
+        std::fs::write(&p, &broken).unwrap();
+        assert!(load_at(&p).is_err());
+        assert_eq!(std::fs::read_to_string(&p).unwrap(), broken);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
     fn parses_comments_and_escapes() {
         let text = concat!(
             "# full-line comment\n",
@@ -2344,7 +2317,7 @@ record_hotkey = \"Ctrl+Shift+R\"
     #[test]
     fn rejects_bad_values() {
         assert!(parse_config("draw_thickness = \"x\"").is_err());
-        assert!(parse_config("copy_url_after_upload = 1").is_err());
+        assert!(parse_config("copy_after_capture = 1").is_err());
         assert!(parse_config("contrast_opacity = 999").is_err());
         assert!(parse_config("not a assignment").is_err());
         assert!(parse_config("save_format = \"gif\"").is_err());
@@ -2762,8 +2735,8 @@ record_hotkey = \"Ctrl+Shift+R\"
         h.join().unwrap();
         assert!(std::fs::read_to_string(&p).unwrap().contains("tool_line_size = 5"));
         // Re-entrant on one thread: a nested write does not deadlock.
-        with_config_lock(&p, || save_top_key_at(&p, "skip_version", "1.2.3").unwrap());
-        assert_eq!(parse_config(&std::fs::read_to_string(&p).unwrap()).unwrap().skip_version, "1.2.3");
+        with_config_lock(&p, || save_top_key_at(&p, "save_path", "1.2.3").unwrap());
+        assert_eq!(parse_config(&std::fs::read_to_string(&p).unwrap()).unwrap().save_path, "1.2.3");
         drop(other);
         let _ = std::fs::remove_dir_all(&dir);
     }

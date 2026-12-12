@@ -1,7 +1,5 @@
-//! Work this process runs on threads of its own (an Edit or History
-//! window's upload, Save As, Save to Desktop, Open with, Copy text, an
-//! upload's delete): counted, so a run that quits once nothing is left
-//! (on demand, or a daemon whose tray icon was turned off) waits for it.
+//! Wait for local file and clipboard workers when exiting an on-demand
+//! capture or turning off the tray icon.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 

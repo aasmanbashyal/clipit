@@ -124,6 +124,12 @@ impl Orient {
                     *q = p(*q);
                 }
             }
+            Obj::NumberedRect { r: q, badge, n, width, .. } => {
+                *q = r(*q);
+                let (w, h) = self.size(size);
+                let area = FRect { x: 0.0, y: 0.0, w: w as f32, h: h as f32 };
+                *badge = crate::objects::numbered::badge_rect(*q, *n, *width, area);
+            }
             Obj::Rect { r: q, .. }
             | Obj::Ellipse { r: q, .. }
             | Obj::RectFill { r: q, .. }

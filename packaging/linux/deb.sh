@@ -40,11 +40,10 @@ Maintainer: PowerNapps <noreply@github.com>
 Depends: libx11-6, libxrandr2, libxext6, libxfixes3
 Recommends: ffmpeg, libpulse0, pulseaudio-utils, libpipewire-0.3-0t64 | libpipewire-0.3-0, libopus0, bzip2, curl
 Installed-Size: $(du -sk "$stage/usr" | cut -f1)
-Description: screenshot tool with annotation and upload
- Rustshot captures the screen or a region, lets you annotate the
- shot (arrows, text, shapes, marker, blur), then saves it, copies
- it to the clipboard or uploads it to imgur. Global hotkeys are
- provided by the background daemon.
+Description: screenshot tool with annotations and quick save
+ Rustshot captures the screen or a region. Add arrows, text, numbered
+ rectangles or blur, then save to a chosen folder or copy the result
+ to the clipboard. The tray app provides global hotkeys.
 EOF
 
 mkdir -p dist

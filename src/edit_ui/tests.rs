@@ -110,10 +110,10 @@ fn a_cancelled_save_as_keeps_the_edits_unsaved() {
     let rect = Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 };
     w.e.canvas.edit_mut_for_tests().push(rect.clone());
     let objs = w.e.canvas.objects().to_vec();
-    let cancelled = crate::export::ExportResult { messages: vec![], error: true, done: vec![], upload: None };
+    let cancelled = crate::export::ExportResult { messages: vec![], error: true, done: vec![] };
     w.apply_done_for_tests(cancelled, true, objs.clone());
     assert!(w.e.canvas.unsaved(), "cancelled: still unsaved");
-    let failed = crate::export::ExportResult { messages: vec![], error: true, done: vec![crate::export::Done::Failed("Save", "disk full".into())], upload: None };
+    let failed = crate::export::ExportResult { messages: vec![], error: true, done: vec![crate::export::Done::Failed("Save", "disk full".into())] };
     w.apply_done_for_tests(failed, true, objs.clone());
     assert!(w.e.canvas.unsaved(), "failed: still unsaved");
     at(&mut w, Ev::Close);
@@ -122,12 +122,12 @@ fn a_cancelled_save_as_keeps_the_edits_unsaved() {
     // Written: saved as of when it started (a later edit stays unsaved).
     let out = r.0.join("elsewhere.png");
     std::fs::write(&out, b"png").unwrap();
-    let ok = crate::export::ExportResult { messages: vec![], error: false, done: vec![crate::export::Done::Saved(out.clone())], upload: None };
+    let ok = crate::export::ExportResult { messages: vec![], error: false, done: vec![crate::export::Done::Saved(out.clone())] };
     w.apply_done_for_tests(ok, true, objs.clone());
     assert!(!w.e.canvas.unsaved());
     assert_eq!(w.e.entry.meta.saved.as_deref(), Some(out.as_path()), "the entry is refreshed");
     w.e.canvas.edit_mut_for_tests().push(rect);
-    w.apply_done_for_tests(crate::export::ExportResult { messages: vec![], error: false, done: vec![crate::export::Done::Saved(out)], upload: None }, true, objs);
+    w.apply_done_for_tests(crate::export::ExportResult { messages: vec![], error: false, done: vec![crate::export::Done::Saved(out)] }, true, objs);
     assert!(w.e.canvas.unsaved(), "the objects added after it are not saved");
 }
 
@@ -1031,9 +1031,10 @@ fn toolbar_fits_at_the_minimum_width() {
                         let apart = r.x1() <= zoom.x + 0.5 || r.x >= zoom.x1() - 0.5 || r.y1() <= zoom.y + 0.5 || r.y >= zoom.y1() - 0.5;
                         assert!(apart, "{at}: {icon} at {r:?} under the zoom control at {zoom:?}");
                     }
-                    for a in ["save", "copy", "cloud"] {
+                    for a in ["save", "copy"] {
                         assert!(buttons.iter().any(|(i, _)| *i == a), "{at}: {a}");
                     }
+                    assert!(w.e.canvas.button("cloud").is_none(), "{at}: no upload action");
                     let menu = w.e.canvas.button("chevron");
                     let as_buttons = w.e.canvas.button("save-as").is_some() && w.e.canvas.button("save-desktop").is_some();
                     assert!(menu.is_some() || as_buttons, "{at}: Save As and Save to Desktop are somewhere");

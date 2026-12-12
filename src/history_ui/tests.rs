@@ -65,7 +65,6 @@ pub(crate) fn fixture(tag: &str) -> (TempRoot, Store) {
             edited,
             duration_ms: if kind == Kind::Shot { 0 } else { 42_000 },
             saved: Some(PathBuf::from(format!("/home/u/Pictures/rustshot/{:04}-{:02}-{:02}_{:02}-{:02}.png", t.0, t.1, t.2, t.3, t.4))),
-            uploaded: (title == "#design-review").then(|| "https://rs.sh/a8Kq2".into()),
             ..Meta::default()
         };
         if kind == Kind::Shot {
@@ -476,90 +475,26 @@ fn thumbnails_are_bounded_and_follow_edits() {
     assert_ne!(h.thumb_of(&id).unwrap().as_raw(), before.as_raw(), "the new one");
 }
 
-/// Give the board's uploaded capture a kept deletehash (its record).
-fn with_record(st: &Store) -> String {
-    let e = st.list().into_iter().find(|e| e.meta.uploaded.is_some()).expect("an uploaded capture");
-    st.update(&e.id, |m| {
-        m.upload = Some(crate::uploads::Info { deletehash: crate::uploads::Secret::new("dhKq2"), time: 1, kind: crate::uploads::UpKind::Image, thumb: None, s3: None })
-    })
-    .unwrap();
-    e.id
-}
-
-/// "Uploaded" keeps the captures with a link; their cards' ⋯ menu adds
-/// Copy link, and Delete upload… once the deletehash is kept.
 #[test]
-fn uploaded_filter_and_card_menu() {
-    let (_r, st) = fixture("uploaded");
-    let mut h = history(&st);
-    h.filter = Filter::Uploaded;
-    let shown: Vec<String> = h.shown().iter().map(|(i, _)| history::title(&h.entries[*i].meta)).collect();
-    assert_eq!(shown, ["Slack \u{2014} #design-review"]);
-    assert_eq!(h.groups().len(), 1);
-    assert_eq!((draw::FILTERS[3].0, draw::FILTERS[3].1.get()), (Filter::Uploaded, "Uploaded"));
-    let up = h.entries.iter().find(|e| e.meta.uploaded.is_some()).unwrap().clone();
-    let plain = h.entries.iter().find(|e| e.meta.uploaded.is_none() && !e.meta.kind.is_recording()).unwrap().clone();
+fn card_menus_and_filters_are_local() {
+    let (_r, st) = fixture("menus");
+    let h = history(&st);
+    assert_eq!(draw::FILTERS.map(|(f, _)| f), [Filter::All, Filter::Shots, Filter::Recordings]);
+    let plain = h.entries.iter().find(|e| !e.meta.kind.is_recording()).unwrap().clone();
     let rec = h.entries.iter().find(|e| e.meta.kind.is_recording()).unwrap().clone();
     use draw::MenuAct as M;
     // Share after Open with where the OS has a share sheet (not Linux).
-    let acts = |e: &crate::history::Entry| -> Vec<M> { draw::card_acts(&h, e).into_iter().filter(|a| *a != M::Share).collect() };
-    for e in [&plain, &rec, &up] {
-        let all = draw::card_acts(&h, e);
+    let acts = |e: &crate::history::Entry| -> Vec<M> { draw::card_acts(e).into_iter().filter(|a| *a != M::Share).collect() };
+    for e in [&plain, &rec] {
+        let all = draw::card_acts(e);
         let ow = all.iter().position(|a| *a == M::OpenWith).unwrap();
         assert_eq!(all.get(ow + 1) == Some(&M::Share), crate::share::supported(), "{all:?}");
     }
     assert_eq!(acts(&plain), [M::SaveAs, M::OpenWith, M::ShowInFolder, M::CopyPath, M::Delete]);
     assert_eq!(acts(&rec), [M::OpenWith, M::ShowInFolder, M::CopyPath, M::Delete]);
-    // Uploaded before records were kept: no deletehash, no delete.
-    assert_eq!(acts(&up), [M::SaveAs, M::OpenWith, M::ShowInFolder, M::CopyPath, M::CopyLink, M::Delete]);
-    with_record(&st);
-    h.reload();
-    let up = h.entry(&up.id).unwrap().clone();
-    let acts = |e: &crate::history::Entry| -> Vec<M> { draw::card_acts(&h, e).into_iter().filter(|a| *a != M::Share).collect() };
-    assert_eq!(acts(&up), [M::SaveAs, M::OpenWith, M::ShowInFolder, M::CopyPath, M::CopyLink, M::DeleteUpload, M::Delete]);
-    assert_eq!(M::Share.label(), "Share\u{2026}");
-    assert_eq!(M::DeleteUpload.label(), "Delete upload\u{2026}");
-    assert_eq!(M::OpenWith.label(), "Open with\u{2026}");
 }
 
-/// Delete upload… asks first; its button deletes (a fake Imgur):
-/// the link and record go and the toast says so; a failure says why and
-/// keeps them.
-#[test]
-fn deleting_an_upload_asks_then_deletes() {
-    let (_r, st) = fixture("unupload");
-    let id = with_record(&st);
-    let mut h = history(&st);
-    h.ask_unupload = Some(id.clone());
-    assert!(h.asking());
-    let (title, para, check, ok) = h.dialog_texts();
-    assert_eq!((title.as_str(), check, ok), ("Delete upload?", None, "Delete upload"));
-    assert!(para.starts_with("rs.sh/a8Kq2 stops working"), "{para}");
-    assert_eq!(h.dialog_ok(), [Act::DeleteUpload(id.clone())]);
-    assert!(!h.asking());
-    h.ask_unupload = Some(id.clone());
-    assert!(h.escape() && h.ask_unupload.is_none(), "Esc answers no");
-
-    let no_s3 = |_: &crate::s3::Object| -> Result<(), String> { panic!("an Imgur upload") };
-    let refused = |_: &str, _: &str, _: &[(&str, &str)]| Ok((403, r#"{"data":{"error":"Permission denied"},"success":false}"#.to_string()));
-    let d = delete_upload(&st, &id, "cid", &refused, &no_s3);
-    assert_eq!((d.text.as_str(), d.kind), ("Couldn't delete from Imgur: Permission denied", crate::editor::style::ToastKind::Error));
-    assert!(st.get(&id).unwrap().meta.uploaded.is_some(), "kept after a failure");
-
-    let asked = std::cell::RefCell::new(String::new());
-    let ok_http = |h: &str, p: &str, _: &[(&str, &str)]| {
-        *asked.borrow_mut() = format!("{h}{p}");
-        Ok((200, r#"{"data":true,"success":true,"status":200}"#.to_string()))
-    };
-    let d = delete_upload(&st, &id, "cid", &ok_http, &no_s3);
-    assert_eq!((d.text.as_str(), d.changed), ("Deleted from Imgur", true));
-    assert_eq!(*asked.borrow(), "api.imgur.com/3/image/dhKq2");
-    let m = st.get(&id).unwrap().meta;
-    assert_eq!((m.uploaded, m.upload), (None, None));
-    assert!(delete_upload(&st, &id, "cid", &ok_http, &no_s3).text.contains("no upload"), "nothing left to delete");
-}
-
-/// The header still fits at the smallest window with the fourth filter.
+/// The header fits at the smallest window size.
 #[test]
 fn the_header_fits_at_the_minimum_width() {
     let (_r, st) = fixture("header");
@@ -705,36 +640,6 @@ fn share_hands_the_file() {
         assert_eq!(acts, [Act::Share(e.id)]);
     } else {
         assert!(acts.is_empty(), "{acts:?}");
-    }
-}
-
-#[test]
-fn preview_history_upload_pngs() {
-    for (tn, th) in [("dark", DARK), ("light", LIGHT)] {
-        let (_r, st) = fixture(&format!("pv-up-{tn}"));
-        let id = with_record(&st);
-        // The Uploaded filter, the card's badge and its menu.
-        let mut h = history(&st);
-        h.filter = Filter::Uploaded;
-        h.menu = Some(Menu::Card(id.clone()));
-        let (img, _) = render(&mut h, &th, 960, 640, 1.0, &Input::default());
-        crate::ui::preview::save(&format!("history-uploaded-menu-{tn}.png"), &img);
-        // All, with the badge among the others; the list's cloud.
-        let mut h = history(&st);
-        let (img, _) = render(&mut h, &th, 960, 640, 1.0, &Input::default());
-        crate::ui::preview::save(&format!("history-uploaded-badge-{tn}.png"), &img);
-        h.view = View::List;
-        let (img, _) = render(&mut h, &th, 960, 640, 1.0, &Input::default());
-        crate::ui::preview::save(&format!("history-uploaded-list-{tn}.png"), &img);
-        // The question.
-        let mut h = history(&st);
-        h.ask_unupload = Some(id);
-        let (img, _) = render(&mut h, &th, 960, 640, 1.0, &Input::default());
-        crate::ui::preview::save(&format!("history-unupload-{tn}.png"), &img);
-        // The smallest window.
-        let mut h = history(&st);
-        let (img, _) = render(&mut h, &th, MIN.0, MIN.1, 1.0, &Input::default());
-        crate::ui::preview::save(&format!("history-min-{tn}.png"), &img);
     }
 }
 

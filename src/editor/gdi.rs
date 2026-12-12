@@ -202,6 +202,9 @@ impl GdiScreen {
             let _ = ReleaseDC(None, screen);
             r.map_err(|e| anyhow!("screen blit failed: {e}"))?;
         }
+        if let Some(filter) = crate::capture::color::Correction::current() {
+            s.map_plain(s.plain.dc, |row| filter.apply(row))?;
+        }
         // HDR monitors: their part read in FP16 and tone-mapped instead.
         for (r, px) in crate::hdr::win::grab((origin.0, origin.1, size.0, size.1)) {
             s.put((r.0 - origin.0, r.1 - origin.1), &px);
@@ -309,26 +312,32 @@ impl GdiScreen {
         let (w, h) = (self.size.0 as i32, self.size.1 as i32);
         let dimmed = MemBmp::ddb(w, h)?;
         let dm = Dimmer::new(bgra(self.dim));
-        {
-            let mut sc = self.scratch.borrow_mut();
-            for y0 in (0..h).step_by(BAND as usize) {
-                let bh = BAND.min(h - y0);
-                unsafe {
-                    BitBlt(sc.m.dc, 0, 0, w, bh, Some(self.plain.dc), 0, y0, SRCCOPY)
-                        .map_err(|e| anyhow!("blit failed: {e}"))?;
-                    let _ = GdiFlush();
-                }
-                for i in 0..bh {
-                    dm.apply(sc.row(i, w as usize), 1);
-                }
-                unsafe {
-                    BitBlt(dimmed.dc, 0, y0, w, bh, Some(sc.m.dc), 0, 0, SRCCOPY)
-                        .map_err(|e| anyhow!("blit failed: {e}"))?;
-                }
-            }
-        }
+        self.map_plain(dimmed.dc, |row| dm.apply(row, 1))?;
         self.dimmed = Some(dimmed);
         Ok(self)
+    }
+
+    /// Transform the captured bitmap in bounded bands. The destination
+    /// can be the same bitmap (color correction) or the dimmed copy.
+    fn map_plain(&self, dest: HDC, apply: impl Fn(&mut [u8])) -> Result<()> {
+        let (w, h) = (self.size.0 as i32, self.size.1 as i32);
+        let mut sc = self.scratch.borrow_mut();
+        for y0 in (0..h).step_by(BAND as usize) {
+            let bh = BAND.min(h - y0);
+            unsafe {
+                BitBlt(sc.m.dc, 0, 0, w, bh, Some(self.plain.dc), 0, y0, SRCCOPY)
+                    .map_err(|e| anyhow!("blit failed: {e}"))?;
+                let _ = GdiFlush();
+            }
+            for i in 0..bh {
+                apply(sc.row(i, w as usize));
+            }
+            unsafe {
+                BitBlt(dest, 0, y0, w, bh, Some(sc.m.dc), 0, 0, SRCCOPY)
+                    .map_err(|e| anyhow!("blit failed: {e}"))?;
+            }
+        }
+        Ok(())
     }
 
     /// Copy rect `r` of the bitmap in `src` into `out` (BGRA; row `i` at

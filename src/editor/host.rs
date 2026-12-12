@@ -73,10 +73,10 @@ pub enum Request {
     Save,
     SaveAs,
     SaveDesktop,
+    QuickSave(crate::export::QuickFolder),
     OpenWith,
     Share,
     Copy,
-    Upload,
     Pin,
     CopyText,
     /// Read the QR codes in the picture.
@@ -330,7 +330,7 @@ impl Canvas {
 
     /// [`Self::export`] before the resize and the canvas (what Copy text reads).
     pub fn export_picture(&mut self) -> PixBuf {
-        if self.e.dirty || self.e.spots_stale() {
+        if self.e.dirty || self.e.area_stale() {
             let d = self.e.rebuild();
             self.cache_damage(d);
         }
@@ -646,10 +646,10 @@ impl Canvas {
             tasks.first().map(|t| match t {
                 Task::Save { ask: true, .. } => Request::SaveAs,
                 Task::Save { .. } => Request::Save,
+                Task::QuickSave(folder) => Request::QuickSave(*folder),
                 Task::SaveDesktop => Request::SaveDesktop,
                 Task::OpenWith => Request::OpenWith,
                 Task::Share => Request::Share,
-                Task::Upload => Request::Upload,
                 Task::Pin => Request::Pin,
                 Task::Text => Request::CopyText,
                 Task::Qr => Request::ReadQr,
@@ -871,11 +871,12 @@ impl Canvas {
         // drag moves stay out of the bake meanwhile (drawn over it in
         // window px, baked again on release): a move costs no re-bake.
         let drag = self.dragged();
-        if self.e.dirty || self.e.spots_stale() || drag != self.bake_excl {
+        if self.e.dirty || self.e.area_stale() || drag != self.bake_excl {
             let _p = crate::perf::span(crate::perf::K::Bake);
             let d = if drag.is_empty() {
                 self.e.rebuild()
             } else {
+                self.e.fit_badges();
                 let keep: Vec<Obj> = self.e.objects.iter().enumerate().filter(|(i, _)| !drag.contains(i)).map(|(_, o)| o.clone()).collect();
                 let all = std::mem::replace(&mut self.e.objects, keep);
                 let d = self.e.rebuild();
@@ -1178,6 +1179,7 @@ impl Canvas {
             color: e.sel_color().unwrap_or_else(|| e.color()),
             value: &value,
             ptool: cur,
+            next_counter: if matches!(cur, Tool::Counter | Tool::NumberedRect) { e.next_counter() } else { 1 },
             size: e.mem.size(cur),
             fill: e.mem.fill(cur),
             pop_k: e.mo.pop.value(now),
@@ -1331,6 +1333,9 @@ pub fn view_obj(o: &Obj, v: &View) -> Obj {
         Obj::Arrow { a, b, color, width } => Obj::Arrow { a: p(a), b: p(b), color: *color, width: width * z },
         Obj::Marker { a, b, color, width } => Obj::Marker { a: p(a), b: p(b), color: *color, width: width * z },
         Obj::Rect { r: q, color, width } => Obj::Rect { r: r(q), color: *color, width: width * z },
+        Obj::NumberedRect { r: q, badge, n, color, width } => Obj::NumberedRect {
+            r: r(q), badge: r(badge), n: *n, color: *color, width: width * z,
+        },
         Obj::RectFill { r: q, color, width } => Obj::RectFill { r: r(q), color: *color, width: width * z },
         Obj::Ellipse { r: q, color, width } => Obj::Ellipse { r: r(q), color: *color, width: width * z },
         Obj::EllipseFill { r: q, color, width } => Obj::EllipseFill { r: r(q), color: *color, width: width * z },

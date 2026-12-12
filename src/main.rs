@@ -29,11 +29,9 @@ mod edit_ui;
 mod hotkey;
 mod icon_path;
 mod imgedit;
-mod imgur;
+mod base64;
 mod instance;
 mod keymap;
-// Secrets in the OS credential store (the S3 secret access key).
-mod keystore;
 // The capture launcher (tray "Capture…", `rustshot launcher`) and its delay.
 mod launcher;
 // Blocks, delegate classes and dispatch for the macOS recorder; the block
@@ -49,8 +47,6 @@ mod package_win;
 mod open_with;
 mod perf;
 // Pin to screen: the selection as an always-on-top window.
-// Random bytes from the OS CSPRNG (S3 object keys, retry jitter).
-mod osrand;
 mod pin;
 mod pixbuf;
 mod pngfile;
@@ -67,13 +63,9 @@ mod raster;
 #[cfg_attr(not(windows), allow(dead_code))]
 mod rec;
 mod rec_ui;
-// Recording uploads behind the toast's Copy link (started at Stop when set).
-mod rec_upload;
 // Win+Shift+S / Print Screen as `ms-screenclip:` handler (Windows); the
 // URI parsing is tested everywhere.
 mod screenclip_win;
-// S3-compatible uploads (Amazon S3, Cloudflare R2): SigV4 by hand.
-mod s3;
 // Scrolling capture: scroll the window under a region and stitch it.
 mod scroll;
 mod settings_ui;
@@ -103,21 +95,18 @@ mod ui;
 mod uitext;
 mod uifb;
 mod uisize;
-mod update;
-mod update_install;
-mod update_ui;
-// Imgur upload records (links, deletehashes) and deleting uploads.
-mod uploads;
+mod installation;
+mod release_data;
 mod wind;
 
 use anyhow::{anyhow, bail, Result};
 use capture::Shot;
 use config::Config;
-use editor::{Pending, RunKind, UploadSlot};
+use editor::{Pending, RunKind};
 use export::Task;
 use std::path::PathBuf;
 use std::sync::atomic::AtomicI32;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::Duration;
 
 enum Cmd {
@@ -131,13 +120,9 @@ enum Cmd {
         args: CaptureArgs,
     },
     /// Run in the background and wait for the global capture hotkey.
-    /// `after_update`: started by an in-app update (hidden `--after-update`):
-    /// never signal a still-running old daemon. `force` (`--force`): run
-    /// even with the tray icon off (Windows: no background process then).
+    /// `--force` runs even with the tray icon off on Windows.
     /// `plain`: started with no command at all (the Start menu, the exe).
-    Daemon { after_update: bool, force: bool, plain: bool },
-    /// Check for a newer release and open its download page.
-    Update,
+    Daemon { force: bool, plain: bool },
     /// List the data files and where each is (`--fetch`: download the
     /// missing ones now).
     Data { fetch: bool },
@@ -170,8 +155,6 @@ struct CaptureArgs {
     raw: bool,
     /// --geometry: print the capture geometry as WxH+X+Y to stdout.
     geometry: bool,
-    /// --upload: upload to Imgur and print the URL.
-    upload: bool,
     /// -d, --delay: delay before capturing, in milliseconds.
     delay: u32,
     /// -f, --filename: filename pattern override for saving (e.g. "%F_shot").
@@ -183,7 +166,7 @@ struct CaptureArgs {
     /// --edit: show the editor (default for gui, opt-in for full/screen).
     edit: bool,
     /// --accept-on-select: a region drawn (or a window clicked) is
-    /// exported at once (copied, or the --path/--clip/--upload tasks).
+    /// exported at once (copied, or the --path/--clip tasks).
     accept_on_select: bool,
 }
 
@@ -194,7 +177,7 @@ enum Parsed {
 }
 
 const HELP: &str = "\
-Rustshot: tiny yet powerful, beautiful, open-source and cross-platform tool for screenshots, editing and video capture
+Rustshot: capture, annotate and record the screen
 
 Usage: rustshot [COMMAND] [OPTIONS]
 
@@ -206,7 +189,6 @@ Commands:
             launching again while it runs triggers a capture). Windows, with the
             tray icon off: nothing runs in the background (a plain launch opens
             Settings); --force runs it anyway
-  update    Check for a newer release and open its download page
   data      List the data files (blur model, languages): where each is, or which file
             to download from where (--fetch: download what is missing now)
   settings  Open the Settings window
@@ -225,14 +207,13 @@ Options (gui/full/screen):
   -c, --clip             Copy the capture to the clipboard
       --raw              Write raw PNG bytes to stdout
       --geometry         Print the capture geometry as WxH+X+Y to stdout
-      --upload           Upload to Imgur and print the URL
   -d, --delay <MS>       Delay before capturing, in milliseconds (default 0)
   -f, --filename <PAT>   Filename pattern override (e.g. \"%F_shot\")
       --region <SPEC>    Region: WxH+X+Y (virtual-screen coords), \"all\", or \"screenN\"
       --noedit           Capture without showing the editor (gui)
       --edit             Show the editor (full/screen)
       --accept-on-select Export as soon as a region is drawn (copy, or the
-                         --path/--clip/--upload tasks); Alt on release skips it
+                         --path/--clip tasks). Alt on release skips it
   -n, --number <N>       Monitor index for screen (0-based, default 0)
       --check            (config) Validate the config file and exit non-zero on errors
 
@@ -295,21 +276,11 @@ fn parse_from(args: &[String]) -> Result<Parsed, String> {
             Some(Cmd::Screen { number, args: capture })
         }
         Some("daemon") => {
-            let (mut after_update, mut force) = (false, false);
-            for a in rest {
-                match a.as_str() {
-                    f if f == update_install::AFTER_UPDATE_FLAG && !after_update && !force => after_update = true,
-                    "--force" if !force => force = true,
-                    a => return Err(unexpected(a)),
-                }
-            }
-            Some(Cmd::Daemon { after_update, force, plain: false })
-        }
-        Some("update") => {
-            if let Some(a) = rest.first() {
+            let force = rest.first().is_some_and(|a| a == "--force");
+            if let Some(a) = rest.get(force as usize) {
                 return Err(unexpected(a));
             }
-            Some(Cmd::Update)
+            Some(Cmd::Daemon { force, plain: false })
         }
         Some("data") => {
             let fetch = rest.first().is_some_and(|a| a == "--fetch");
@@ -399,7 +370,7 @@ fn parse_capture(args: &[String]) -> Result<CaptureArgs, String> {
                 "--path" => {
                     out.path = Some(PathBuf::from(opt_value(args, &mut i, attached, name)?))
                 }
-                "--clip" | "--raw" | "--geometry" | "--upload" | "--noedit" | "--edit" | "--accept-on-select" => {
+                "--clip" | "--raw" | "--geometry" | "--noedit" | "--edit" | "--accept-on-select" => {
                     if attached.is_some() {
                         return Err(format!("unexpected value for {name}"));
                     }
@@ -407,7 +378,6 @@ fn parse_capture(args: &[String]) -> Result<CaptureArgs, String> {
                         "--clip" => out.clip = true,
                         "--raw" => out.raw = true,
                         "--geometry" => out.geometry = true,
-                        "--upload" => out.upload = true,
                         "--noedit" => out.noedit = true,
                         "--accept-on-select" => out.accept_on_select = true,
                         _ => out.edit = true,
@@ -504,9 +474,6 @@ fn tasks_from(args: &CaptureArgs) -> Vec<Task> {
     if args.geometry {
         t.push(Task::Geometry);
     }
-    if args.upload {
-        t.push(Task::Upload);
-    }
     t
 }
 
@@ -569,7 +536,7 @@ fn delay_of(cmd: &Cmd) -> u32 {
     }
 }
 
-/// Direct (no UI) capture: grab, optionally crop, run tasks, wait for upload.
+/// Direct (no UI) capture: grab, optionally crop, run the requested tasks.
 fn run_direct(cfg: &Config, args: &CaptureArgs, shot: Shot, region: Option<(i32, i32, u32, u32)>) -> i32 {
     let mut tasks = tasks_from(args);
     if tasks.is_empty() {
@@ -599,29 +566,19 @@ fn run_direct(cfg: &Config, args: &CaptureArgs, shot: Shot, region: Option<(i32,
             println!("{m}");
         }
     }
-    let mut code = if res.error { 1 } else { 0 };
     // History keeps direct captures too (never the tests' ones).
-    let keeps = tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::Upload));
+    let keeps = tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_)));
     let root = history::find_root().unwrap_or_default();
-    let entry = (!cfg!(test) && keeps && !root.as_os_str().is_empty()).then(|| {
+    if !cfg!(test) && keeps && !root.as_os_str().is_empty() {
         let saved = res.done.iter().rev().find_map(|d| match d {
             export::Done::Saved(p) | export::Done::SavedDesktop(p) => Some(p.clone()),
             _ => None,
         });
         let meta = history::Meta { captured: export::local_ymdhms(), scale: shot.scale, saved, ..Default::default() };
-        history::record(cfg, &root, history::ShotRec { original: original.clone(), objects: Vec::new(), meta })
-    });
-    if let Some(rx) = res.upload {
-        match export::wait_upload(rx, cfg.copy_url_after_upload) {
-            Some(url) => {
-                let id = entry.flatten();
-                uploads::finished(&url, id.as_deref().map(|id| (root.as_path(), id)));
-            }
-            None => code = 1,
-        }
+        history::record(cfg, &root, history::ShotRec { original, objects: Vec::new(), meta });
     }
     history::flush(Duration::from_secs(30));
-    code
+    i32::from(res.error)
 }
 
 fn delayed(ms: u32) {
@@ -638,8 +595,7 @@ enum DaemonStart {
     Settings,
     /// The icon is off in a file from before this meant "no background
     /// process", and nobody said they know: the one-time notice (Settings,
-    /// with Set up Win+Shift+S / Show tray icon again / OK). Also on the
-    /// update's relaunch.
+    /// with Set up Win+Shift+S / Show tray icon again / OK).
     Notice,
     /// `rustshot daemon` with the tray icon off (Windows; the login item):
     /// nothing runs in the background, so it exits at once.
@@ -664,18 +620,11 @@ fn daemon_start(cfg: &Config, force: bool, plain: bool, no_bg: bool, running: im
 }
 
 /// The daemon's run (also an on-demand one, [`editor::Background`]):
-/// until it quits, then the history and an upload in flight finish.
+/// wait for the history writer before exiting.
 fn run_background(cfg: Config, pending: Option<Pending>, guard: Option<instance::Guard>, bg: editor::Background) -> i32 {
     let exit_code = Arc::new(AtomicI32::new(0));
-    let slot: UploadSlot = Arc::new(Mutex::new(None));
-    let mut code = editor::run(cfg.clone(), RunKind::Daemon, pending, exit_code, slot.clone(), guard, bg);
+    let code = editor::run(cfg, RunKind::Daemon, pending, exit_code, guard, bg);
     history::flush(Duration::from_secs(30));
-    if let Some(rx) = slot.lock().unwrap().take() {
-        match export::wait_upload(rx, cfg.copy_url_after_upload) {
-            Some(url) => uploads::finished(&url, None),
-            None => code = 1,
-        }
-    }
     code
 }
 
@@ -691,16 +640,7 @@ fn editor_run(cfg: Config, kind: RunKind, pending: Option<Pending>) -> i32 {
         open_with::cleanup();
     }
     let exit_code = Arc::new(AtomicI32::new(0));
-    let slot: UploadSlot = Arc::new(Mutex::new(None));
-    let mut code = editor::run(cfg.clone(), kind, pending, exit_code, slot.clone(), None, editor::Background::Normal);
-    // The history thread finishes writing before the process goes.
-    history::flush(Duration::from_secs(30));
-    if let Some(rx) = slot.lock().unwrap().take() {
-        match export::wait_upload(rx, cfg.copy_url_after_upload) {
-            Some(url) => uploads::finished(&url, None),
-            None => code = 1,
-        }
-    }
+    let code = editor::run(cfg, kind, pending, exit_code, None, editor::Background::Normal);
     history::flush(Duration::from_secs(30));
     code
 }
@@ -801,7 +741,7 @@ pub fn memlog(phase: &str) {
 fn run() -> Result<()> {
     let argv: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let cmd = match parse_args(&argv) {
-        Ok(Parsed::Cmd(c)) => c.unwrap_or(Cmd::Daemon { after_update: false, force: false, plain: true }),
+        Ok(Parsed::Cmd(c)) => c.unwrap_or(Cmd::Daemon { force: false, plain: true }),
         Ok(Parsed::Help(h)) => {
             print!("{h}");
             return Ok(());
@@ -898,37 +838,10 @@ fn run() -> Result<()> {
             fetch::set_allowed(cfg.download_data);
             exit(fetch::cli(fetch))
         }
-        Cmd::Update => {
-            if let Some(channel) = update::update_channel() {
-                println!("Rustshot is managed by {channel}; update it there.");
-                return Ok(());
-            }
-            match update::check_now() {
-                Ok(Some(r)) => {
-                    println!("Rustshot {} is available: {}", r.version, r.url);
-                    update::open_url(&r.url);
-                    Ok(())
-                }
-                Ok(None) => {
-                    println!("Rustshot {} is up to date", env!("CARGO_PKG_VERSION"));
-                    Ok(())
-                }
-                Err(e) => {
-                    eprintln!("error: update check failed: {e}");
-                    exit(1);
-                }
-            }
-        }
-        Cmd::Daemon { after_update, force, plain } => {
+        Cmd::Daemon { force, plain } => {
             // Windows, tray icon off: no background process. Win+Shift+S /
             // Print Screen start Rustshot on demand; a plain launch opens
             // Settings (the way back in).
-            // What an earlier update left, on any start (also one that
-            // exits right away: the tray icon is off), unless a daemon or an
-            // update dialog may be downloading into the folder right now.
-            if !instance::daemon_running() && !instance::update_dialog_open() {
-                update_install::cleanup_previous();
-            }
             // `--force` while an on-demand run (or a daemon) holds the
             // instance: it becomes the forced daemon.
             if force && instance::daemon_running() && instance::signal_become_daemon() {
@@ -968,19 +881,7 @@ fn run() -> Result<()> {
             }
             // `_solo` keeps a Solo daemon's lock file locked until the process ends.
             let mut _solo = None;
-            // After a portable update: let the old daemon exit first (bounded).
-            let waited = update_install::wait_for_previous();
-            // An update relaunch never signals the old daemon (that would
-            // start a capture in it): it retries, then gives up quietly.
-            let inst = match update_install::start_daemon(waited || after_update, instance::try_acquire) {
-                update_install::Start::Run(i) => i,
-                update_install::Start::AcquireOrSignal => instance::acquire_or_signal(),
-                update_install::Start::GiveUp => {
-                    eprintln!("Rustshot: the previous daemon is still running after the update; exiting");
-                    exit(0);
-                }
-            };
-            let guard = match inst {
+            let guard = match instance::acquire_or_signal() {
                 instance::Instance::Signalled => exit(0),
                 instance::Instance::Primary(g) => Some(g),
                 instance::Instance::Solo(keep) => {
@@ -988,11 +889,8 @@ fn run() -> Result<()> {
                     None
                 }
             };
-            update_install::cleanup_previous();
             // "Open with…" files of earlier days.
             open_with::cleanup();
-            // The tray's Recent uploads, listed off the menu's thread.
-            uploads::warm();
             screenclip_win::repoint_on_start();
             rec_ui::warm_mp4();
             let mut cfg = config::load();
@@ -1043,7 +941,7 @@ fn run() -> Result<()> {
 fn started_at_sign_in() -> bool {
     #[cfg(windows)]
     {
-        update::is_msix() && package_win::activation_kind() == Some(package_win::KIND_STARTUP_TASK)
+        installation::is_msix() && package_win::activation_kind() == Some(package_win::KIND_STARTUP_TASK)
     }
     #[cfg(not(windows))]
     false
@@ -1074,9 +972,6 @@ fn screenclip(uri: &str) -> Result<()> {
         Some(instance::Instance::Primary(g)) => Some(g),
         _ => None,
     };
-    if guard.is_some() && !instance::update_dialog_open() {
-        update_install::cleanup_previous();
-    }
     let mut cfg = config::load();
     if guard.is_some() {
         config::migrate_at(&config::config_path(), &mut cfg);
@@ -1137,6 +1032,11 @@ mod cli_tests {
         parse_from(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>())
     }
 
+    #[test]
+    fn upload_option_is_unavailable() {
+        assert!(p(&["gui", "--upload"]).is_err());
+    }
+
     fn cmd(args: &[&str]) -> Cmd {
         match p(args).unwrap() {
             Parsed::Cmd(c) => c.expect("expected a command"),
@@ -1162,7 +1062,7 @@ mod cli_tests {
         assert_eq!(daemon_start(&off, false, false, false, none), DaemonStart::Run);
         assert_eq!(daemon_start(&off, false, true, false, none), DaemonStart::Run);
         // An older file with the icon off: the one-time notice, on any start
-        // (the login item, a plain launch, the update's relaunch).
+        // (the login item or a plain launch).
         let old = Config { show_tray: false, ..Config::default() };
         for plain in [false, true] {
             assert_eq!(daemon_start(&old, false, plain, true, none), DaemonStart::Notice);
@@ -1180,9 +1080,9 @@ mod cli_tests {
 
     #[test]
     fn gui_flags() {
-        match cmd(&["gui", "-c", "--region", "100x50+0+0", "--upload", "--noedit"]) {
+        match cmd(&["gui", "-c", "--region", "100x50+0+0", "--noedit"]) {
             Cmd::Gui(a) => {
-                assert!(a.clip && a.upload && a.noedit);
+                assert!(a.clip && a.noedit);
                 assert_eq!(a.region.as_deref(), Some("100x50+0+0"));
             }
             _ => panic!("expected gui"),
@@ -1251,21 +1151,15 @@ mod cli_tests {
     fn config_and_daemon() {
         assert!(matches!(cmd(&["config", "--check"]), Cmd::Config { check: true }));
         assert!(matches!(cmd(&["config"]), Cmd::Config { check: false }));
-        assert!(matches!(cmd(&["daemon"]), Cmd::Daemon { after_update: false, force: false, plain: false }));
-        assert!(matches!(cmd(&["daemon", "--after-update"]), Cmd::Daemon { after_update: true, force: false, plain: false }));
-        assert!(matches!(cmd(&["daemon", "--force"]), Cmd::Daemon { after_update: false, force: true, plain: false }));
-        assert!(matches!(cmd(&["daemon", "--after-update", "--force"]), Cmd::Daemon { after_update: true, force: true, .. }));
+        assert!(matches!(cmd(&["daemon"]), Cmd::Daemon { force: false, plain: false }));
+        assert!(matches!(cmd(&["daemon", "--force"]), Cmd::Daemon { force: true, plain: false }));
         assert!(p(&["daemon", "--force", "--force"]).is_err());
-        assert!(p(&["daemon", "--force", "--after-update"]).is_err(), "--after-update comes first");
-        assert!(p(&["daemon", "--after-update", "x"]).is_err());
-        assert!(p(&["daemon", "x", "--after-update"]).is_err());
-        assert!(p(&["gui", "--after-update"]).is_err());
+        assert!(p(&["daemon", "--after-update"]).is_err());
     }
 
     #[test]
-    fn update_command() {
-        assert!(matches!(cmd(&["update"]), Cmd::Update));
-        assert!(p(&["update", "x"]).is_err());
+    fn data_command_and_retired_updater() {
+        assert!(p(&["update"]).is_err());
         assert!(matches!(cmd(&["data"]), Cmd::Data { fetch: false }));
         assert!(matches!(cmd(&["data", "--fetch"]), Cmd::Data { fetch: true }));
         assert!(p(&["data", "x"]).is_err());
@@ -1322,15 +1216,15 @@ mod cli_tests {
     fn every_capture_flag() {
         for name in ["gui", "full", "screen"] {
             let a = capture_args(cmd(&[
-                name, "--path", "a.png", "--clip", "--raw", "--geometry", "--upload", "--delay", "250", "--filename",
+                name, "--path", "a.png", "--clip", "--raw", "--geometry", "--delay", "250", "--filename",
                 "%F", "--region", "all", "--noedit", "--edit",
             ]));
             assert_eq!(a.path.as_deref(), Some(std::path::Path::new("a.png")), "{name}");
-            assert!(a.clip && a.raw && a.geometry && a.upload && a.noedit && a.edit, "{name}");
+            assert!(a.clip && a.raw && a.geometry && a.noedit && a.edit, "{name}");
             assert_eq!((a.delay, a.filename.as_deref(), a.region.as_deref()), (250, Some("%F"), Some("all")));
             let a = capture_args(cmd(&[name, "-p", "dir", "-c", "-d", "7", "-f", "x_%T"]));
             assert_eq!(a.path.as_deref(), Some(std::path::Path::new("dir")));
-            assert!(a.clip && !a.raw && !a.upload);
+            assert!(a.clip && !a.raw);
             assert_eq!((a.delay, a.filename.as_deref()), (7, Some("x_%T")));
             let a = capture_args(cmd(&[name, "--delay=9", "--filename=n", "--region=screen1", "-pout.jpg"]));
             assert_eq!((a.delay, a.filename.as_deref(), a.region.as_deref()), (9, Some("n"), Some("screen1")));
@@ -1363,7 +1257,6 @@ mod cli_tests {
         assert_eq!(err(&["capture"]), "unrecognized command 'capture'");
         assert_eq!(err(&["config", "--fix"]), "unexpected argument '--fix'");
         assert_eq!(err(&["settings", "now"]), "unexpected argument 'now'");
-        assert_eq!(err(&["update", "--check"]), "unexpected argument '--check'");
         // `-V` only as the first argument; help wins anywhere.
         assert!(p(&["gui", "-V"]).is_err());
         assert!(matches!(p(&["-V"]).unwrap(), Parsed::Help(_)));
@@ -1392,10 +1285,10 @@ mod cli_tests {
 
     #[test]
     fn tasks_follow_the_output_flags_in_order() {
-        let a = capture_args(cmd(&["full", "--upload", "-c", "--raw", "--geometry", "-p", "x.png"]));
+        let a = capture_args(cmd(&["full", "-c", "--raw", "--geometry", "-p", "x.png"]));
         let t = tasks_from(&a);
         assert!(
-            matches!(&t[..], [Task::Save { path: Some(p), ask: false }, Task::Copy, Task::Raw, Task::Geometry, Task::Upload] if p.as_os_str() == "x.png"),
+            matches!(&t[..], [Task::Save { path: Some(p), ask: false }, Task::Copy, Task::Raw, Task::Geometry] if p.as_os_str() == "x.png"),
             "{t:?}"
         );
         assert!(tasks_from(&CaptureArgs::default()).is_empty());
@@ -1476,7 +1369,7 @@ mod cli_tests {
             assert!(plan_capture(&cmd(args)).is_err(), "{args:?}");
         }
         // The other commands are not captures.
-        for args in [&["daemon"][..], &["update"], &["settings"], &["config"], &["config", "--check"]] {
+        for args in [&["daemon"][..], &["settings"], &["config"], &["config", "--check"]] {
             assert!(plan_capture(&cmd(args)).unwrap().is_none(), "{args:?}");
             assert_eq!(delay_of(&cmd(args)), 0);
         }

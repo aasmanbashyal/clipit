@@ -20,9 +20,6 @@ const GROUP_GAP: f32 = 6.0;
 const SEP_LEN: f32 = 16.0;
 /// The size readout: the number, then a preview drawn at the size.
 const VALUE_W: f32 = 76.0;
-/// The busy-mode OK button spans the output buttons it replaces (Copy,
-/// Copy text, Save, Save As, Save to Desktop, Upload, Pin).
-const ACCEPT_W: f32 = 5.0 * BTN + SAVE_MENU_W + 5.0 * IN_GAP;
 /// The Save split button's chevron (its menu: Save As, Save to Desktop).
 const SAVE_MENU_W: f32 = 16.0;
 /// The save menu: its width and row height (logical px).
@@ -44,12 +41,13 @@ const LABEL_MIN_ROOM: f32 = 30.0;
 /// width): a click picks Blur, a long press opens a menu with both
 /// ([`SLOT_MENU`]), and the slot shows Invert while it is the tool (key I;
 /// [`slot_act`], its tooltip too).
-pub const TOOL_ORDER: [Tool; 14] = [
+pub const TOOL_ORDER: [Tool; 15] = [
     Tool::Select,
     Tool::Path,
     Tool::Line,
     Tool::Arrow,
     Tool::Rect,
+    Tool::NumberedRect,
     Tool::Ellipse,
     Tool::Marker,
     Tool::Text,
@@ -110,14 +108,16 @@ pub enum Act {
     SaveAs,
     /// Straight to the Desktop folder.
     SaveDesktop,
+    QuickSave(crate::export::QuickFolder),
     /// Open the capture with an app the user picks (the Save menu's
     /// "Open with…").
     OpenWith,
     /// The system's share sheet (the Save menu's "Share…").
     Share,
-    Upload,
     /// Pin the selection to the screen.
     Pin,
+    /// Pause the capture while the Settings window is open.
+    Settings,
     Exit,
     Accept,
     /// The Record button: video mode on/off.
@@ -291,7 +291,7 @@ pub struct Input<'a> {
     /// Work area (the active monitor) in image px.
     pub area: FRect,
     pub s: f32,
-    /// Export tasks were given up front: Copy/Save/Upload collapse into OK.
+    /// Export tasks were given up front: Copy/Save collapse into OK.
     pub busy: bool,
     pub can_undo: bool,
     pub can_redo: bool,
@@ -469,23 +469,22 @@ fn groups(inp: &Input) -> [Group; 4] {
         (Kind::Btn(Act::Fill), !inp.fills, BTN),
         (Kind::Btn(Act::Palette), !inp.colors, BTN),
     ];
-    let mut out: Group = if inp.busy {
-        vec![(Kind::Btn(Act::Accept), false, ACCEPT_W)]
-    } else {
-        let mut v = Vec::new();
-        if inp.record {
-            v.push((Kind::Btn(Act::Record), false, BTN));
-        }
-        v.extend([
-            (Kind::Btn(Act::Copy), false, BTN),
-            (Kind::Btn(Act::CopyText), false, BTN),
-            (Kind::Btn(Act::Save), false, BTN),
-            (Kind::Btn(Act::SaveMenu), false, SAVE_MENU_W),
-            (Kind::Btn(Act::Upload), false, BTN),
-            (Kind::Btn(Act::Pin), false, BTN),
-        ]);
-        v
-    };
+    let mut out = vec![
+        (Kind::Btn(Act::Copy), false, BTN),
+        (Kind::Btn(Act::CopyText), false, BTN),
+        (Kind::Btn(Act::Pin), false, BTN),
+    ];
+    // macOS opens the config in an external editor, with no Settings
+    // window whose close we can observe to restore the overlay.
+    if !cfg!(target_os = "macos") {
+        out.push((Kind::Btn(Act::Settings), false, BTN));
+    }
+    if inp.busy {
+        // Keep the same width when the CLI requested a specific export.
+        out = vec![(Kind::Btn(Act::Accept), false, group_w(&out))];
+    } else if inp.record {
+        out.insert(0, (Kind::Btn(Act::Record), false, BTN));
+    }
     out.push((Kind::Btn(Act::Exit), false, BTN));
     [tools, history, size, out]
 }
@@ -577,14 +576,10 @@ pub fn layout(inp: &Input) -> Toolbar {
     }
     let bar = FRect { x, y, w: bw, h: bh };
     let mut texts = Vec::new();
-    let pop = match (inp.pick, inp.palette, inp.save_menu) {
-        (Some(pv), _, _) => Some(place_picker(pv, bar, above, &mut items, inp)),
-        (None, Some(colors), _) => Some(place_palette(colors, bar, above, &mut items, inp)),
-        (None, None, Some(keys)) => {
-            texts.extend(keys.iter().cloned());
-            Some(place_save_menu(bar, above, &mut items, inp))
-        }
-        (None, None, None) => match (inp.slot_menu, inp.copy_menu) {
+    let pop = match (inp.pick, inp.palette) {
+        (Some(pv), _) => Some(place_picker(pv, bar, above, &mut items, inp)),
+        (None, Some(colors)) => Some(place_palette(colors, bar, above, &mut items, inp)),
+        (None, None) => match (inp.slot_menu, inp.copy_menu) {
             (Some(keys), _) => {
                 texts.extend(keys.iter().cloned());
                 Some(place_slot_menu(bar, above, &mut items, inp))
@@ -597,6 +592,7 @@ pub fn layout(inp: &Input) -> Toolbar {
         },
     };
     // The mode switch above the selection (recording works here).
+    let top_start = items.len();
     let mut extra = Vec::new();
     let mut mode = (inp.record && inp.top).then(|| {
         let up = above.then(|| pop.map_or(bar, |p| union(bar, p))).filter(|b| b.y1() <= sel.y + 0.5);
@@ -622,11 +618,39 @@ pub fn layout(inp: &Input) -> Toolbar {
         extra.push(r);
         mode = Some(mode.map_or(r, |m| union(m, r)));
     }
+    // Keep the named destinations beside the capture modes, clear of the
+    // annotation tools. Slide the whole group left at a monitor's right edge.
+    if let Some(mut m) = mode && !inp.busy {
+        let widths = [92.0, 108.0, 88.0];
+        let gap = 6.0 * s;
+        let pad = 2.0 * s;
+        let w = widths.iter().sum::<f32>() * s + 2.0 * pad;
+        if m.w + gap + w <= area.w {
+            let shift = (m.x1() + gap + w - area.x1()).max(0.0);
+            for item in &mut items[top_start..] {
+                item.r.x -= shift;
+            }
+            for r in &mut extra {
+                r.x -= shift;
+            }
+            m.x -= shift;
+            let track = FRect { x: m.x1() + gap, y: m.y, w, h: m.h };
+            items.push(Item { kind: Kind::ModeTrack, r: track, disabled: false });
+            extra.push(track);
+            let mut x = track.x + pad;
+            for (folder, width) in crate::export::QuickFolder::ALL.into_iter().zip(widths) {
+                let r = FRect { x, y: track.y + pad, w: width * s, h: track.h - 2.0 * pad };
+                items.push(Item { kind: Kind::Btn(Act::QuickSave(folder)), r, disabled: false });
+                x += r.w;
+            }
+            mode = Some(union(m, track));
+        }
+    }
     Toolbar { bar, pop, items, wrapped, above, texts, extra, mode, video: false, docked: false }
 }
 
 /// The Edit window's groups: the overlay's tools and Crop, history and
-/// size groups, then Save, Save As, Save to Desktop, Copy, Upload (no
+/// size groups, then Save, Save As, Save to Desktop and Copy (no
 /// Record, Copy text, Pin or Close: the window has its own).
 /// `room`: the strip's width the buttons have (logical px: the window's,
 /// less what a title bar's window buttons take of it).
@@ -634,13 +658,13 @@ fn docked_groups(inp: &Input, room: f32) -> [Group; 4] {
     let [mut tools, history, size, _] = groups(inp);
     tools.push((Kind::Btn(Act::Crop), false, BTN));
     let btn = |a: Act| (Kind::Btn(a), false, BTN);
-    let out: Group = [Act::Save, Act::SaveAs, Act::SaveDesktop, Act::Copy, Act::Upload].into_iter().map(btn).collect();
+    let out: Group = [Act::Save, Act::SaveAs, Act::SaveDesktop, Act::Copy].into_iter().map(btn).collect();
     let mut gs = [tools, history, size, out];
     // A window too narrow for them all (the Edit window at its smallest):
     // Save As and Save to Desktop go into Save's menu (its chevron),
     // as the overlay's.
     if row_w(&gs) + 2.0 * DOCK_PAD > room + 0.5 {
-        gs[3] = vec![btn(Act::Save), (Kind::Btn(Act::SaveMenu), false, SAVE_MENU_W), btn(Act::Copy), btn(Act::Upload)];
+        gs[3].splice(1..3, [(Kind::Btn(Act::SaveMenu), false, SAVE_MENU_W)]);
     }
     gs
 }
@@ -1051,6 +1075,7 @@ mod tests {
     use super::*;
 
     const AREA: FRect = FRect { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 };
+    const BAR_W: f32 = if cfg!(target_os = "macos") { 971.0 } else { 1005.0 };
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
         FRect { x, y, w, h }
@@ -1080,6 +1105,25 @@ mod tests {
         }
     }
 
+    #[test]
+    fn quick_save_buttons_are_visible_and_clickable_near_monitor_edges() {
+        for x in [0.0, 950.0, 1860.0] {
+            let mut input = inp(r(x, 60.0, 55.0, 55.0));
+            input.record = true;
+            input.freeform = Some(false);
+            input.s = 1.5;
+            let tb = layout(&input);
+            for folder in crate::export::QuickFolder::ALL {
+                let act = Act::QuickSave(folder);
+                let button = btn(&tb, act);
+                assert!(button.x >= AREA.x && button.x1() <= AREA.x1() && button.y >= AREA.y);
+                let p = Pt { x: cx(button), y: button.y + button.h / 2.0 };
+                assert!(tb.contains(p));
+                assert_eq!(tb.act_at(p), Some(act));
+            }
+        }
+    }
+
     fn btn(tb: &Toolbar, a: Act) -> FRect {
         tb.items.iter().find(|i| i.kind == Kind::Btn(a)).expect("button").r
     }
@@ -1093,9 +1137,10 @@ mod tests {
     fn single_row_metrics() {
         let tb = layout(&inp(r(100.0, 100.0, 1040.0, 300.0)));
         assert!(!tb.wrapped);
-        assert_eq!((tb.bar.w, tb.bar.h), (1023.0, 44.0));
-        // 960 wide (+ the slack) is too narrow for the one row now.
-        assert!(layout(&inp(r(100.0, 100.0, 960.0, 300.0))).wrapped);
+        assert_eq!((tb.bar.w, tb.bar.h), (BAR_W, 44.0));
+        // The output group fits at 960 px, then wraps below the slack.
+        assert!(!layout(&inp(r(100.0, 100.0, 960.0, 300.0))).wrapped);
+        assert!(layout(&inp(r(100.0, 100.0, tb.bar.w - WRAP_SLACK - 1.0, 300.0))).wrapped);
     }
 
     /// Invert has no size, Pixelate and Invert no color: those controls
@@ -1112,7 +1157,21 @@ mod tests {
             assert!(tb.contains(Pt::new(b.x + 5.0, b.y + 5.0)));
         }
         assert!(tb.items.iter().any(|it| it.kind == Kind::Value && it.disabled));
-        assert_eq!(tb.bar.w, 1023.0, "same width");
+        assert_eq!(tb.bar.w, BAR_W, "same width");
+    }
+
+    #[test]
+    fn both_toolbars_offer_numbered_rectangles_and_local_outputs() {
+        let i = inp(r(100.0, 100.0, 1140.0, 300.0));
+        let tb = layout(&i);
+        let numbered = btn(&tb, Act::Tool(Tool::NumberedRect));
+        assert_eq!(btn(&tb, Act::Tool(Tool::Rect)).x1() + IN_GAP, numbered.x);
+        assert!(!tb.items.iter().any(|it| matches!(it.kind, Kind::Btn(Act::Save | Act::SaveMenu))));
+        for room in [850.0, 1800.0] {
+            let gs = docked_groups(&i, room);
+            assert!(gs[0].iter().any(|item| item.0 == Kind::Btn(Act::Tool(Tool::NumberedRect))));
+            assert!(gs[3].iter().all(|item| matches!(item.0, Kind::Btn(Act::Save | Act::SaveAs | Act::SaveDesktop | Act::SaveMenu | Act::Copy))));
+        }
     }
 
     #[test]
@@ -1120,7 +1179,7 @@ mod tests {
         let mut i = inp(r(100.0, 100.0, 1040.0, 300.0));
         i.busy = true;
         let tb = layout(&i);
-        assert_eq!(tb.bar.w, 1023.0);
+        assert_eq!(tb.bar.w, BAR_W);
         assert!(tb.items.iter().any(|it| it.kind == Kind::Btn(Act::Accept)));
         assert!(!tb.items.iter().any(|it| it.kind == Kind::Btn(Act::Copy)));
     }
@@ -1129,7 +1188,7 @@ mod tests {
     fn wraps_on_narrow_selection() {
         let tb = layout(&inp(r(100.0, 100.0, 440.0, 170.0)));
         assert!(tb.wrapped);
-        assert_eq!((tb.bar.w, tb.bar.h), (565.0, 85.0));
+        assert_eq!((tb.bar.w, tb.bar.h), (599.0, 85.0));
         assert!(tb.items.iter().any(|i| i.kind == Kind::SepH));
         assert!(btn(&tb, Act::Exit).y > btn(&tb, Act::Undo).y, "actions on row 2");
         assert!((btn(&tb, Act::Exit).x1() - (tb.bar.x1() - PAD)).abs() < 1e-3, "row 2 right-aligned");
@@ -1216,7 +1275,7 @@ mod tests {
         i.s = 2.0;
         let tb = layout(&i);
         assert!(!tb.wrapped);
-        assert_eq!(tb.bar.w, 2046.0);
+        assert_eq!(tb.bar.w, BAR_W * 2.0);
         assert_eq!(btn(&tb, Act::Undo).w, 64.0);
     }
 
@@ -1226,7 +1285,7 @@ mod tests {
         let tb = layout(&inp(r(100.0, 100.0, 1040.0, 300.0)));
         let (c, t) = (btn(&tb, Act::Copy), btn(&tb, Act::CopyText));
         assert_eq!(c.x1() + IN_GAP, t.x);
-        assert_eq!(t.x1() + IN_GAP, btn(&tb, Act::Save).x);
+        assert_eq!(t.x1() + IN_GAP, btn(&tb, Act::Pin).x);
         assert_eq!(tb.act_at(centre(t)), Some(Act::CopyText));
     }
 
@@ -1261,12 +1320,14 @@ mod tests {
         let rb = kind_at(&tb, |k| matches!(k, Kind::Rainbow(_)));
         assert!(rb.r.x > dots[9].r.x1() && rb.r.x1() <= pop.x1() - PAD + 0.01, "at the far right");
         assert_eq!(tb.act_at(centre(rb.r)), Some(Act::Wheel));
-        // At the right edge of the monitor it stays on it.
+        // A wide palette would extend past the right edge if centred.
+        let wide = [C4::rgb(1, 2, 3); 12];
         let mut i = inp(r(1700.0, 100.0, 200.0, 300.0));
-        i.palette = Some(&colors);
+        i.palette = Some(&wide);
         let tb = layout(&i);
         let pop = tb.pop.unwrap();
-        assert!(pop.x1() <= 1908.0 && cx(pop) == cx(btn(&tb, Act::Palette)), "{pop:?}");
+        assert_eq!(pop.x1(), i.area.x1() - MARGIN, "{pop:?}");
+        assert!((pop.x..=pop.x1()).contains(&cx(btn(&tb, Act::Palette))));
         // Over a palette button near the edge it is clamped to the margin.
         let mut i = inp(r(1700.0, 100.0, 200.0, 300.0));
         i.area = r(0.0, 0.0, 1650.0, 1080.0);
@@ -1367,7 +1428,7 @@ mod tests {
         let mut i = inp(r(100.0, 100.0, 1090.0, 300.0));
         i.record = true;
         let tb = layout(&i);
-        assert_eq!(tb.bar.w, 1023.0 + BTN + IN_GAP);
+        assert_eq!(tb.bar.w, BAR_W + BTN + IN_GAP);
         let rec = btn(&tb, Act::Record);
         assert_eq!(rec.x1() + IN_GAP, btn(&tb, Act::Copy).x, "first of the output group");
         assert_eq!(tb.act_at(centre(rec)), Some(Act::Record));
@@ -1376,18 +1437,24 @@ mod tests {
         assert!(!layout(&i).items.iter().any(|it| it.kind == Kind::Btn(Act::Record)));
     }
 
-    /// Pin to screen ends the output group (after Upload, before Close);
-    /// the busy OK mode has none.
+    /// Settings sits between Pin to screen and Close on platforms with
+    /// a Settings window. The busy OK mode has neither button.
     #[test]
-    fn pin_button_follows_upload() {
+    fn pin_button_follows_copy_text() {
         let mut i = inp(r(100.0, 100.0, 900.0, 300.0));
         let tb = layout(&i);
         let pin = btn(&tb, Act::Pin);
-        assert_eq!(btn(&tb, Act::Upload).x1() + IN_GAP, pin.x);
+        assert_eq!(btn(&tb, Act::CopyText).x1() + IN_GAP, pin.x);
         assert!(btn(&tb, Act::Exit).x > pin.x1());
         assert_eq!(tb.act_at(centre(pin)), Some(Act::Pin));
+        if !cfg!(target_os = "macos") {
+            let settings = btn(&tb, Act::Settings);
+            assert_eq!(pin.x1() + IN_GAP, settings.x);
+            assert_eq!(settings.x1() + IN_GAP, btn(&tb, Act::Exit).x);
+            assert_eq!(tb.act_at(centre(settings)), Some(Act::Settings));
+        }
         i.busy = true;
-        assert!(!layout(&i).items.iter().any(|it| it.kind == Kind::Btn(Act::Pin)));
+        assert!(!layout(&i).items.iter().any(|it| matches!(it.kind, Kind::Btn(Act::Pin | Act::Settings))));
     }
 
     /// A right-to-left language runs the toolbar right to left: the same

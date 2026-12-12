@@ -1,7 +1,6 @@
 //! Tray actions shared by every backend.
 #![cfg_attr(not(windows), allow(dead_code))] // used by the macOS/Linux trays (later tasks)
 
-use crate::update_ui::DialogState;
 use std::path::Path;
 
 pub fn open_config() {
@@ -48,15 +47,6 @@ pub fn open_path(path: &Path) {
     let _ = cmd.spawn();
 }
 
-/// Tray "Check for updates": the update dialog opens at once and shows
-/// the result of the check (store installs: who updates them).
-pub fn check_updates() {
-    match crate::update::update_channel() {
-        Some(store) => crate::update_ui::show(DialogState::Managed(store)),
-        None => crate::update_ui::check(),
-    }
-}
-
 /// Flip "Start at login"; returns the new state.
 pub fn toggle_autostart() -> Result<bool, crate::autostart::Refusal> {
     use crate::autostart::{Refusal, Status};
@@ -69,45 +59,11 @@ pub fn toggle_autostart() -> Result<bool, crate::autostart::Refusal> {
     Ok(on)
 }
 
-/// PowerNapps' short link: a 302 on powernapps.net that adds the UTM
-/// parameters, so they can change without an app update.
-pub const POWERNAPPS: &str = "https://powernapps.net/r/rustshot";
-
-/// Imgur's page for registering an app (a client ID of one's own):
-/// Settings › Upload's "Get a key".
-pub const IMGUR_ADD_CLIENT: &str = "https://api.imgur.com/oauth2/addclient";
-
-/// PowerNapps' link (Settings → About) and Settings › Upload's "Get a
-/// key": the only URLs [`open_link`] opens.
-pub const LINKS: [(crate::i18n::Key, &str); 2] = [
-    (key!("settings.about.link.powernapps"), POWERNAPPS),
-    (key!("settings.upload.get_key"), IMGUR_ADD_CLIENT),
-];
-
-/// Open one of [`LINKS`] in the default browser; any other URL is refused.
-pub fn open_link(url: &str) {
-    if !LINKS.iter().any(|(_, u)| *u == url) {
-        eprintln!("refusing to open an unexpected URL");
-        return;
-    }
-    #[cfg(windows)]
-    {
-        use std::ffi::OsStr;
-        if let Some(exe) = crate::proc_win::system_exe("rundll32.exe") {
-            let _ = crate::proc_win::spawn_detached(&exe, &[OsStr::new("url.dll,FileProtocolHandler"), OsStr::new(url)], &[]);
-        }
-    }
-    #[cfg(target_os = "macos")]
-    let _ = std::process::Command::new("open").arg(url).spawn();
-    #[cfg(not(any(windows, target_os = "macos")))]
-    let _ = std::process::Command::new("xdg-open").arg(url).spawn();
-}
-
 /// The tasks of a capture with `copy_after_capture` applied: one that
-/// saves or uploads also copies the image (once).
+/// saves also copies the image (once).
 pub fn after_capture(mut tasks: Vec<crate::export::Task>, cfg: &crate::config::Config) -> Vec<crate::export::Task> {
     use crate::export::Task;
-    let keeps = tasks.iter().any(|t| matches!(t, Task::Save { .. } | Task::SaveDesktop | Task::Upload));
+    let keeps = tasks.iter().any(|t| matches!(t, Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_)));
     if cfg.copy_after_capture && keeps && !tasks.contains(&Task::Copy) {
         tasks.push(Task::Copy);
     }
@@ -139,15 +95,16 @@ mod tests {
     use crate::export::Task;
 
     #[test]
-    fn copy_after_capture_adds_one_copy_to_saves_and_uploads() {
+    fn copy_after_capture_adds_one_copy_to_any_save() {
         let on = Config { copy_after_capture: true, ..Config::default() };
         let save = || vec![Task::Save { path: None, ask: false }];
         assert_eq!(after_capture(save(), &Config::default()), save(), "off: unchanged");
         assert_eq!(after_capture(save(), &on), vec![Task::Save { path: None, ask: false }, Task::Copy]);
         assert_eq!(after_capture(vec![Task::SaveDesktop], &on), vec![Task::SaveDesktop, Task::Copy]);
-        assert_eq!(after_capture(vec![Task::Upload], &on), vec![Task::Upload, Task::Copy]);
+        let quick = Task::QuickSave(crate::export::QuickFolder::Personal);
+        assert_eq!(after_capture(vec![quick.clone()], &on), vec![quick.clone(), Task::Copy]);
         assert_eq!(after_capture(vec![Task::Copy], &on), vec![Task::Copy], "a copy is not doubled");
-        assert_eq!(after_capture(vec![Task::Copy, Task::Upload], &on), vec![Task::Copy, Task::Upload]);
+        assert_eq!(after_capture(vec![Task::Copy, quick.clone()], &on), vec![Task::Copy, quick]);
         assert_eq!(after_capture(vec![], &on), vec![], "cancelled / recording: nothing");
     }
 

@@ -240,7 +240,7 @@ mod window {
                 Click::Save => {
                     let cfg = crate::config::load();
                     let res = crate::export::run_export(&img, (0, 0), &[crate::export::Task::Save { path: None, ask: true }], &cfg);
-                    match crate::notice::compose(&res.done, false) {
+                    match crate::notice::compose(&res.done) {
                         Some(n) => (n.text, n.kind == crate::editor::style::ToastKind::Error),
                         None => (String::new(), false),
                     }

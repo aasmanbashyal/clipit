@@ -16,6 +16,11 @@ where the Settings window is not available yet, `rustshot settings` opens
 file and exits non-zero on errors (unknown shortcut actions and chords
 bound twice are reported too).
 
+When Rustshot loads a valid config from an older version, it removes the
+retired S3, upload and update settings and the Upload shortcut. This
+one-time cleanup leaves other settings, comments and formatting intact.
+`rustshot config --check` only validates the file.
+
 Saving from the Settings window rewrites `config.toml`. If the file has
 comments or keys Rustshot does not know, the first save asks before
 removing them. A `config.toml` with an error is never overwritten
@@ -30,18 +35,19 @@ Every key is optional; these are the defaults.
 ```toml
 # Saving
 save_path = ""                    # default save folder ("" = Pictures/rustshot)
+quick_folders = ["", "", ""]      # Personal, Angelswing, Prompts under Pictures/Screenshots when blank
 save_subfolder = true             # one subfolder per day inside save_path
 subfolder_pattern = "%F"          # its name (same tokens; "/" nests, e.g. "%Y/%m")
 filename_pattern = "%F_%H-%M"     # strftime-style, see the token table below
-save_format = "png"               # "png", "jpg" or "bmp" (clipboard and upload stay PNG)
+save_format = "png"               # "png", "jpg" or "bmp" (clipboard stays PNG)
 jpeg_quality = 90                 # 1-100
 save_dialog = false               # true = Ctrl+S always asks where to save
-copy_after_capture = false        # a save or upload also copies the image
+copy_after_capture = false        # a save also copies the image
 
 # Look
 theme = "auto"                    # "auto" (follow the OS), "dark" or "light"
 language = ""                     # UI language: "" = the system's, else a tag ("en", "de", "pt-BR"); other than English, downloaded when first used
-ui_color = ""                     # accent override, e.g. "#8b93ff" ("" = theme accent)
+ui_color = ""                     # optional #rrggbb accent, empty uses the theme default (neutral in dark mode)
 ui_scale = "auto"                 # overlay UI size: "auto" (each display's scaling) or
                                   # 75, 90, 100, 125, 150, 200 (% on top of it)
 contrast_opacity = 148            # dim strength outside the selection (0-255)
@@ -80,6 +86,7 @@ snap_tab_hint = true              # "Tab: parts of the window" until Tab is firs
 magnifier = true                  # zoomed pixels and a crosshair while picking a region
 magnifier_square = false          # square instead of round
 accept_on_select = "off"          # "copy" or "save": a drawn region is exported at once
+start_tool = "off"                # after selection: "off", "rectangle", "number", "numbered_rectangle"
 overlay_hints = true              # the key card when the overlay opens
 trim_margins = false              # trim each new region or window to its content (Shift+A by hand)
 border_width = 0                  # a border around every export, 1-8 logical px (0 = none)
@@ -121,23 +128,8 @@ history_days = 30                 # entries older than this go
 history_max_mb = 2048             # then the oldest until it fits
 edit_save = ""                    # the Edit window's Save: "" asks, "overwrite", "new"
 
-# Upload
-upload_client_id = "313baf0c7b4d3ff"
-copy_url_after_upload = true
-upload_destination = "imgur"      # "imgur" or "s3" (an S3-compatible bucket, see the guide's Uploads)
-s3_endpoint = ""                  # e.g. "https://<account>.r2.cloudflarestorage.com"
-s3_region = "auto"                # "auto" for R2, the bucket's region for AWS
-s3_bucket = ""
-s3_access_key_id = ""             # the secret access key is in the OS credential store, never here
-s3_public_url = ""                # links start with it ("" = the object's own URL)
-s3_key_prefix = "%Y/%m/%d/"       # file-name tokens; "" = the bucket's root
-s3_path_style = true              # false = virtual-hosted (<bucket>.<endpoint>)
-upload_recordings = false         # upload a recording when it is saved (Copy link is then instant)
-
-# Updates
-check_updates = true              # the daemon checks GitHub once a day
+# Optional language and camera files
 download_data = true              # fetch the blur model / language files from this version's GitHub release when needed
-skip_version = ""                 # a version the daily check ignores ("Skip this version")
 
 # Recording (video mode's defaults)
 rec_format = "mp4"                # "mp4" or "gif"
@@ -207,6 +199,10 @@ more chords separated by commas, `""` unbinds.
 ```toml
 [shortcuts]
 tool_pencil = "P"
+tool_numbered_rectangle = "Shift+N"
+save_personal = "Alt+1"
+save_angelswing = "Alt+2"
+save_prompts = "Alt+3"
 save_as = "Ctrl+Shift+S"
 redo = "Ctrl+Shift+Z, Ctrl+Y"
 ui_bigger = "Ctrl+=, Ctrl+Shift+=, Ctrl+NumpadAdd"
@@ -216,8 +212,8 @@ The action ids:
 
 | Group | Actions |
 |---|---|
-| Tools | `tool_select`, `tool_pencil`, `tool_line`, `tool_arrow`, `tool_rectangle`, `tool_circle`, `tool_marker`, `tool_text`, `tool_callout`, `tool_counter`, `tool_pixelate`, `tool_invert`, `tool_spotlight`, `tool_magnify`, `tool_blur`, `tool_ruler`, `tool_crop`, `size_down`, `size_up` |
-| Output | `copy`, `copy_text`, `read_qr`, `redact`, `copy_color`, `save`, `save_as`, `save_desktop`, `open_with`, `share`, `upload`, `pin` |
+| Tools | `tool_select`, `tool_pencil`, `tool_line`, `tool_arrow`, `tool_rectangle`, `tool_numbered_rectangle`, `tool_circle`, `tool_marker`, `tool_text`, `tool_callout`, `tool_counter`, `tool_pixelate`, `tool_invert`, `tool_spotlight`, `tool_magnify`, `tool_blur`, `tool_ruler`, `tool_crop`, `size_down`, `size_up` |
+| Output | `copy`, `copy_text`, `read_qr`, `redact`, `copy_color`, `save`, `save_as`, `save_desktop`, `save_personal`, `save_angelswing`, `save_prompts`, `open_with`, `share`, `pin` |
 | Selection | `trim` (Trim to content, <kbd>Shift</kbd>+<kbd>A</kbd>), `select_freeform`, `scroll_capture` (Scrolling capture, <kbd>Shift</kbd>+<kbd>S</kbd>) |
 | Editing | `undo`, `redo`, `select_all`, `toggle_palette`, `accept`, `cancel`, `record` |
 | UI size | `ui_bigger`, `ui_smaller`, `ui_reset` |

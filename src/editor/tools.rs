@@ -89,6 +89,7 @@ pub fn id(t: Tool) -> Option<&'static str> {
         Tool::Line => "line",
         Tool::Arrow => "arrow",
         Tool::Rect => "rect",
+        Tool::NumberedRect => "numbered_rect",
         Tool::Ellipse => "ellipse",
         Tool::Marker => "marker",
         Tool::Text => "text",

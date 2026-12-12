@@ -958,6 +958,21 @@ pub fn run(driver: &mut dyn Driver) -> i32 {
     }
 }
 
+/// Windows sends Alt+digit and Alt+letter as system keys. Route them to
+/// the normal shortcut path without creating a menu mnemonic (WM_SYSCHAR).
+/// Leave system commands like Alt+F4 and Alt+Space to Windows.
+fn route_alt_shortcut(msg: &mut MSG, hwnd: HWND) -> bool {
+    if msg.hwnd != hwnd || msg.lParam.0 & (1 << 29) == 0 || !matches!(msg.wParam.0, 0x30..=0x39 | 0x41..=0x5a) {
+        return false;
+    }
+    msg.message = match msg.message {
+        WM_SYSKEYDOWN => WM_KEYDOWN,
+        WM_SYSKEYUP => WM_KEYUP,
+        _ => return false,
+    };
+    true
+}
+
 /// The overlay's message loop until WM_QUIT: everything queued is
 /// handled as it comes; a noted move is drawn when its frame is due, also
 /// in the middle of a stream of input (a fast mouse never starves it).
@@ -975,7 +990,9 @@ unsafe fn overlay_loop(hwnd: HWND) {
                 if msg.message == WM_QUIT {
                     break 'outer;
                 }
-                let _ = TranslateMessage(&msg);
+                if !route_alt_shortcut(&mut msg, hwnd) {
+                    let _ = TranslateMessage(&msg);
+                }
                 DispatchMessageW(&msg);
                 if let Some((wait, target)) = move_wait()
                     && wait <= 0.0
@@ -1296,11 +1313,11 @@ pub fn set_title(hwnd: HWND, title: &str) {
     }
 }
 
-/// Bring a `run_window` window to the front, restoring it if minimised
+/// Bring a `run_window` window to the front, restoring it if hidden or minimised
 /// (best effort: Windows may only flash its taskbar button).
 pub fn raise(hwnd: HWND) {
     unsafe {
-        if IsIconic(hwnd).as_bool() {
+        if IsIconic(hwnd).as_bool() || !IsWindowVisible(hwnd).as_bool() {
             let _ = ShowWindow(hwnd, SW_RESTORE);
         }
         let _ = SetForegroundWindow(hwnd);
@@ -1399,8 +1416,11 @@ unsafe fn window_loop(spec: &WindowSpec, drv: &mut dyn Driver) -> anyhow::Result
             if cfg!(test) {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             } else {
+                // Windows can apply the background launcher's SW_HIDE to
+                // the first ShowWindow. Ensure an explicit user request
+                // actually displays the window before waiting for input.
                 let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
-                let _ = SetForegroundWindow(hwnd);
+                raise(hwnd);
             }
             let _ = UpdateWindow(hwnd);
         }
@@ -1418,7 +1438,9 @@ unsafe fn window_loop(spec: &WindowSpec, drv: &mut dyn Driver) -> anyhow::Result
                     break;
                 }
                 _ => {
-                    let _ = TranslateMessage(&msg);
+                    if !route_alt_shortcut(&mut msg, hwnd) {
+                        let _ = TranslateMessage(&msg);
+                    }
                     DispatchMessageW(&msg);
                 }
             }
@@ -1439,6 +1461,26 @@ unsafe fn window_loop(spec: &WindowSpec, drv: &mut dyn Driver) -> anyhow::Result
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alt_shortcuts_reach_the_overlay_and_settings_without_taking_system_keys() {
+        let hwnd = HWND::default();
+        let mut msg = MSG { hwnd, message: WM_SYSKEYDOWN, lParam: LPARAM(1 << 29), ..Default::default() };
+        for key in [b'1', b'2', b'3', b'A'] {
+            msg.wParam = WPARAM(key as usize);
+            for (event, expected) in [(WM_SYSKEYDOWN, WM_KEYDOWN), (WM_SYSKEYUP, WM_KEYUP)] {
+                msg.message = event;
+                assert!(route_alt_shortcut(&mut msg, hwnd));
+                assert_eq!(msg.message, expected);
+            }
+        }
+        for key in [0x73, 0x20, 0x09] {
+            msg.message = WM_SYSKEYDOWN;
+            msg.wParam = WPARAM(key);
+            assert!(!route_alt_shortcut(&mut msg, hwnd));
+            assert_eq!(msg.message, WM_SYSKEYDOWN);
+        }
+    }
 
     /// A selection drag with the magnifier, through a real GDI region (the
     /// banding `InvalidateRgn` makes): the paint gets at most 32 rects that
@@ -1654,7 +1696,7 @@ mod tests {
     /// Records the client sizes a `run_window` window gets while the UI
     /// size changes under it: 150 % at open, then back to Auto set "from
     /// elsewhere" (the overlay's Ctrl+=): the next timer tick sees the
-    /// scale differ and resizes, as Settings and the update dialog do.
+    /// scale differ and resizes, as Settings does.
     struct Sizer {
         hwnd: HWND,
         fb: PixBuf,
@@ -2306,12 +2348,12 @@ mod tests {
         assert_eq!(colorref([0x1B, 0x1C, 0x20]), 0x0020_1C1B);
         let dark = crate::ui::paint::WTok::of(&crate::theme::DARK).frame();
         assert!(dark.dark);
-        assert_eq!(dark.caption, [0x1B, 0x1C, 0x20], "the window surface (--win)");
+        assert_eq!(dark.caption, [0x14, 0x14, 0x14], "the window surface (--win)");
         // Board 12: BORDER_COLOR = the caption (the 1 px frame vanishes),
         // TEXT_COLOR = --tx.
         assert_eq!(dark.border, dark.caption);
-        assert_eq!(dark.text, [0xEC, 0xEE, 0xF3]);
-        assert_eq!(colorref(dark.text), 0x00F3_EEEC);
+        assert_eq!(dark.text, [0xF2, 0xF2, 0xF2]);
+        assert_eq!(colorref(dark.text), 0x00F2_F2F2);
         let light = crate::ui::paint::WTok::of(&crate::theme::LIGHT).frame();
         assert!(!light.dark);
         assert_eq!(light.caption, [0xFA, 0xFA, 0xFC]);
@@ -2544,7 +2586,7 @@ mod tests {
             Cursor::Arrow
         }
         fn frame_colors(&self) -> Option<FrameColors> {
-            Some(FrameColors { dark: true, caption: [0x1B, 0x1C, 0x20], text: [0xEC, 0xEE, 0xF3], border: [0x1B, 0x1C, 0x20] })
+            Some(FrameColors { dark: true, caption: [0x14, 0x14, 0x14], text: [0xF2, 0xF2, 0xF2], border: [0x14, 0x14, 0x14] })
         }
     }
 

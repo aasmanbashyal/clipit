@@ -125,7 +125,7 @@ fn config_root(tag: &str, renderer: &str) -> TempRoot {
     let root = std::env::temp_dir().join(format!("{ROOT_PREFIX}{}-{tag}", std::process::id()));
     let dir = root.join("rustshot");
     std::fs::create_dir_all(&dir).expect("config dir");
-    std::fs::write(dir.join("config.toml"), format!("renderer = \"{renderer}\"\ncheck_updates = false\n"))
+    std::fs::write(dir.join("config.toml"), format!("renderer = \"{renderer}\"\n"))
         .expect("config");
     TempRoot(root)
 }
@@ -427,7 +427,7 @@ fn daemon_stays_alive() {
     std::fs::write(
         root.join("rustshot").join("config.toml"),
         format!(
-            "renderer = \"{}\"\ncheck_updates = false\ncapture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}",
+            "renderer = \"{}\"\ncapture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}",
             renderer()
         ),
     )
@@ -857,7 +857,7 @@ fn settings_window_saves_and_the_daemon_reloads() {
     let root = config_root("settings", &renderer());
     let cfg = root.join("rustshot").join("config.toml");
     let shots = root.join("shots");
-    let base = format!("check_updates = false\ncapture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}");
+    let base = format!("capture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}");
     std::fs::write(&cfg, format!("# e2e\n{base}")).unwrap();
     let instance = format!("e2e-set-{}", std::process::id());
     // The Settings window reports its focused control here (by id).
