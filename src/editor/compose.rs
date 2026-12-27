@@ -156,6 +156,7 @@ impl Backdrop for PixBufBackdrop<'_> {
 #[derive(Clone, PartialEq, Debug)]
 pub struct SelUi {
     pub sr: FRect,
+    pub draw_only: bool,
     pub hot: Option<usize>,
     /// Settings › Capture "Add a border": its preview around the
     /// selection (width in image px, color); not part of the capture.
@@ -275,6 +276,7 @@ pub struct CaretUi {
 /// Chrome elements in paint order.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum El {
+    Zoom,
     Draft,
     /// The ruler's measurement and its label.
     Ruler,
@@ -301,8 +303,9 @@ pub(super) enum El {
     Ring,
 }
 
-const N_EL: usize = 21;
+const N_EL: usize = 22;
 const ELS: [El; N_EL] = [
+    El::Zoom,
     El::Draft,
     El::Ruler,
     El::Ghost,
@@ -331,6 +334,7 @@ const ELS: [El; N_EL] = [
 /// state" a presenter keeps.
 #[derive(Clone, PartialEq)]
 pub struct Scene {
+    pub(super) zoom: Option<super::compact::Zoom>,
     pub size: (u32, u32),
     pub s: f32,
     pub th: Theme,
@@ -379,6 +383,7 @@ impl Scene {
 
     fn same(&self, o: &Scene, e: El) -> bool {
         match e {
+            El::Zoom => self.zoom == o.zoom,
             El::Draft => self.draft == o.draft,
             El::Ruler => self.ruler == o.ruler,
             El::Ghost => self.ghost == o.ghost,
@@ -637,6 +642,11 @@ impl Edit {
         let area = pick_area(&self.shot.monitors, self.sel, Pt::new(mouse.0 as f32, mouse.1 as f32));
         self.area_drawn = Some(area);
         let s = self.ui_scale();
+        let work = self.work_area();
+        let view = self.view();
+        let compact = self.compact_selection();
+        let draw_only = self.compact_drawing();
+        let display = work.map(|w| w.screen()).or(self.sel);
         let colors = palette_colors(&self.cfg);
         let rp = &self.rec;
         let names = rp.dev_open.map(|d| (d, rp.dev_names(d)));
@@ -688,13 +698,13 @@ impl Edit {
         }
         // Hidden while a new selection is drawn (it fades in on release):
         // following the drag it would be redrawn on every move.
-        let bar_sel = self.sel.filter(|_| !matches!(self.interact, Interact::NewSel { .. }));
+        let bar_sel = display.filter(|_| !matches!(self.interact, Interact::NewSel { .. }));
         let standalone = match (self.sel, self.assist.pick_at, pv.as_ref()) {
             (None, Some(at), Some(pv)) => Some(toolbar::layout_picker(pv, at, area, s)),
             _ => None,
         };
         self.toolbar = bar_sel.map(|sel| {
-            toolbar::layout(&toolbar::Input {
+            toolbar::layout_capture(&toolbar::Input {
                 sel,
                 area,
                 s,
@@ -715,7 +725,7 @@ impl Edit {
                 slot_menu: self.slot_menu.then_some(&slot_keys),
                 copy_menu: copy_menu.as_ref(),
                 freeform: (!busy && self.host.is_none()).then_some(self.snip.freeform),
-            })
+            }, compact)
         }).or(standalone);
 
         let interacting = !matches!(self.interact, Interact::None);
@@ -731,6 +741,7 @@ impl Edit {
         }
         let hint_on = self.sel.is_none() && !interacting && self.assist.hint_live(now);
         self.mo.hint.set(if hint_on { 1.0 } else { 0.0 }, if hint_on { 120 } else { assist::HINT_FADE_MS }, now);
+        if compact { self.mo.hint.snap(0.0); }
 
         let dim_a = self.th.dim_alpha(self.cfg.contrast_opacity) as f32 * self.mo.dim.value(now);
         let objects = match &self.scene {
@@ -740,13 +751,12 @@ impl Edit {
 
         let border = crate::export::border(&self.cfg, self.shot.scale).map(|(b, c)| (b as f32, C4::rgb(c[0], c[1], c[2])));
         // The crop frame has its own handles (not two sets at once).
-        let sel_ui = self
-            .sel
+        let sel_ui = display
             .filter(|_| self.snip.crop_mode.is_none())
-            .map(|sr| SelUi { sr, hot: self.hot_handle, border: border.filter(|_| self.host.is_none() && !self.rec.open) });
+            .map(|sr| SelUi { sr, draw_only, hot: self.hot_handle, border: border.filter(|_| self.host.is_none() && !self.rec.open).map(|(b,c)| (b * view.z,c)) });
         let snap_r = self.snap_rect();
         let snap = snap_r.map(|r| SnapUi { r, hint: self.cfg.snap_tab_hint && self.hover_win.has_parts(), area });
-        let label = self.sel.map(|sr| {
+        let mut label = self.sel.filter(|_| !draw_only).map(|sr| {
             // It keeps off the toolbar above and Close, following the mode
             // switch (or, with no Record button, the freeform toggle).
             let (avoid, lead) = toolbar::label_keep_off(self.toolbar.as_ref(), sr);
@@ -758,6 +768,11 @@ impl Edit {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
             chrome::size_label_rect(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead))
         });
+        if compact && let Some(l) = self.label_at && let Some(sr) = display
+            && crate::objects::numbered::overlap(l, sr) > 0.0 {
+            self.label_at = None;
+            label = None;
+        }
         // A menu that cannot open (video mode, another popover) is not
         // left open to swallow the next press.
         if self.size_menu {
@@ -771,10 +786,10 @@ impl Edit {
         }
         let tfont = self.text_font();
         let text = self.text.as_ref().map(|td| TextUi {
-            boxr: text_box_rect(ww, td, self.mem.size(Tool::Text), tfont.as_ref(), s),
-            pos: td.pos,
+            boxr: view.rect(text_box_rect(ww, td, self.mem.size(Tool::Text), tfont.as_ref(), s / view.z)),
+            pos: view.to_win(td.pos),
             text: td.text.clone(),
-            px: self.mem.size(Tool::Text),
+            px: self.mem.size(Tool::Text) * view.z,
             color: self.mem.color(Tool::Text),
             caret: caret_on(td).then_some(td.caret),
             fmt: self.mem.fmt(Tool::Text),
@@ -834,7 +849,7 @@ impl Edit {
                 }
             }
             BarUi {
-                tb: tb.scaled(0.96 + 0.04 * kb),
+                tb: if compact { tb.clone() } else { tb.scaled(0.96 + 0.04 * kb) },
                 k: kb,
                 hover: self.hover,
                 hover_k: self.mo.hover.value(now),
@@ -874,28 +889,44 @@ impl Edit {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
             label.iter().map(|l| chrome::size_label_bounds(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead))).collect()
         };
-        let (cross, mag, ring) = self.assist_scene(Pt::new(mouse.0 as f32, mouse.1 as f32), s, &label_r);
+        let mouse_win = Pt::new(mouse.0 as f32, mouse.1 as f32);
+        let (cross, mag, ring) = self.assist_scene(mouse_win, s, &label_r);
         // The eyedropper's loupe follows the pointer, off the toolbar.
         let on_chrome = |p: Pt| self.toolbar.as_ref().is_some_and(|t| t.contains(p));
         let loupe = match (self.pick.as_ref().filter(|p| p.eyedrop), self.loupe) {
-            (Some(_), Some(p)) if !on_chrome(p) => {
+            (Some(_), Some(p)) if !on_chrome(mouse_win) => {
                 let ui = Ui { th: &self.th, s, font: self.ui_font };
                 // The monitor under the pointer (the eyedropper can pick on
                 // any monitor, not only the selection's), clear of the bar.
-                let mon = super::monitor_at(&self.shot.monitors, p).unwrap_or(area);
+                let mon = super::monitor_at(&self.shot.monitors, mouse_win).unwrap_or(area);
                 let avoid: Vec<FRect> = self.toolbar.iter().flat_map(|t| std::iter::once(t.bar).chain(t.pop)).collect();
-                Some(LoupeUi { r: chrome::loupe_rect(&ui, p, mon, &avoid), px: self.loupe_pixels(p) })
+                Some(LoupeUi { r: chrome::loupe_rect(&ui, mouse_win, mon, &avoid), px: self.loupe_pixels(p) })
             }
             _ => None,
         };
 
-        let (ghost, osel, marquee, caret, mini) = self.obj_scene(area, s);
+        let image_origin = view.to_img(Pt::new(area.x, area.y));
+        let image_area = FRect { x: image_origin.x, y: image_origin.y, w: area.w / view.z, h: area.h / view.z };
+        let (mut ghost, mut osel, mut marquee, mut caret, mut mini) = self.obj_scene(image_area, s / view.z);
+        if work.is_some() {
+            ghost = ghost.iter().map(|g| super::host::view_obj(g, &view)).collect();
+            osel = osel.as_ref().map(|o| super::host::map_osel(o, &view));
+            marquee = match self.draft {
+                Some(Obj::Spotlight { r }) => Some(view.rect(r)),
+                _ => marquee.map(|r| view.rect(r)),
+            };
+            caret = caret.map(|c| CaretUi { r: view.rect(c.r), ..c });
+            mini = mini.as_ref().map(|m| super::host::map_mini(m, &view));
+        }
         let snip = self.snip_scene(area, s, dim_a.round() as u8, Pt::new(mouse.0 as f32, mouse.1 as f32));
         if self.tool != Some(Tool::Ruler) {
             self.ruler = None;
         }
         let ruler = self.ruler.as_ref().map(|r| super::ruler::scene(&Ui { th: &self.th, s, font: self.ui_font }, r, self.shot.scale, area));
-        let (guides, guides_k) = self.guides_now(now);
+        let (mut guides, guides_k) = self.guides_now(now);
+        if work.is_some() {
+            for (p, q) in &mut guides { *p = view.to_win(*p); *q = view.to_win(*q); }
+        }
         // A tip for the mini-toolbar's buttons too.
         if tip.is_none()
             && !interacting
@@ -909,7 +940,16 @@ impl Edit {
                 tip = Some(TipUi { anchor: it.r, act, label, keys, area, below: false, k: anim::ease_out(shown_ms / 80.0) });
             }
         }
+        if compact && let Some(r) = display && let Some(t) = &mut tip {
+            let ui = Ui { th: &self.th, s, font: self.ui_font };
+            let clashes = |t: &TipUi| crate::objects::numbered::overlap(r, chrome::tooltip_bounds(&ui, t.at(), t.label, &t.keys)) > 0.0;
+            if clashes(t) {
+                t.below = !t.below;
+                if clashes(t) { tip = None; }
+            }
+        }
         let mut sc = Scene {
+            zoom: work.map(|w| self.zoom_frame(w, &objects)),
             ghost,
             osel,
             guides,
@@ -959,6 +999,8 @@ impl Edit {
         let ui = self.ui(sc);
         let one = |r: FRect| vec![px_bounds(r)];
         match e {
+            El::Zoom => sc.zoom.as_ref().map_or(Vec::new(), |z| one(z.work.screen())),
+            El::Draft if sc.zoom.is_some() => Vec::new(),
             El::Draft => sc.draft.as_ref().and_then(|d| d.bounds(self.font.as_ref())).map_or(Vec::new(), one),
             El::Ruler => sc.ruler.as_ref().map_or(Vec::new(), |u| super::ruler::bounds(&ui, u).into_iter().map(px_bounds).collect()),
             El::Ghost => sc.ghost.iter().filter_map(|o| o.bounds(self.font.as_ref())).map(px_bounds).collect(),
@@ -972,7 +1014,7 @@ impl Edit {
                 .sel_ui
                 .as_ref()
                 .map_or(Vec::new(), |u| {
-                    let mut v = chrome::selection_bounds(&ui, u.sr);
+                    let mut v = if u.draw_only { chrome::outline_bounds(&ui, u.sr) } else { chrome::selection_bounds(&ui, u.sr) };
                     if let Some((b, _)) = u.border {
                         v.extend(chrome::border_preview_bounds(&ui, u.sr, b));
                     }
@@ -1067,6 +1109,9 @@ impl Edit {
             }
         }
 
+        if let Some(z) = &sc.zoom {
+            z.paint(r, out, order);
+        }
         if hits(El::Ghost) {
             let mut sf = Surf::with_origin(out, w as u32, h as u32, r.x0, r.y0, order);
             for g in &sc.ghost {
@@ -1092,6 +1137,7 @@ impl Edit {
         }
         // A spotlight being drawn: its rect (the dim comes on release).
         if let Some(Obj::Spotlight { r: sr }) = &sc.draft
+            && sc.zoom.is_none()
             && hits(El::Draft)
         {
             super::mini::marquee(&mut f, &ui, *sr);
@@ -1103,7 +1149,8 @@ impl Edit {
             if let Some((b, c)) = u.border {
                 chrome::border_preview(&mut f, &ui, u.sr, b, c);
             }
-            chrome::selection(&mut f, &ui, u.sr, u.hot, 1.0);
+            if u.draw_only { chrome::outline(&mut f, &ui, u.sr, 1.0); }
+            else { chrome::selection(&mut f, &ui, u.sr, u.hot, 1.0); }
         }
         if let Some(u) = &sc.osel
             && hits(El::ObjSel)

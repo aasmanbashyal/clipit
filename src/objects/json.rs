@@ -364,7 +364,7 @@ pub fn crop_stand_ins(crop: FRect, size: (u32, u32)) -> Vec<Obj> {
                     r.w += g;
                 }
             }
-            Obj::RectFill { r, color: CROP_FILL, width: 1.0 }
+            Obj::RectFill { r, color: CROP_FILL, width: 1.0, radius: None }
         })
         .collect()
 }
@@ -380,7 +380,7 @@ pub fn doc_stand_ins(objs: &[Obj], crop: FRect, size: (u32, u32)) -> Vec<Obj> {
         if let Some((src, loupe)) = o.loupe_parts()
             && !(src.x >= c.x && src.y >= c.y && src.x + src.w <= c.x + c.w && src.y + src.h <= c.y + c.h)
         {
-            v.push(Obj::RectFill { r: loupe, color: CROP_FILL, width: 1.0 });
+            v.push(Obj::RectFill { r: loupe, color: CROP_FILL, width: 1.0, radius: None });
         }
     }
     v
@@ -414,7 +414,7 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
     for (i, o) in objs.iter().chain(&stand_ins).enumerate() {
         out.push_str(if i == 0 { "\n " } else { ",\n " });
         if i >= objs.len() {
-            if let Obj::RectFill { r, color, width } = o {
+            if let Obj::RectFill { r, color, width, .. } = o {
                 out.push_str("{\"type\":\"rect\"");
                 let mut w = W(&mut out);
                 w.rect("r", *r);
@@ -473,6 +473,9 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
         out.push_str("{\"type\":");
         string(&mut out, ty);
         let mut w = W(&mut out);
+        if let Obj::Rect { radius: Some(rad), .. } | Obj::RectFill { radius: Some(rad), .. } = o {
+            w.num("radius", *rad);
+        }
         match o {
             Obj::Path { pts, color, width } | Obj::MarkerPath { pts, color, width } => {
                 w.pts("pts", pts);
@@ -486,21 +489,29 @@ pub fn to_json_full(objs: &[Obj], crop: Option<FRect>, edits: &crate::imgedit::E
                 w.num("width", *width);
             }
             // Older readers retain the outline by ignoring the extra fields.
-            Obj::NumberedRect { r, badge, n, color, width } => {
+            Obj::NumberedRect { r, badge, n, color, width, style } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);
                 w.bool("fill", false);
                 w.num("n", *n as f32);
                 w.rect("badge", *badge);
+                if let Some(s) = style {
+                    w.num("radius", s.radius);
+                    w.num("badge_size", s.size);
+                    if s.gap > 0.0 { w.num("badge_gap", s.gap); }
+                    w.num("badge_anchor", s.anchor as u8 as f32);
+                    w.bool("badge_pinned", s.pinned);
+                    if let Some(c) = s.color { w.color("badge_color", c); }
+                }
             }
-            Obj::Rect { r, color, width } | Obj::Ellipse { r, color, width } => {
+            Obj::Rect { r, color, width, .. } | Obj::Ellipse { r, color, width } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);
                 w.bool("fill", false);
             }
-            Obj::RectFill { r, color, width } | Obj::EllipseFill { r, color, width } => {
+            Obj::RectFill { r, color, width, .. } | Obj::EllipseFill { r, color, width } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);
@@ -909,12 +920,25 @@ fn objects_of(top: &[(String, V)]) -> Result<Vec<Obj>> {
             "rect" if matches!(f.get("stands_for"), Some(V::Str(s)) if s == "crop" || s == "callout") => continue,
             "rect" | "ellipse" => {
                 let (r, color, width) = (f.rect("r")?, f.color("color")?, f.num("width")?);
+                let radius = f.get("radius").map(|_| f.num("radius")).transpose()?.map(|v| v.clamp(0.0, 120.0));
                 match (ty, f.bool_or("fill", false)?) {
                     ("rect", false) if f.get("badge").is_some() => Obj::NumberedRect {
                         r, color, width, badge: f.rect("badge")?, n: f.num("n")?.clamp(1.0, 1.0e6).round() as u32,
+                        style: if f.get("badge_size").is_some() {
+                            use super::numbered::{Anchor, Style};
+                            let anchor = f.get("badge_anchor").map(|_| f.num("badge_anchor")).transpose()?;
+                            Some(Style {
+                                size: f.num("badge_size")?.clamp(10.0, 120.0),
+                                gap: f.get("badge_gap").map(|_| f.num("badge_gap")).transpose()?.unwrap_or(0.0).clamp(0.0, 24.0),
+                                radius: radius.unwrap_or(4.0),
+                                color: f.get("badge_color").map(|_| f.color("badge_color")).transpose()?,
+                                anchor: anchor.and_then(|i| Anchor::ALL.get(i as usize).copied()).unwrap_or_default(),
+                                pinned: f.bool_or("badge_pinned", false)?,
+                            })
+                        } else { None },
                     },
-                    ("rect", false) => Obj::Rect { r, color, width },
-                    ("rect", true) => Obj::RectFill { r, color, width },
+                    ("rect", false) => Obj::Rect { r, color, width, radius },
+                    ("rect", true) => Obj::RectFill { r, color, width, radius },
                     (_, false) => Obj::Ellipse { r, color, width },
                     (_, true) => Obj::EllipseFill { r, color, width },
                 }
@@ -995,8 +1019,8 @@ mod tests {
             Obj::Path { pts: vec![Pt::new(1.0, 2.0), Pt::new(3.5, -4.0), Pt::new(1e6, 7.125)], color: c, width: 3.0 },
             Obj::Line { a: Pt::new(0.0, 0.0), b: Pt::new(10.0, 10.0), color: c, width: 1.5 },
             Obj::Arrow { a: Pt::new(5.0, 6.0), b: Pt::new(70.0, 80.0), color: C4::new(1, 2, 3, 4), width: 4.0 },
-            Obj::Rect { r, color: c, width: 3.0 },
-            Obj::RectFill { r, color: c, width: 3.0 },
+            Obj::Rect { r, color: c, width: 3.0, radius: None },
+            Obj::RectFill { r, color: c, width: 3.0, radius: None },
             Obj::Ellipse { r, color: c, width: 2.0 },
             Obj::EllipseFill { r, color: c, width: 2.0 },
             Obj::Marker { a: Pt::new(1.0, 1.0), b: Pt::new(2.0, 2.0), color: t, width: 15.0 },
@@ -1145,7 +1169,7 @@ mod tests {
         let fills: Vec<Obj> = old[n..n + crop_stand_ins(crop, size).len()]
             .iter()
             .map(|o| match o {
-                v020::Obj::RectFill { r, color, width } => Obj::RectFill { r: *r, color: *color, width: *width },
+                v020::Obj::RectFill { r, color, width } => Obj::RectFill { r: *r, color: *color, width: *width, radius: None },
                 o => panic!("a stand-in became {o:?}"),
             })
             .collect();
@@ -1252,7 +1276,7 @@ mod tests {
             }
         }
         let black = C4::rgb(0, 0, 0);
-        let mut objs: Vec<Obj> = secrets.iter().map(|s| Obj::RectFill { r: FRect { x: s.x - 3.0, y: s.y - 3.0, w: s.w + 6.0, h: s.h + 6.0 }, color: black, width: 1.0 }).collect();
+        let mut objs: Vec<Obj> = secrets.iter().map(|s| Obj::RectFill { r: FRect { x: s.x - 3.0, y: s.y - 3.0, w: s.w + 6.0, h: s.h + 6.0 }, color: black, width: 1.0, radius: None }).collect();
         objs.push(Obj::Blur { r: FRect { x: 100.0, y: 20.0, w: 50.0, h: 40.0 }, sigma: 10.0 });
         objs.push(Obj::Arrow { a: Pt::new(10.0, 190.0), b: Pt::new(120.0, 150.0), color: C4::rgb(0, 120, 255), width: 4.0 });
         let crop = Some(FRect { x: 0.0, y: 0.0, w: 290.0, h: 200.0 });

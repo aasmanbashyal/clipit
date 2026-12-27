@@ -167,7 +167,7 @@ fn resize_box(h: Handle, b: FRect, p: Pt, aspect: bool) -> FRect {
 
 impl Edit {
     fn hit_slack(&self) -> f32 {
-        HIT_PX * self.ui_scale()
+        HIT_PX * self.canvas_scale()
     }
 
     /// The object under `p`: the topmost one hit, except that inside a
@@ -179,7 +179,15 @@ impl Edit {
     pub(super) fn obj_at(&self, p: Pt) -> Option<usize> {
         let tol = self.hit_slack();
         let font = self.font.as_ref();
-        let mut hits = (0..self.objects.len()).rev().filter(|&i| oe::hit(&self.objects[i], p, tol, font));
+        let mut hits = (0..self.objects.len()).rev().filter(|&i| {
+            let o = &self.objects[i];
+            // Leave space for the next row when marking a tight list.
+            let t = if matches!(self.tool, Some(Tool::Rect | Tool::NumberedRect))
+                && matches!(o, Obj::Rect { .. } | Obj::NumberedRect { .. }) {
+                3.0 * self.canvas_scale()
+            } else { tol };
+            oe::hit(o, p, t, font)
+        });
         let top = hits.next()?;
         let Some(r) = region_rect(&self.objects[top]) else { return Some(top) };
         let inner = FRect { x: r.x + tol, y: r.y + tol, w: r.w - 2.0 * tol, h: r.h - 2.0 * tol };
@@ -204,7 +212,7 @@ impl Edit {
             Obj::Text { .. } | Obj::Counter { .. } | Obj::Callout { .. } | Obj::Pixelate { .. } | Obj::Blur { .. } | Obj::Magnify { .. } => 0.0,
             o => oe::size(o).unwrap_or(0.0),
         };
-        let m = stroke / 2.0 + FRAME_PX * self.ui_scale();
+        let m = stroke / 2.0 + FRAME_PX * self.canvas_scale();
         Some(FRect { x: b.x - m, y: b.y - m, w: b.w + 2.0 * m, h: b.h + 2.0 * m })
     }
 
@@ -292,7 +300,7 @@ impl Edit {
     /// How near a handle a press must be: the usual reach, less on a
     /// small selection so its middle still moves it.
     fn handle_reach(&self) -> f32 {
-        let full = HANDLE_HIT * self.ui_scale();
+        let full = HANDLE_HIT * self.canvas_scale();
         let small = match self.obj.sel[..] {
             [i] => match self.objects.get(i) {
                 Some(Obj::Line { a, b, .. } | Obj::Arrow { a, b, .. } | Obj::Marker { a, b, .. }) => (a.x - b.x).hypot(a.y - b.y),
@@ -301,7 +309,7 @@ impl Edit {
             },
             _ => self.osel_frame().map_or(f32::MAX, |f| f.w.min(f.h)),
         };
-        (small / 3.0).clamp(4.0 * self.ui_scale(), full)
+        (small / 3.0).clamp(4.0 * self.canvas_scale(), full)
     }
 
     /// The selection's square and round handles (none while typing in a
@@ -405,7 +413,7 @@ impl Edit {
     /// The extra shift that snaps box `b` (already moved) to the other
     /// objects' edges or the image centre, and its guides.
     pub(super) fn snap_box(&self, b: FRect) -> (f32, f32, Vec<(Pt, Pt)>) {
-        let reach = SNAP_PX * self.ui_scale();
+        let reach = SNAP_PX * self.canvas_scale();
         let font = self.font.as_ref();
         let others: Vec<FRect> = (0..self.objects.len())
             .filter(|i| !self.obj.sel.contains(i))
@@ -447,6 +455,37 @@ impl Edit {
             g.push((Pt::new(x0, c), Pt::new(x1, c)));
         }
         (sx, sy, g)
+    }
+
+    /// Only moving edges participate in a draw or resize. Neither the
+    /// stationary corner nor its aspect constraint should slide.
+    pub(super) fn snap_edges(&mut self, anchor: Pt, mut cur: Pt, x: bool, y: bool) -> Pt {
+        let reach = 4.0 * self.canvas_scale();
+        let mut best = [reach, reach];
+        let mut target = [None; 2];
+        for (i, o) in self.objects.iter().enumerate() {
+            if self.obj.sel.contains(&i) { continue; }
+            let (Obj::Rect { r, .. } | Obj::NumberedRect { r, .. } | Obj::RectFill { r, .. }) = o else { continue };
+            for (axis, active, at, sides) in [(0, x, cur.x, [r.x, r.x1()]), (1, y, cur.y, [r.y, r.y1()])] {
+                if !active { continue; }
+                for side in sides {
+                    let distance = (at - side).abs();
+                    if distance <= best[axis] {
+                        best[axis] = distance;
+                        target[axis] = Some((side, *r));
+                    }
+                }
+            }
+        }
+        if let Some((c, r)) = target[0] && (c-anchor.x).abs() >= 1.0 {
+            cur.x = c;
+            self.obj.guides.push((Pt::new(c, r.y.min(anchor.y).min(cur.y)), Pt::new(c, r.y1().max(anchor.y).max(cur.y))));
+        }
+        if let Some((c, r)) = target[1] && (c-anchor.y).abs() >= 1.0 {
+            cur.y = c;
+            self.obj.guides.push((Pt::new(r.x.min(anchor.x).min(cur.x), c), Pt::new(r.x1().max(anchor.x).max(cur.x), c)));
+        }
+        cur
     }
 
     /// A callout keeps its text inside: at least the height it needs.
@@ -499,7 +538,7 @@ impl Edit {
         let mut it = std::mem::replace(&mut self.interact, Interact::None);
         match &mut it {
             Interact::ObjMove { start, orig, bx, moved, idx, .. } => {
-                if !*moved && (p.x - start.x).hypot(p.y - start.y) < CLICK_PX {
+                if !*moved && (p.x - start.x).hypot(p.y - start.y) < CLICK_PX / self.view().z {
                     self.interact = it;
                     return;
                 }
@@ -526,7 +565,18 @@ impl Edit {
                 // selection); text, tags and groups always do.
                 let keep = idx.len() > 1 || orig.first().is_some_and(|o| oe::boxes(o) == oe::Boxes::Corners) || mods.shift || mods.ctrl;
                 // The frame follows the pointer; the box keeps its margins in it.
-                let nf = resize_box(*handle, *fr, p, keep);
+                self.obj.guides.clear();
+                let mut point = p;
+                if !keep && !mods.alt && matches!(orig.first(), Some(Obj::Rect { .. } | Obj::NumberedRect { .. } | Obj::RectFill { .. })) {
+                    use Handle::*;
+                    let west = matches!(handle, W | NW | SW);
+                    let north = matches!(handle, N | NW | NE);
+                    let fixed = Pt::new(if west { bx.x1() } else { bx.x }, if north { bx.y1() } else { bx.y });
+                    let offset = Pt::new(if west { bx.x - fr.x } else { bx.x1() - fr.x1() }, if north { bx.y - fr.y } else { bx.y1() - fr.y1() });
+                    let edge = self.snap_edges(fixed, Pt::new(p.x + offset.x, p.y + offset.y), !matches!(handle, N | S), !matches!(handle, E | W));
+                    point = Pt::new(edge.x - offset.x, edge.y - offset.y);
+                }
+                let nf = resize_box(*handle, *fr, point, keep);
                 let (l, t) = (bx.x - fr.x, bx.y - fr.y);
                 let (r, b) = (fr.x1() - bx.x1(), fr.y1() - bx.y1());
                 let nb = FRect { x: nf.x + l, y: nf.y + t, w: (nf.w - l - r).max(1.0), h: (nf.h - t - b).max(1.0) };
@@ -553,7 +603,15 @@ impl Edit {
                     let other = if *which == oe::Point::A { *b } else { *a };
                     q = self.snap_point(other, p, true);
                 }
-                oe::set_point(&mut o, *which, q);
+                if *which == oe::Point::Badge && let Obj::NumberedRect { r, n, style, .. } = &mut o {
+                    let area = self.annotation_area();
+                    let mut st = style.unwrap_or_default().dragged(*r, *n, area, p);
+                    if self.padding() > 0 && let Some(sel) = self.sel { st = st.in_margin(*r, sel); }
+                    *style = Some(st);
+                    o.fit_badge(area);
+                } else {
+                    oe::set_point(&mut o, *which, q);
+                }
                 if let Some(slot) = self.objects.get_mut(*idx) {
                     *slot = o;
                 }
@@ -578,15 +636,23 @@ impl Edit {
         self.interact = it;
     }
 
-    /// The end of an object interaction (`it`, taken out of `interact`).
-    pub(super) fn obj_release(&mut self, it: Interact) {
+    pub(super) fn fade_guides(&mut self) {
         // The guides fade out over 100 ms.
         let g = std::mem::take(&mut self.obj.guides);
         if !g.is_empty() {
             self.obj.fading = Some((g, Instant::now()));
         }
+    }
+
+    /// The end of an object interaction (`it`, taken out of `interact`).
+    pub(super) fn obj_release(&mut self, it: Interact) {
+        self.fade_guides();
         match it {
-            Interact::ObjMove { moved: true, .. } | Interact::ObjResize { .. } | Interact::ObjPoint { .. } => self.commit_edits(),
+            Interact::ObjMove { moved: true, idx, .. } | Interact::ObjResize { idx, .. } => {
+                for i in idx { self.place_step(i); }
+                self.commit_edits();
+            }
+            Interact::ObjPoint { .. } => self.commit_edits(),
             Interact::ObjMove { moved: false, hit, was_sel, start, .. } => {
                 if was_sel && self.obj.sel.len() > 1 {
                     // A click in a group picks that one.
@@ -644,9 +710,11 @@ impl Edit {
                     let mut o = self.objects[i].clone();
                     if let Obj::Counter { n, .. } | Obj::NumberedRect { n, .. } = &mut o {
                         *n = self.next_counter();
+                        self.reserve_number(&o);
                     }
                     oe::translate(&mut o, d, d);
                     self.objects.push(o);
+                    self.place_step(self.objects.len()-1);
                 }
                 self.obj.sel = (n..n + sel.len()).collect();
             }
@@ -1062,10 +1130,22 @@ impl Edit {
             self.obj.font_menu = false;
         }
         let font_open = self.obj.font_menu;
+        let controls = self.step_controls();
+        // Let a long object toolbar wrap down the side of a tall capture.
+        let area = if self.compact_selection() {
+            let sr = self.annotation_area();
+            let left = sr.x - area.x;
+            let right = area.x1() - sr.x1();
+            if (sr.y - area.y).max(area.y1() - sr.y1()) < 64.0 * s && left.max(right) >= 300.0*s {
+                if left >= right { FRect { w: left, ..area } }
+                else { FRect { x: sr.x1(), w: right, ..area } }
+            } else { area }
+        } else { area };
         let mini = (idle && !self.obj.sel.is_empty()).then(|| self.osel_frame()).flatten().map(|b| {
             let sel = &self.obj.sel;
             let one = (sel.len() == 1).then(|| &self.objects[sel[0]]);
             let inp = MiniIn {
+                controls: controls.clone(),
                 color: self.sel_color(),
                 fill: one.and_then(oe::fill),
                 size: one.and_then(oe::size),
@@ -1080,7 +1160,11 @@ impl Edit {
                 draft: false,
                 font_open,
             };
-            let mut m = mini::layout(&inp, b, area, s);
+            let avoid = sel.iter().filter_map(|&i| match self.objects.get(i) {
+                Some(Obj::NumberedRect { badge, .. }) if !badge.is_trivial() => Some(*badge),
+                _ => None,
+            }).fold(b, super::toolbar::union);
+            let mut m = mini::layout(&inp, avoid, area, s);
             m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
             m
         });
@@ -1090,6 +1174,7 @@ impl Edit {
             let tf = self.text_font();
             let b = super::text_box_rect(self.shot.size.0 as f32, td, self.mem.size(Tool::Text), tf.as_ref(), s);
             let inp = MiniIn {
+                controls: Vec::new(),
                 color: None,
                 fill: None,
                 size: None,
@@ -1105,10 +1190,59 @@ impl Edit {
             m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
             Some(m)
         });
+        let mut mini = mini.or_else(|| {
+            if !idle || controls.is_empty() { return None; }
+            let inp = MiniIn {
+                controls, color: None, fill: None, size: None, text: false, style: None,
+                count: 0, fmt: None, align: false, draft: true, font_open: false,
+            };
+            let target = self.annotation_area();
+            let mut m = mini::layout(&inp, target, area, s);
+            m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
+            Some(m)
+        });
+        if let Some(m) = &mut mini {
+            self.place_mini(m, area, s);
+        }
         if mini.as_ref().is_none_or(|m| m.inp.fmt.is_none()) {
             self.obj.font_menu = false;
         }
         self.obj.mini = mini.clone();
         (ghost, osel, marquee, caret, mini)
+    }
+
+    /// The context strip and its hit boxes move together. The overlay's
+    /// main toolbar is measured in screen pixels, the strip in image pixels.
+    fn place_mini(&self, m: &mut MiniUi, area: FRect, s: f32) {
+        let mut avoid = Vec::new();
+        let v = self.view();
+        if self.host.is_none() && let Some(t) = &self.toolbar {
+            for r in std::iter::once(t.bar).chain(t.pop).chain(t.mode).chain(self.label_at) {
+                let p = v.to_img(Pt::new(r.x, r.y));
+                avoid.push(FRect { x: p.x, y: p.y, w: r.w / v.z, h: r.h / v.z });
+            }
+        }
+        let chrome_len = avoid.len();
+        if self.compact_selection() || self.obj.sel.is_empty() {
+            avoid.push(self.annotation_area());
+        } else {
+            for &i in &self.obj.sel {
+                if let Some(Obj::NumberedRect { r, badge, .. }) = self.objects.get(i) {
+                    avoid.extend([*r, *badge]);
+                }
+            }
+        }
+        let gap = 6.0*s;
+        let old = m.pop.map_or(m.r, |p| super::toolbar::union(m.r, p));
+        // For a full-screen capture no slot is outside the image. Keep
+        // both sets of controls usable in that case as well.
+        if let Some(to) = super::compact::clear_slot(old, area, &avoid, gap)
+            .or_else(|| super::compact::clear_slot(old, area, &avoid[..chrome_len], gap)) {
+            super::toolbar::relocate(&mut m.items, old, to);
+            for b in std::iter::once(&mut m.r).chain(m.pop.as_mut()) {
+                b.x += to.x - old.x;
+                b.y += to.y - old.y;
+            }
+        }
     }
 }

@@ -126,7 +126,7 @@ pub fn objects(r: &Ruler, color: C4, width: f32, scale: f32, font: Option<&Annot
     let mut out = Vec::new();
     if r.area {
         let rc = r.rect();
-        out.push(Obj::Rect { r: rc, color, width });
+        out.push(Obj::Rect { r: rc, color, width, radius: None });
         // Above the rect's top edge, centered (below it when there is no room).
         let y = if rc.y - gap - th >= 0.0 { rc.y - gap - th } else { rc.y1() + gap };
         out.push(Obj::Text { pos: Pt::new(rc.x + (rc.w - tw) / 2.0, y), text: label, color, size, fmt: TextFmt::default() });

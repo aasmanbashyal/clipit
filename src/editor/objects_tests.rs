@@ -72,7 +72,7 @@ impl Drop for Held {
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Obj {
-    Obj::Rect { r: FRect { x, y, w, h }, color: RED, width: 4.0 }
+    Obj::Rect { r: FRect { x, y, w, h }, color: RED, width: 4.0, radius: None }
 }
 
 /// An editor with `objs` committed (one undo step each).
@@ -262,11 +262,14 @@ fn color_and_size_go_to_the_selection() {
     assert_eq!(e.mem.color(Tool::Rect), blue, "the tool remembers it");
     assert!(e.mem.fill(Tool::Rect), "and the fill");
     assert_eq!(e.hi, 4, "one step each");
-    // The mini-toolbar: color, fill, size, front / back, duplicate, delete.
+    // The mini-toolbar: color, fill, size, corners, front / back, duplicate, delete.
     e.prepare(None, (0, 0), Instant::now());
     let m = e.obj.mini.clone().expect("mini-toolbar");
     let acts: Vec<Act> = m.items.iter().filter_map(|i| if let toolbar::Kind::Btn(a) = i.kind { Some(a) } else { None }).collect();
-    assert_eq!(acts, [Act::ObjColor, Act::ObjFill, Act::ObjSize(-1), Act::ObjSize(1), Act::ObjFront, Act::ObjBack, Act::ObjDup, Act::ObjDelete]);
+    assert_eq!(acts, [
+        Act::ObjColor, Act::ObjFill, Act::ObjSize(-1), Act::ObjSize(1), Act::Step(steps::Action::Radius),
+        Act::ObjFront, Act::ObjBack, Act::ObjDup, Act::ObjDelete,
+    ]);
     assert_eq!(m.r.h, 32.0);
     let fr = e.osel_frame().unwrap();
     assert_eq!(fr.y, 300.0 - 2.5 - 4.0, "the frame clears the stroke by 4 px");
@@ -1002,7 +1005,7 @@ fn the_picker_colors_the_selection() {
 #[test]
 fn spotlights_dim_only_what_is_below() {
     let below = rect(700.0, 250.0, 100.0, 100.0);
-    let above = Obj::RectFill { r: FRect { x: 900.0, y: 250.0, w: 100.0, h: 100.0 }, color: RED, width: 2.0 };
+    let above = Obj::RectFill { r: FRect { x: 900.0, y: 250.0, w: 100.0, h: 100.0 }, color: RED, width: 2.0, radius: None };
     let mut a = with(vec![below.clone(), Obj::Spotlight { r: FRect { x: 300.0, y: 300.0, w: 200.0, h: 200.0 } }, above.clone()]);
     let f = settled(&mut a);
     let base = ed(&mut a).base.clone();

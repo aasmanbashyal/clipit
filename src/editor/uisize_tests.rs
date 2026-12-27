@@ -414,7 +414,7 @@ fn render_uisize_previews() {
                 e.cfg.ui_scale = UiSize::Pct(pct);
                 e.tool = Some(Tool::Arrow);
                 e.last_tool = Tool::Arrow;
-                e.objects.push(Obj::Rect { r: r(560.0, 330.0, 500.0, 260.0), color: C4::rgb(240, 68, 56), width: 3.0 });
+                e.objects.push(Obj::Rect { r: r(560.0, 330.0, 500.0, 260.0), color: C4::rgb(240, 68, 56), width: 3.0, radius: None });
                 e.dirty = true;
                 a
             };

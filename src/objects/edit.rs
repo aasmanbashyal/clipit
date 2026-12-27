@@ -16,6 +16,8 @@ pub enum Point {
     Tail,
     Src,
     Dst,
+    /// The badge itself is the handle, without a dot over its number.
+    Badge,
 }
 
 /// The range of an object's size (as [`size`] reads it): what the
@@ -170,7 +172,7 @@ pub fn hit(o: &Obj, p: Pt, tol: f32, font: Option<&AnnotFont>) -> bool {
             pts.windows(2).any(|s| dist_seg(p, s[0], s[1]) <= width / 2.0 + tol)
                 || (pts.len() == 1 && dist_seg(p, pts[0], pts[0]) <= width / 2.0 + tol)
         }
-        Obj::NumberedRect { badge, .. } if inside(*badge, p, tol) => true,
+        Obj::NumberedRect { badge, .. } if !badge.is_trivial() && inside(*badge, p, tol) => true,
         Obj::NumberedRect { r, width, .. } | Obj::Rect { r, width, .. } => {
             let m = width / 2.0 + tol;
             inside(*r, p, m) && !inside(FRect { x: r.x + m, y: r.y + m, w: r.w - 2.0 * m, h: r.h - 2.0 * m }, p, 0.0)
@@ -449,8 +451,8 @@ pub fn fill(o: &Obj) -> Option<bool> {
 /// variant, keeping its geometry, color and width).
 pub fn set_fill(o: &mut Obj, on: bool) {
     let next = match &*o {
-        Obj::Rect { r, color, width } if on => Obj::RectFill { r: *r, color: *color, width: *width },
-        Obj::RectFill { r, color, width } if !on => Obj::Rect { r: *r, color: *color, width: *width },
+        Obj::Rect { r, color, width, radius } if on => Obj::RectFill { r: *r, color: *color, width: *width, radius: *radius },
+        Obj::RectFill { r, color, width, radius } if !on => Obj::Rect { r: *r, color: *color, width: *width, radius: *radius },
         Obj::Ellipse { r, color, width } if on => Obj::EllipseFill { r: *r, color: *color, width: *width },
         Obj::EllipseFill { r, color, width } if !on => Obj::Ellipse { r: *r, color: *color, width: *width },
         Obj::Callout { .. } => {
@@ -530,7 +532,7 @@ mod tests {
         assert!(hit(&line, Pt::new(50.0, 5.0), 4.0, None));
         assert!(!hit(&line, Pt::new(50.0, 12.0), 4.0, None));
         let r = FRect { x: 10.0, y: 10.0, w: 100.0, h: 60.0 };
-        let outline = Obj::Rect { r, color: red(), width: 3.0 };
+        let outline = Obj::Rect { r, color: red(), width: 3.0, radius: None };
         assert!(hit(&outline, Pt::new(11.0, 40.0), 3.0, None), "on the edge");
         assert!(!hit(&outline, Pt::new(60.0, 40.0), 3.0, None), "an outline is hollow");
         let mut filled = outline.clone();

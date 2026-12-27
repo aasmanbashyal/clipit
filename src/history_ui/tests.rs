@@ -468,7 +468,7 @@ fn thumbnails_are_bounded_and_follow_edits() {
     // An edit writes a new thumb.png: the cached one goes on the next listing.
     let e = st.get(&id).unwrap();
     let before = h.thumb_of(&id).unwrap().clone();
-    let objs = vec![crate::objects::Obj::Rect { r: FRect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }, color: crate::uifb::C4::rgb(240, 68, 56), width: 40.0 }];
+    let objs = vec![crate::objects::Obj::Rect { r: FRect { x: 0.0, y: 0.0, w: 400.0, h: 300.0 }, color: crate::uifb::C4::rgb(240, 68, 56), width: 40.0, radius: None }];
     st.save_edit(&e.id, &objs, None).unwrap();
     h.reload();
     assert!(!h.thumbs.contains_key(&id), "dropped");

@@ -318,7 +318,7 @@ fn ring_press_drag_release_picks() {
     let sel = fr(100.0, 100.0, 800.0, 600.0);
     let mut a = app(Some(sel));
     let e = ed(&mut a);
-    e.objects.push(Obj::Rect { r: fr(200.0, 200.0, 100.0, 80.0), color: colors[0], width: 3.0 });
+    e.objects.push(Obj::Rect { r: fr(200.0, 200.0, 100.0, 80.0), color: colors[0], width: 3.0, radius: None });
     e.dirty = true;
     e.tool = Some(Tool::Select);
     e.obj.sel = vec![0];
@@ -391,7 +391,7 @@ fn ring_stays_shut_where_it_does_not_apply() {
     let sel = fr(100.0, 100.0, 800.0, 600.0);
     let mut a = app(Some(sel));
     let e = ed(&mut a);
-    e.objects.push(Obj::Rect { r: fr(200.0, 200.0, 100.0, 80.0), color: C4::rgb(240, 68, 56), width: 3.0 });
+    e.objects.push(Obj::Rect { r: fr(200.0, 200.0, 100.0, 80.0), color: C4::rgb(240, 68, 56), width: 3.0, radius: None });
     e.dirty = true;
     e.tool = Some(Tool::Select);
     rdown(&mut a, 200, 240);

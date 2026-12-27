@@ -104,7 +104,7 @@ fn objects_and_the_trim_share_one_undo_history() {
     let around = fr(100.0, 100.0, 800.0, 500.0);
     let mut a = app_with(Some(around), shot());
     let e = ed(&mut a);
-    e.commit_object(Obj::Rect { r: fr(320.0, 220.0, 50.0, 50.0), color: C4::rgb(255, 0, 0), width: 3.0 });
+    e.commit_object(Obj::Rect { r: fr(320.0, 220.0, 50.0, 50.0), color: C4::rgb(255, 0, 0), width: 3.0, radius: None });
     assert!(e.trim_selection(true));
     // Undo: the trim first (the rect stays), then the rect.
     e.undo();
@@ -116,7 +116,7 @@ fn objects_and_the_trim_share_one_undo_history() {
     assert_eq!((e.sel, e.objects.len()), (Some(CARD), 1));
     // A new step after an undo drops the trim's redo.
     e.undo();
-    e.commit_object(Obj::Rect { r: fr(330.0, 230.0, 50.0, 50.0), color: C4::rgb(0, 255, 0), width: 3.0 });
+    e.commit_object(Obj::Rect { r: fr(330.0, 230.0, 50.0, 50.0), color: C4::rgb(0, 255, 0), width: 3.0, radius: None });
     e.redo();
     assert_eq!(e.sel, Some(around));
 }
@@ -126,7 +126,7 @@ fn trimming_never_reads_the_objects() {
     // A rect drawn in the margin does not keep the margin.
     let mut a = app_with(Some(fr(100.0, 100.0, 800.0, 500.0)), shot());
     let e = ed(&mut a);
-    e.commit_object(Obj::Rect { r: fr(120.0, 120.0, 40.0, 40.0), color: C4::rgb(0, 0, 0), width: 4.0 });
+    e.commit_object(Obj::Rect { r: fr(120.0, 120.0, 40.0, 40.0), color: C4::rgb(0, 0, 0), width: 4.0, radius: None });
     e.rebuild();
     assert_eq!(e.trimmed_sel(), Some(CARD));
 }

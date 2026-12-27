@@ -195,7 +195,7 @@ impl Canvas {
     /// A text or a callout is being typed in (the Edit window's image keys
     /// wait: they would end the typing and turn the picture under it).
     pub fn typing(&self) -> bool {
-        self.e.text.is_some() || self.e.obj.cedit.is_some()
+        self.e.text.is_some() || self.e.obj.cedit.is_some() || self.e.steps.input.is_some()
     }
 
     /// The image edits now.
@@ -1332,11 +1332,12 @@ pub fn view_obj(o: &Obj, v: &View) -> Obj {
         Obj::Line { a, b, color, width } => Obj::Line { a: p(a), b: p(b), color: *color, width: width * z },
         Obj::Arrow { a, b, color, width } => Obj::Arrow { a: p(a), b: p(b), color: *color, width: width * z },
         Obj::Marker { a, b, color, width } => Obj::Marker { a: p(a), b: p(b), color: *color, width: width * z },
-        Obj::Rect { r: q, color, width } => Obj::Rect { r: r(q), color: *color, width: width * z },
-        Obj::NumberedRect { r: q, badge, n, color, width } => Obj::NumberedRect {
+        Obj::Rect { r: q, color, width, radius } => Obj::Rect { r: r(q), color: *color, width: width * z, radius: radius.map(|v| v * z) },
+        Obj::NumberedRect { r: q, badge, n, color, width, style } => Obj::NumberedRect {
             r: r(q), badge: r(badge), n: *n, color: *color, width: width * z,
+            style: style.map(|st| crate::objects::numbered::Style { radius: st.radius * z, size: st.size * z, gap: st.gap * z, ..st }),
         },
-        Obj::RectFill { r: q, color, width } => Obj::RectFill { r: r(q), color: *color, width: width * z },
+        Obj::RectFill { r: q, color, width, radius } => Obj::RectFill { r: r(q), color: *color, width: width * z, radius: radius.map(|v| v * z) },
         Obj::Ellipse { r: q, color, width } => Obj::Ellipse { r: r(q), color: *color, width: width * z },
         Obj::EllipseFill { r: q, color, width } => Obj::EllipseFill { r: r(q), color: *color, width: width * z },
         Obj::Path { pts, color, width } => Obj::Path { pts: pts.iter().map(p).collect(), color: *color, width: width * z },
@@ -1362,7 +1363,7 @@ pub fn view_obj(o: &Obj, v: &View) -> Obj {
     }
 }
 
-fn map_osel(u: &ObjSelUi, v: &View) -> ObjSelUi {
+pub(super) fn map_osel(u: &ObjSelUi, v: &View) -> ObjSelUi {
     ObjSelUi {
         boxes: u.boxes.iter().map(|b| v.rect(*b)).collect(),
         line: u.line.map(|(a, b)| (v.to_win(a), v.to_win(b))),
@@ -1373,7 +1374,7 @@ fn map_osel(u: &ObjSelUi, v: &View) -> ObjSelUi {
     }
 }
 
-fn map_mini(m: &MiniUi, v: &View) -> MiniUi {
+pub(super) fn map_mini(m: &MiniUi, v: &View) -> MiniUi {
     let r = |q: FRect| {
         let w = v.rect(q);
         FRect { x: w.x.round(), y: w.y.round(), w: w.w.round(), h: w.h.round() }

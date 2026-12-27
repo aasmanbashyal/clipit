@@ -161,6 +161,41 @@ fn tiles(size: (u32, u32), seed: u64) -> Vec<PxRect> {
 
 const BIG: FRect = FRect { x: 240.0, y: 140.0, w: 960.0, h: 540.0 };
 
+#[test]
+fn compact_annotated_capture_matches_gdi_without_a_software_backdrop() {
+    for padding in [false,true] {
+        let sel = FRect { x: 320.0, y: 144.0, w: 100.0, h: 50.0 };
+        let make = || {
+            let mut a = preview_app(theme::LIGHT, Some(sel));
+            let e = edit_of(&mut a);
+            e.tool = Some(Tool::NumberedRect);
+            e.compact.padding = padding;
+            a
+        };
+        let annotate = |e: &mut Edit| {
+            let obj = e.make_draft(Tool::NumberedRect, Pt::new(336.,155.),Pt::new(397.,184.)).unwrap();
+            e.commit_object(obj);
+            e.rebuild();
+        };
+        let mut a = make();
+        annotate(edit_of(&mut a));
+        let want = settled(&mut a);
+        let expected = edit_of(&mut a).output_picture(sel);
+        let mut b = make();
+        attach(&mut b);
+        let e = edit_of(&mut b);
+        e.base = PixBuf::default();
+        annotate(e);
+        e.prepare(None,(0,0),Instant::now());
+        for t in [&mut e.mo.dim,&mut e.mo.bar,&mut e.mo.hint,&mut e.mo.pop] { t.snap(t.target()); }
+        e.prepare(None,(0,0),Instant::now());
+        assert!(e.output_picture(sel) == expected);
+        let t = Target::new(want.width(),want.height());
+        e.paint_gdi(t.dc, &tiles(e.shot.size, 141));
+        check(t.pixels(),&want,"compact tiled screen",0);
+    }
+}
+
 /// Every tiling state painted through GDI (whole window, then as random
 /// tiles) equals the software frame.
 #[test]
@@ -326,7 +361,7 @@ fn gdi_export_matches_crop() {
     let e = edit_of(&mut app);
     let half = C4::new(20, 200, 90, 128);
     e.objects.push(Obj::Arrow { a: Pt::new(300.0, 700.0), b: Pt::new(900.0, 300.0), color: half, width: 12.0 });
-    e.objects.push(Obj::Rect { r: FRect { x: 500.0, y: 200.0, w: 300.0, h: 200.0 }, color: half, width: 9.0 });
+    e.objects.push(Obj::Rect { r: FRect { x: 500.0, y: 200.0, w: 300.0, h: 200.0 }, color: half, width: 9.0, radius: None });
     e.objects.push(Obj::Text { fmt: Default::default(), pos: Pt::new(400.0, 500.0), text: "Half WW".into(), color: half, size: 40.0 });
     cases.push(("translucent", app, BIG));
     // Numbered tags (one cut by the selection edge, one with a tail), the
@@ -337,10 +372,11 @@ fn gdi_export_matches_crop() {
     e.objects.push(Obj::Counter { c: Pt::new(600.5, 400.25), n: 23, color: C4::new(250, 220, 0, 170), d: 52.0, tail: Some(Pt::new(700.0, 520.0)) });
     let r = FRect { x: 395.0, y: 238.0, w: 260.0, h: 142.0 };
     e.objects.push(Obj::NumberedRect {
+        style: None,
         r, badge: crate::objects::numbered::badge_rect(r, 123, 3.0, BIG), n: 123, color: C4::rgb(240, 68, 56), width: 3.0,
     });
     e.objects.push(Obj::MarkerPath { pts: vec![Pt::new(300.0, 600.0), Pt::new(500.0, 640.0), Pt::new(800.0, 580.0)], color: C4::rgb(250, 220, 0).with_alpha(90), width: 18.0 });
-    e.objects.push(Obj::RectFill { r: FRect { x: 820.0, y: 200.0, w: 300.0, h: 120.0 }, color: half, width: 5.0 });
+    e.objects.push(Obj::RectFill { r: FRect { x: 820.0, y: 200.0, w: 300.0, h: 120.0 }, color: half, width: 5.0, radius: None });
     e.objects.push(Obj::EllipseFill { r: FRect { x: 1000.0, y: 500.0, w: 260.0, h: 140.0 }, color: C4::rgb(59, 130, 246), width: 3.0 });
     cases.push(("tags fills marker", app, BIG));
     for (name, mut app, sel) in cases {
@@ -508,7 +544,7 @@ fn perf_gdi_pixelate_drag() {
 fn object_set(font: bool) -> Vec<Obj> {
     let red = C4::rgb(240, 68, 56);
     let mut v = vec![
-        Obj::Rect { r: FRect { x: 200.0, y: 100.0, w: 300.0, h: 200.0 }, color: red, width: 3.0 },
+        Obj::Rect { r: FRect { x: 200.0, y: 100.0, w: 300.0, h: 200.0 }, color: red, width: 3.0, radius: None },
         Obj::Arrow { a: Pt::new(1150.0, 600.0), b: Pt::new(1300.0, 760.0), color: C4::rgb(20, 200, 90), width: 6.0 },
         Obj::Marker { a: Pt::new(260.0, 650.0), b: Pt::new(700.0, 700.0), color: C4::rgb(250, 220, 0).with_alpha(90), width: 20.0 },
         Obj::Pixelate { r: FRect { x: 150.0, y: 400.0, w: 333.0, h: 120.0 }, cell: 11.0 },
@@ -590,7 +626,7 @@ fn gdi_layer_is_the_union_of_object_bounds() {
     attach(&mut app);
     let e = edit_of(&mut app);
     assert_eq!(e.gdi.as_ref().unwrap().layer_rect(), None);
-    e.commit_object(Obj::Rect { r: FRect { x: 100.0, y: 100.0, w: 50.0, h: 40.0 }, color: C4::rgb(1, 2, 3), width: 2.0 });
+    e.commit_object(Obj::Rect { r: FRect { x: 100.0, y: 100.0, w: 50.0, h: 40.0 }, color: C4::rgb(1, 2, 3), width: 2.0, radius: None });
     e.rebuild();
     // Width 2: margin 1 + 2 = 3 px each side.
     assert_eq!(e.gdi.as_ref().unwrap().layer_rect(), Some(PxRect::new(97, 97, 153, 143)));
@@ -867,7 +903,7 @@ fn perf_gdi_object_drag() {
     for i in 0..24u32 {
         let (x, y) = (300.0 + (i % 6) as f32 * 520.0, 300.0 + (i / 6) as f32 * 400.0);
         objs.push(match i % 4 {
-            0 => Obj::Rect { r: FRect { x, y, w: 300.0, h: 180.0 }, color: red, width: 4.0 },
+            0 => Obj::Rect { r: FRect { x, y, w: 300.0, h: 180.0 }, color: red, width: 4.0, radius: None },
             1 => Obj::Arrow { a: Pt::new(x, y), b: Pt::new(x + 300.0, y + 150.0), color: red, width: 6.0 },
             2 => Obj::Pixelate { r: FRect { x, y, w: 260.0, h: 200.0 }, cell: 12.0 },
             _ => Obj::Counter { c: Pt::new(x + 40.0, y + 40.0), n: i, color: red, d: 40.0, tail: None },

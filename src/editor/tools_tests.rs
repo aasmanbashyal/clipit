@@ -939,7 +939,7 @@ fn annot(th: Theme, sel: FRect, shot: Shot) -> App {
     e.tool = Some(Tool::Arrow);
     e.last_tool = Tool::Arrow;
     let red = C4::rgb(240, 68, 56);
-    e.objects.push(Obj::Rect { r: r(sel.x + 40.0 * k, sel.y + 40.0 * k, sel.w * 0.35, sel.h * 0.3), color: red, width: 3.0 * k });
+    e.objects.push(Obj::Rect { r: r(sel.x + 40.0 * k, sel.y + 40.0 * k, sel.w * 0.35, sel.h * 0.3), color: red, width: 3.0 * k, radius: None });
     e.objects.push(Obj::Arrow {
         a: Pt::new(sel.x + sel.w * 0.8, sel.y + sel.h * 0.8),
         b: Pt::new(sel.x + sel.w * 0.5, sel.y + sel.h * 0.5),

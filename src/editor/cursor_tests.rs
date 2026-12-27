@@ -48,7 +48,7 @@ impl Drop for Held {
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Obj {
-    Obj::Rect { r: FRect { x, y, w, h }, color: RED, width: 4.0 }
+    Obj::Rect { r: FRect { x, y, w, h }, color: RED, width: 4.0, radius: None }
 }
 
 /// An editor over `SEL` (or nothing selected) with `objs` committed and

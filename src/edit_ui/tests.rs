@@ -74,7 +74,7 @@ fn overwrite_replaces_the_saved_file_in_place() {
     let (r, mut w) = window("over", page(400, 300), Vec::new(), DARK, 1.0);
     let saved = r.0.join("2026-10-05_14-32.png");
     let before = std::fs::read(&saved).unwrap();
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     w.e.perform(Do::Write { choice: Choice::Overwrite, close: false, remember: false });
     let after = std::fs::read(&saved).unwrap();
     assert_ne!(after, before, "the bytes are replaced");
@@ -87,7 +87,7 @@ fn overwrite_replaces_the_saved_file_in_place() {
     assert_eq!(e.meta.bytes, after.len() as u64);
     assert!(e.meta.edited && !w.e.canvas.unsaved());
     // Again: still the same file.
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 100.0, y: 100.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 100.0, y: 100.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     w.e.perform(Do::Write { choice: Choice::Overwrite, close: false, remember: false });
     assert!(!r.0.join("2026-10-05_14-32_1.png").exists());
     assert_eq!(w.e.entry.meta.saved.as_deref(), Some(saved.as_path()));
@@ -107,7 +107,7 @@ fn overwrite_replaces_the_saved_file_in_place() {
 #[test]
 fn a_cancelled_save_as_keeps_the_edits_unsaved() {
     let (r, mut w) = window("saveas", page(400, 300), Vec::new(), DARK, 1.0);
-    let rect = Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 };
+    let rect = Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None };
     w.e.canvas.edit_mut_for_tests().push(rect.clone());
     let objs = w.e.canvas.objects().to_vec();
     let cancelled = crate::export::ExportResult { messages: vec![], error: true, done: vec![] };
@@ -136,7 +136,7 @@ fn a_cancelled_save_as_keeps_the_edits_unsaved() {
 #[test]
 fn saving_after_the_entry_is_gone() {
     let (r, mut w) = window("gone", page(200, 100), Vec::new(), DARK, 1.0);
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     w.e.store.delete(&w.e.entry.id, false).unwrap();
     w.e.perform(Do::Write { choice: Choice::New, close: false, remember: false });
     assert!(r.0.join("2026-10-05_14-32-edited.png").is_file());
@@ -154,7 +154,7 @@ fn quitting_asks_about_unsaved_edits() {
     w.e.quit();
     assert!(w.e.closing, "nothing unsaved: closes");
     let (_r2, mut w) = window("quit2", page(200, 100), Vec::new(), DARK, 1.0);
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     w.e.quit();
     assert_eq!(w.e.flow.dialog, Some(Dialog::Unsaved));
     let _ = OPEN.take_cancelled();
@@ -398,7 +398,7 @@ fn the_list_selects_and_reorders() {
 fn saving_writes_the_file_and_the_entry_never_the_original() {
     let (r, mut w) = window("save", page(400, 300), objects()[..1].to_vec(), DARK, 1.0);
     let orig = std::fs::read(w.e.entry.original()).unwrap();
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     assert!(w.e.canvas.unsaved());
     // Ctrl+S asks; Save as new file.
     key(&mut w, 'S' as u32, Mods { ctrl: true, ..Mods::default() });
@@ -639,7 +639,7 @@ fn preview_image_edit_pngs() {
 #[test]
 fn closing_with_unsaved_changes_asks() {
     let (_r, mut w) = window("close", page(400, 300), Vec::new(), LIGHT, 1.0);
-    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0 });
+    w.e.canvas.edit_mut_for_tests().push(Obj::Rect { r: FRect { x: 10.0, y: 10.0, w: 50.0, h: 40.0 }, color: red(), width: 3.0, radius: None });
     at(&mut w, Ev::Close);
     assert_eq!(w.e.flow.dialog, Some(Dialog::Unsaved));
     assert!(!w.e.closing);
@@ -671,7 +671,7 @@ fn preview_edit_pngs() {
             // State 2: the callout selected, its mini-toolbar, Delete's tip.
             let (_r, mut w) = window(&format!("pv-{tn}-{k}"), page(1180, 760), objects(), th, k);
             w.e.canvas.select(3, false);
-            let unsaved = Obj::Rect { r: FRect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, color: C4::new(0, 0, 0, 0), width: 1.0 };
+            let unsaved = Obj::Rect { r: FRect { x: 0.0, y: 0.0, w: 1.0, h: 1.0 }, color: C4::new(0, 0, 0, 0), width: 1.0, radius: None };
             let _ = unsaved;
             w.render();
             crate::ui::preview::save(&name("callout"), w.pixels());

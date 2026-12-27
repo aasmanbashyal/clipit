@@ -209,13 +209,13 @@ pub fn to_json(objs: &[Obj]) -> String {
                 w.color("color", *color);
                 w.num("width", *width);
             }
-            Obj::Rect { r, color, width } | Obj::NumberedRect { r, color, width, .. } | Obj::Ellipse { r, color, width } => {
+            Obj::Rect { r, color, width, .. } | Obj::NumberedRect { r, color, width, .. } | Obj::Ellipse { r, color, width } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);
                 w.bool("fill", false);
             }
-            Obj::RectFill { r, color, width } | Obj::EllipseFill { r, color, width } => {
+            Obj::RectFill { r, color, width, .. } | Obj::EllipseFill { r, color, width } => {
                 w.rect("r", *r);
                 w.color("color", *color);
                 w.num("width", *width);
@@ -595,8 +595,8 @@ pub fn from_json(s: &str) -> Result<Vec<Obj>> {
             "rect" | "ellipse" => {
                 let (r, color, width) = (f.rect("r")?, f.color("color")?, f.num("width")?);
                 match (ty, f.bool_or("fill", false)?) {
-                    ("rect", false) => Obj::Rect { r, color, width },
-                    ("rect", true) => Obj::RectFill { r, color, width },
+                    ("rect", false) => Obj::Rect { r, color, width, radius: None },
+                    ("rect", true) => Obj::RectFill { r, color, width, radius: None },
                     (_, false) => Obj::Ellipse { r, color, width },
                     (_, true) => Obj::EllipseFill { r, color, width },
                 }

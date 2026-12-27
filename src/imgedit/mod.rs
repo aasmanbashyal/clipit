@@ -124,11 +124,16 @@ impl Orient {
                     *q = p(*q);
                 }
             }
-            Obj::NumberedRect { r: q, badge, n, width, .. } => {
+            Obj::NumberedRect { r: q, badge, n, width, style, .. } => {
                 *q = r(*q);
                 let (w, h) = self.size(size);
                 let area = FRect { x: 0.0, y: 0.0, w: w as f32, h: h as f32 };
-                *badge = crate::objects::numbered::badge_rect(*q, *n, *width, area);
+                *badge = if let Some(st) = style {
+                    st.anchor = st.anchor.turned(self.rot, self.flip);
+                    st.place(*q, *n, area).0
+                } else {
+                    crate::objects::numbered::badge_rect(*q, *n, *width, area)
+                };
             }
             Obj::Rect { r: q, .. }
             | Obj::Ellipse { r: q, .. }

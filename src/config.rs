@@ -262,7 +262,7 @@ pub const BORDER_MAX: u32 = 8;
 
 /// The drawing tools whose size and color are remembered
 /// (`tool_<id>_size`, `tool_<id>_color`).
-pub const TOOL_IDS: [&str; 14] = ["pencil", "line", "arrow", "rect", "numbered_rect", "ellipse", "marker", "text", "counter", "pixelate", "callout", "magnify", "blur", "ruler"];
+pub const TOOL_IDS: [&str; 16] = ["pencil", "line", "arrow", "rect", "numbered_rect", "ellipse", "marker", "text", "counter", "pixelate", "callout", "magnify", "blur", "ruler", "badge", "corner"];
 
 /// The tools that draw filled or outlined (`tool_<id>_fill`).
 pub const FILL_IDS: [&str; 3] = ["rect", "ellipse", "callout"];
@@ -1353,7 +1353,7 @@ fn parse_document(text: &str) -> Result<(Config, Vec<usize>), String> {
                     cfg.tool_fills.insert(id.to_string(), as_bool(val).map_err(|e| bad("boolean", &e))?);
                 }
                 Some((id, ToolKey::Size)) => {
-                    let v = as_f64(val).ok().filter(|v| v.is_finite() && *v > 0.0).ok_or_else(|| bad("number", val))?;
+                    let v = as_f64(val).ok().filter(|v| v.is_finite() && (*v > 0.0 || (id == "corner" && *v == 0.0))).ok_or_else(|| bad("number", val))?;
                     cfg.tool_sizes.insert(id.to_string(), v as f32);
                 }
                 Some((id, ToolKey::Color)) => {

@@ -532,6 +532,21 @@ impl Edit {
 
     /// The loupe's pixels around `p` (black off the image), row by row.
     pub(super) fn loupe_pixels(&self, p: Pt) -> Vec<C4> {
+        if let Some(z) = self.scene.as_ref().and_then(|sc| sc.zoom.as_ref())
+            && super::hit(z.work.source, p) {
+            let n = chrome::LOUPE_N as i32;
+            let x0 = (p.x - z.work.source.x).floor() as i32 - n/2;
+            let y0 = (p.y - z.work.source.y).floor() as i32 - n/2;
+            let (w, h) = z.image.dimensions();
+            let mut out = vec![C4::rgb(0,0,0); (n*n) as usize];
+            for y in y0.max(0)..(y0 + n).min(h as i32) {
+                for x in x0.max(0)..(x0 + n).min(w as i32) {
+                    let [r, g, b, _] = z.image.get_pixel(x as u32, y as u32);
+                    out[((y - y0)*n + x - x0) as usize] = C4::rgb(r, g, b);
+                }
+            }
+            return out;
+        }
         self.pixels_around((p.x.floor() as i32, p.y.floor() as i32), chrome::LOUPE_N)
     }
 

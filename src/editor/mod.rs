@@ -27,6 +27,8 @@ mod toolbar;
 mod panel;
 mod chrome;
 mod compose;
+mod compact;
+mod steps;
 mod pick;
 mod tools;
 mod draw;
@@ -1696,7 +1698,7 @@ impl App {
             }
             return;
         }
-        if edit.dirty {
+        if edit.dirty || edit.area_stale() {
             edit.rebuild();
         }
         let sel = edit.sel.unwrap_or(FRect {
@@ -1707,26 +1709,29 @@ impl App {
         });
         #[cfg(windows)]
         crate::memlog("overlay");
-        // A lasso: transparent outside it (white in a JPG or BMP).
-        let img = edit.cut_export(sel);
-        let g = (
-            (sel.x.round() as i32) + edit.shot.origin.0,
-            (sel.y.round() as i32) + edit.shot.origin.1,
-        );
-        wind::hide(self.hwnd);
-        self.last_region = Some((g.0, g.1, img.width(), img.height()));
         let mut tasks = std::mem::take(&mut edit.tasks);
         if self.kind == RunKind::Daemon {
             // A capture from the overlay or a hotkey (never `gui --path`).
             tasks = crate::actions::after_capture(tasks, &edit.cfg);
         }
+        // Text recognition and geometry always use the selected pixels.
+        let framed = tasks.iter().any(|t| !matches!(t, Task::Text | Task::Qr | Task::Geometry));
+        let pad = if framed { edit.padding() as i32 } else { 0 };
+        let img = if framed { edit.output_picture(sel) } else { edit.cut_export(sel) };
+        let mut g = (
+            (sel.x.round() as i32) + edit.shot.origin.0,
+            (sel.y.round() as i32) + edit.shot.origin.1,
+        );
+        wind::hide(self.hwnd);
+        self.last_region = Some((g.0, g.1, img.width() - 2 * pad as u32, img.height() - 2 * pad as u32));
+        g = (g.0 - pad, g.1 - pad);
         // Copying text is not a picture: no shutter.
         if edit.cfg.shutter_sound && !tasks.is_empty() && tasks != [Task::Text] && tasks != [Task::Qr] {
             crate::actions::shutter();
         }
         // History: the capture as it was, its objects, where it came from.
         let hist = (self.history_root.is_some() && edit.cfg.history && history_keeps(&tasks)).then(|| {
-            let (original, objects) = edit.history_shot(sel);
+            let (original, objects) = if framed { edit.padded_history(sel) } else { edit.history_shot(sel) };
             let c = (g.0 + img.width() as i32 / 2, g.1 + img.height() as i32 / 2);
             let name = if cfg!(test) { String::new() } else { crate::history::source::monitor_name(c.0, c.1) };
             Box::new(HistShot {
@@ -1742,8 +1747,6 @@ impl App {
         // Settings › Capture "Add a border": around what is exported
         // (the history keeps the capture without it); the exported
         // image's top-left moves out by it (a pin stays in place).
-        // Copy text (OCR) reads the capture alone.
-        let framed = tasks.iter().any(|t| !matches!(t, Task::Text | Task::Qr | Task::Geometry));
         // Settings › Saving "Save at" too (the history keeps the capture
         // at the screen's pixels, and a pin shows it at screen size).
         let b = if framed { export::output_border(&edit.cfg, edit.shot.scale) as i32 } else { 0 };
@@ -1938,7 +1941,7 @@ impl App {
     fn pointer_move(&mut self, x: i32, y: i32) {
         let _p = crate::perf::span(crate::perf::K::Ptr);
         let p = Pt::new(x as f32, y as f32);
-        self.edit_tx(|_this, edit| edit.pointer_move(p, p));
+        self.edit_tx(|_this, edit| edit.pointer_move(edit.drag_point(p), p));
     }
 
     fn pointer_up(&mut self) {
@@ -1982,7 +1985,7 @@ impl Driver for App {
                     // nothing is selected (hint, toast placement).
                     let area_moved =
                         e.area_drawn.is_some_and(|a| a != pick_area(&e.shot.monitors, e.sel, p));
-                    if e.track_hover(p) | e.track_loupe(p) | e.track_snap(p) | e.track_assist(p) || area_moved {
+                    if e.track_hover(p) | e.track_loupe(e.canvas_point(p)) | e.track_snap(p) | e.track_assist(p) || area_moved {
                         self.repaint();
                     }
                 }
@@ -2203,6 +2206,7 @@ fn video_key(edit: &Edit, vk: u32, mods: Mods) -> Option<Act> {
 /// Esc: close a device list or the ring's palette, drop the current
 /// tool / draft / palette, or cancel the capture (video mode's Close).
 fn cancel_key(edit: &mut Edit) {
+    edit.obj.guides.clear();
     // A measurement (or one being drawn): discarded, the tool kept.
     if edit.ruler.take().is_some() {
         edit.interact = Interact::None;
@@ -2851,6 +2855,8 @@ struct TextDraft {
 
 struct Edit {
     mo: Motion,
+    compact: compact::Compact,
+    steps: steps::Steps,
     shot: Shot,
     /// The capture (moved out of `shot.image`, which stays empty).
     base: PixBuf,
@@ -2990,6 +2996,8 @@ impl Edit {
         let snip = snip::Snip { freeform: cfg.selection_mode.trim() == "freeform", crop_hist: vec![None], ..Default::default() };
         Edit {
             mo: Motion::new(Instant::now()),
+            compact: Default::default(),
+            steps: steps::Steps::from_cfg(&cfg),
             shot,
             base,
             composed: None,
@@ -3101,6 +3109,10 @@ impl Edit {
     }
 
     fn annotation_area(&self) -> FRect {
+        let pad = self.padding();
+        if self.can_zoom() || pad > 0 {
+            return self.compact_source(pad);
+        }
         let (w, h) = self.shot.size;
         self.snip.crop.or(self.sel).unwrap_or(FRect { x: 0.0, y: 0.0, w: w as f32, h: h as f32 })
     }
@@ -3254,7 +3266,9 @@ impl Edit {
     }
 
     fn commit_object(&mut self, obj: Obj) {
+        self.reserve_number(&obj);
         self.objects.push(obj);
+        self.place_step(self.objects.len() - 1);
         self.push_history();
         self.dirty = true;
     }
@@ -3345,11 +3359,13 @@ impl Edit {
             Tool::NumberedRect => {
                 let r = FRect::from_pts(a, b);
                 let n = self.next_counter();
-                let badge = crate::objects::numbered::badge_rect(r, n, w, self.annotation_area());
-                Obj::NumberedRect { r, badge, n, color: c, width: w }
+                let st = self.new_step_style();
+                let badge = st.place(r, n, self.annotation_area()).0;
+                Obj::NumberedRect { r, badge, n, color: c, width: w, style: Some(st) }
             }
-            Tool::Rect if self.mem.fill(tool) => Obj::RectFill { r: FRect::from_pts(a, b), color: c, width: w },
+            Tool::Rect if self.mem.fill(tool) => Obj::RectFill { r: FRect::from_pts(a, b), color: c, width: w, radius: Some(self.steps.style.radius) },
             Tool::Rect => Obj::Rect {
+                radius: Some(self.steps.style.radius),
                 r: FRect::from_pts(a, b),
                 color: c,
                 width: w,
@@ -3406,10 +3422,9 @@ impl Edit {
             Some(Obj::Line { a, b, .. })
             | Some(Obj::Arrow { a, b, .. })
             | Some(Obj::Marker { a, b, .. }) => (a.x - b.x).hypot(a.y - b.y) >= 2.0,
-            Some(Obj::Rect { r, .. })
-            | Some(Obj::NumberedRect { r, .. })
-            | Some(Obj::Ellipse { r, .. })
-            | Some(Obj::RectFill { r, .. })
+            Some(Obj::Rect { r, .. } | Obj::NumberedRect { r, .. } | Obj::RectFill { r, .. }) =>
+                !r.is_trivial() && r.w.hypot(r.h) >= CLICK_PX * self.canvas_scale(),
+            Some(Obj::Ellipse { r, .. })
             | Some(Obj::EllipseFill { r, .. })
             | Some(Obj::Pixelate { r, .. })
             | Some(Obj::Blur { r, .. })
@@ -3452,7 +3467,12 @@ impl Edit {
         if let Some(h) = &self.host {
             return h.s;
         }
-        self.cfg.ui_scale.apply(self.shot.scale)
+        let s = self.cfg.ui_scale.apply(self.shot.scale);
+        if let Some(sel) = self.sel.filter(|_| self.compact_selection()) {
+            let area = pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y));
+            return toolbar::compact_scale(sel, area, s);
+        }
+        s
     }
 
     /// Ctrl+= / Ctrl+- / Ctrl+0: the UI size steps (or goes back to
@@ -3633,7 +3653,7 @@ impl Edit {
 
     /// Track the hovered toolbar item / handle; true when either changed.
     fn track_hover(&mut self, p: Pt) -> bool {
-        self.track_hover_at(p, p)
+        self.track_hover_at(self.canvas_point(p), p)
     }
 
     /// [`Edit::track_hover`] with the pointer at `p` on the capture and
@@ -3642,23 +3662,23 @@ impl Edit {
         // The color ring is over everything: no toolbar hover (nor tooltip) under it.
         let hover = self.toolbar.as_ref().filter(|_| self.assist.ring.is_none()).and_then(|tb| tb.index_at(pb));
         let reach = HANDLE_HIT * self.ui_scale();
-        let hot = self.sel.and_then(|sr| {
+        let hot = self.sel.filter(|_| !self.compact_drawing()).and_then(|sr| {
             handle_points(sr).iter().position(|(_, q)| (q.x - p.x).hypot(q.y - p.y) <= reach)
         });
         let mini = self.obj.mini.as_ref().and_then(|m| m.index_at(p));
         let ohot = self.obj_hot_at(p);
         let ohover = self.hover_obj(p, drag_mods());
         let changed = hover != self.hover || hot != self.hot_handle || mini != self.obj.mini_hover || ohot != self.obj.hot || ohover != self.obj.hover;
-        self.obj.mini_hover = mini;
         self.obj.hot = ohot;
         self.obj.hover = ohover;
-        if hover != self.hover {
+        if hover != self.hover || mini != self.obj.mini_hover {
             self.hover = hover;
             self.hover_at = Instant::now();
             let now = Instant::now();
             self.mo.hover = Tween::new(0.0, now);
             self.mo.hover.set(1.0, 60, now);
         }
+        self.obj.mini_hover = mini;
         self.hot_handle = hot;
         changed
     }
@@ -3687,6 +3707,7 @@ fn end_interaction(edit: &mut Edit) {
             edit.stroke_pts.clear();
         }
         Interact::Drawing { .. } => {
+            edit.fade_guides();
             if edit.draft_is_valid() {
                 let d = edit.draft.take().expect("draft exists");
                 if matches!(d, Obj::Callout { .. }) {
@@ -3702,6 +3723,7 @@ fn end_interaction(edit: &mut Edit) {
             edit.obj_release(it);
         }
         Interact::NewSel { moved, .. } => {
+            edit.compact = Default::default();
             // A lasso let go: its box is the selection (too small: none).
             if edit.snip.freeform && moved {
                 if edit.finish_lasso() {
@@ -3748,6 +3770,10 @@ fn end_interaction(edit: &mut Edit) {
             edit.snip.mask_drag = None;
             if edit.sel != Some(orig) {
                 edit.rec.source = rec_ui::RecSource::Region;
+            }
+            if edit.compact.padding {
+                edit.compact.padding = edit.can_pad();
+                edit.refit_steps();
             }
         }
         Interact::Snip => edit.snip_release(),
@@ -4473,6 +4499,7 @@ mod tests {
         e.tool = Some(Tool::Arrow);
         let red = C4::rgb(240, 68, 56);
         e.objects.push(Obj::Rect {
+            radius: None,
             r: FRect { x: sel.x + 40.0, y: sel.y + 40.0, w: sel.w * 0.35, h: sel.h * 0.3 },
             color: red,
             width: 3.0,
@@ -4489,6 +4516,7 @@ mod tests {
 
     fn one_rect(sel: FRect) -> Obj {
         Obj::Rect {
+            radius: None,
             r: FRect { x: sel.x + 40.0, y: sel.y + 40.0, w: sel.w * 0.35, h: sel.h * 0.3 },
             color: C4::rgb(240, 68, 56),
             width: 3.0,
@@ -5194,7 +5222,7 @@ mod tests {
             ("draft arrow translucent", Obj::Arrow { a: Pt::new(150.0, 620.0), b: Pt::new(700.0, 420.0), color: C4::new(20, 200, 90, 128), width: 12.0 }),
             ("draft marker", Obj::Marker { a: Pt::new(200.0, 600.0), b: Pt::new(900.0, 640.0), color: C4::rgb(250, 220, 0).with_alpha(90), width: 20.0 }),
             ("draft marker path", Obj::MarkerPath { pts: vec![Pt::new(200.0, 600.0), Pt::new(420.0, 660.0), Pt::new(600.0, 590.0), Pt::new(900.0, 640.0)], color: C4::rgb(250, 220, 0).with_alpha(90), width: 20.0 }),
-            ("draft rect fill translucent", Obj::RectFill { r: FRect { x: 180.0, y: 300.0, w: 420.5, h: 160.0 }, color: C4::new(59, 130, 246, 110), width: 4.0 }),
+            ("draft rect fill translucent", Obj::RectFill { r: FRect { x: 180.0, y: 300.0, w: 420.5, h: 160.0 }, color: C4::new(59, 130, 246, 110), width: 4.0, radius: None }),
             ("draft ellipse fill", Obj::EllipseFill { r: FRect { x: 1000.0, y: 500.0, w: 300.0, h: 180.0 }, color: C4::rgb(240, 68, 56), width: 3.0 }),
             ("draft counter tail", Obj::Counter { c: Pt::new(260.5, 160.0), n: 7, color: C4::new(240, 68, 56, 200), d: 40.0, tail: Some(Pt::new(120.0, 90.0)) }),
         ] {
@@ -5271,7 +5299,7 @@ mod tests {
             e.objects.push(Obj::Counter { c: Pt::new(x, y), n: i as u32 + 1, color: C4::rgb(59, 130, 246), d: 36.0, tail: None });
         }
         e.objects.push(Obj::Counter { c: Pt::new(700.0, 300.0), n: 12, color: C4::rgb(250, 220, 0), d: 30.0, tail: Some(Pt::new(780.0, 380.0)) });
-        e.objects.push(Obj::RectFill { r: FRect { x: 500.0, y: 450.0, w: 300.0, h: 80.0 }, color: C4::new(250, 220, 0, 120), width: 3.0 });
+        e.objects.push(Obj::RectFill { r: FRect { x: 500.0, y: 450.0, w: 300.0, h: 80.0 }, color: C4::new(250, 220, 0, 120), width: 3.0, radius: None });
         e.tool = Some(Tool::Counter);
         v.push(("counters", app));
         // Blurs (one across the selection's edge, one over a pixelate),
@@ -5408,7 +5436,7 @@ mod tests {
         assert_dirty_covers(&mut app, "past the edge", |a| set(a, FRect { x: 1200.0, y: 700.0, w: 900.0, h: 600.0 }, 16.0));
         let mut app = annotated(theme::DARK, big);
         let e = edit_of(&mut app);
-        e.objects.push(Obj::Rect { r: FRect { x: 400.0, y: 300.0, w: 100.0, h: 80.0 }, color: C4::rgb(240, 68, 56), width: 6.0 });
+        e.objects.push(Obj::Rect { r: FRect { x: 400.0, y: 300.0, w: 100.0, h: 80.0 }, color: C4::rgb(240, 68, 56), width: 6.0, radius: None });
         e.objects.push(Obj::Blur { r: FRect { x: 350.0, y: 250.0, w: 300.0, h: 200.0 }, sigma: 8.0 });
         e.objects.push(Obj::Text { pos: Pt::new(700.0, 500.0), text: "Plain".into(), color: C4::rgb(240, 68, 56), size: 24.0, fmt: Default::default() });
         e.dirty = true;

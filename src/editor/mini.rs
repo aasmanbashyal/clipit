@@ -43,6 +43,7 @@ const DASH: (f32, f32) = (4.0, 3.0);
 /// What the mini-toolbar shows for the selection.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MiniIn {
+    pub(super) controls: Vec<super::steps::Control>,
     /// The color (`None`: no color, or a mix without one).
     pub color: Option<C4>,
     pub fill: Option<bool>,
@@ -117,6 +118,10 @@ pub fn layout(inp: &MiniIn, sel: FRect, area: FRect, s: f32) -> MiniUi {
     }
     if inp.size.is_some() && inp.count == 1 {
         groups.push(vec![(Kind::Btn(Act::ObjSize(-1)), BTN), (Kind::Value, VALUE_W), (Kind::Btn(Act::ObjSize(1)), BTN)]);
+    }
+    for ctrl in &inp.controls {
+        let w = crate::uifb::text_width(crate::fonts::ui_font(), 11.5, &ctrl.label);
+        groups.push(vec![(Kind::Btn(Act::Step(ctrl.action)), (w.ceil() + 16.0).max(BTN))]);
     }
     if inp.fmt.is_some() {
         let mut g = vec![(Kind::Btn(Act::ObjFontMenu), FONT_W)];
@@ -208,6 +213,19 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
         let (cx, cy) = (r.x + r.w / 2.0, r.y + r.h / 2.0);
         let hovered = m.hover == Some(i);
         match it.kind {
+            Kind::Btn(Act::Step(a)) => {
+                let Some(c) = m.inp.controls.iter().find(|c| c.action == a) else { continue };
+                if c.active || hovered {
+                    chrome::fill(f, r, ui.px(6.0), if c.active { th.accent_bg } else { th.bg_hover });
+                }
+                if let Some(color) = c.color {
+                    chrome::swatch_r(f, ui, cx, cy, ui.px(8.0), color, 1.0);
+                } else {
+                    let tw = chrome::tw(ui, 11.5, &c.label);
+                    chrome::text(f, ui, 11.5, &c.label, cx - tw / 2.0, cy, if c.active { th.accent_fg } else { th.text });
+                }
+                continue;
+            }
             Kind::Btn(Act::ObjFontMenu) => {
                 // The family's name and a chevron, as the panel's device box.
                 let fam = m.inp.fmt.unwrap_or_default().family;
@@ -435,6 +453,7 @@ mod tests {
     #[test]
     fn a_long_bar_wraps_to_fit_the_screen() {
         let inp = MiniIn {
+            controls: Vec::new(),
             color: Some(C4::rgb(240, 68, 56)),
             fill: Some(true),
             size: Some(17.0),

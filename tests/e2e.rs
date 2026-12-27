@@ -335,6 +335,53 @@ fn freeform_lasso_saves_a_transparent_outside() {
     assert_eq!(a(200, 100), 255, "inside");
     assert_eq!((a(5, 395), a(395, 395)), (0, 0), "outside: transparent");
 }
+
+/// Drag on the enlarged preview using real overlay messages. Neither the
+/// preview scale nor the controls should make it into the saved file.
+#[test]
+#[ignore = "live display access"]
+fn compact_numbered_rectangle_exports_at_original_size() {
+    use windows::Win32::UI::HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext};
+    use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN};
+    let (x, y) = unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        (320 - GetSystemMetrics(SM_XVIRTUALSCREEN), 220 - GetSystemMetrics(SM_YVIRTUALSCREEN))
+    };
+    let _backdrop = Backdrop::new(0x0080_6040);
+    let out = std::env::temp_dir().join(format!("{ROOT_PREFIX}{}-compact.png", std::process::id()));
+    let path = out.to_string_lossy().into_owned();
+    let settings = "selection_mode = \"rect\"\nsnap_windows = false\nstart_tool = \"numbered_rectangle\"\n\
+                    tool_numbered_rect_size = 2\ntool_numbered_rect_color = \"#8b5cf6\"\ntool_badge_color = \"#0e9f6e\"\n\
+                    show_thumbnail = false\nhistory = false\nshutter_sound = false\n";
+    let (mut child, hwnd, _root) = isolated("compact", settings, &["gui", "--path", &path]);
+    let drag = |x0, y0, x1, y1| {
+        mouse_move(hwnd, x0, y0);
+        mouse_down(hwnd, x0, y0);
+        mouse_move(hwnd, x1, y1);
+        mouse_up(hwnd, x1, y1);
+    };
+    drag(x, y, x + 64, y + 32);
+    std::thread::sleep(Duration::from_millis(180));
+    // The centred 4x view starts 96 px left and 48 px above the crop.
+    // Draw from (4,4) to (56,26) in the original image.
+    drag(x - 80, y - 32, x + 128, y + 56);
+    key(hwnd, 0x0D);
+    assert_eq!(wait_exit(&mut child, 8000), Some(0), "saved");
+    let bytes = std::fs::read(&out).expect("the PNG");
+    let _ = std::fs::remove_file(&out);
+    let mut dec = png::Decoder::new(std::io::Cursor::new(bytes));
+    dec.set_transformations(png::Transformations::EXPAND);
+    let mut r = dec.read_info().expect("png");
+    let mut buf = vec![0; r.output_buffer_size()];
+    let info = r.next_frame(&mut buf).expect("frame");
+    assert_eq!((info.width, info.height), (64, 32));
+    let stride = info.color_type.samples();
+    let rgb = |x: usize, y: usize| &buf[(y * 64 + x) * stride..][..3];
+    assert_eq!(rgb(23, 4), [139, 92, 246], "top edge at native y=4");
+    assert_eq!(rgb(4, 17), [139, 92, 246], "left edge at native x=4");
+    assert!(buf.chunks_exact(stride).any(|px| px[..3] == [14, 159, 110]), "independent badge color");
+}
+
 /// The window classes of process `pid`'s visible top-level windows.
 fn window_classes(pid: u32) -> Vec<String> {
     use windows::Win32::UI::WindowsAndMessaging::GetClassNameW;

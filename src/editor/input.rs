@@ -9,6 +9,7 @@ use super::*;
 
 impl Edit {
     pub(super) fn handle_key(&mut self, vk: u32, repeat: bool, mods: Mods, mouse: Pt) {
+        if self.step_key(vk, mods) { return; }
         let left = vk == wind::key::LEFT;
         let right = vk == wind::key::RIGHT;
         let up = vk == wind::key::UP;
@@ -307,6 +308,11 @@ impl Edit {
             return;
         }
         let n = tools::wheel_notches(&mut self.wheel_acc, delta);
+        if n != 0 && let Some(mini) = &self.obj.mini && let Some(item) = self.obj.mini_hover.and_then(|i| mini.items.get(i))
+            && let toolbar::Kind::Btn(Act::Step(a @ (steps::Action::Radius | steps::Action::BadgeSize))) = item.kind {
+            self.change_style(a, Some(n));
+            return;
+        }
         if n != 0 && !self.obj_act(Act::ObjSize(n)) {
             self.adjust_size(n);
         }
@@ -321,7 +327,7 @@ impl Edit {
             return;
         }
         if !self.bar_press(p) {
-            self.canvas_press(p);
+            self.canvas_press(self.canvas_point(p));
         }
     }
 
@@ -329,6 +335,7 @@ impl Edit {
     /// coordinates: the capture's in the overlay, the window's in the Edit
     /// window); false when it is not on them.
     pub(super) fn bar_press(&mut self, p: Pt) -> bool {
+        self.finish_number();
         {
             // The toolbar (and open palette) sits on top: it consumes the press.
             let on_bar = self
@@ -437,7 +444,7 @@ impl Edit {
                     td,
                     self.mem.size(Tool::Text),
                     self.text_font().as_ref(),
-                    self.ui_scale(),
+                    self.canvas_scale(),
                 );
                 if !hit(r, p) {
                     let (pos, text) = (td.pos, td.text.clone());
@@ -497,6 +504,11 @@ impl Edit {
                 return;
             }
             let mods = drag_mods();
+            if let Some(w) = self.work_area() && !hit(w.source, p) && self.obj_handle_at(p).is_none() {
+                self.obj.sel.clear();
+                return;
+            }
+            if !mods.ctrl && !mods.shift && self.badge_press(p) { return; }
             // The selection's handles answer with any tool.
             if !self.obj.sel.is_empty()
                 && let Some(h) = self.obj_handle_at(p)
@@ -716,6 +728,7 @@ impl Edit {
             self.snip.crop_mode = None;
         }
         match act {
+            Act::Step(action) => self.step_action(action),
             Act::Crop => self.toggle_crop(),
             Act::Redact => self.redact(),
             Act::Freeform => self.toggle_freeform(),

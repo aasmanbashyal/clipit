@@ -33,6 +33,15 @@ impl Edit {
             _ => p,
         };
         match tool {
+            Tool::Rect | Tool::NumberedRect => {
+                self.obj.guides.clear();
+                let (mut a, mut b) = (start, cur);
+                if !mods.alt && !mods.shift && (p.x - start.x).hypot(p.y - start.y) >= super::CLICK_PX * self.canvas_scale() {
+                    a = self.snap_edges(cur, start, true, true);
+                    b = self.snap_edges(a, cur, true, true);
+                }
+                self.draft = self.make_draft(tool, a, b);
+            }
             Tool::Ruler => {
                 let b = if mods.shift && !mods.ctrl { super::ruler::snap15(start, p) } else { p };
                 self.ruler = Some(super::ruler::Ruler { a: start, b, area: mods.ctrl, done: false });
@@ -64,6 +73,7 @@ impl Edit {
 
     /// Preserve other labels when one is deleted or moved in the stack.
     pub(super) fn next_counter(&self) -> u32 {
+        if let Some(n) = self.steps.next { return n; }
         let numbers = self.objects.iter().filter_map(|o| match o {
             Obj::Counter { n, .. } | Obj::NumberedRect { n, .. } => Some(*n),
             _ => None,
@@ -107,7 +117,7 @@ impl App {
         } else {
             m.ctrl = !up;
         }
-        let p = Pt::new(self.mouse.0 as f32, self.mouse.1 as f32);
+        let p = edit.drag_point(Pt::new(self.mouse.0 as f32, self.mouse.1 as f32));
         let Interact::Drawing { start } = edit.interact else {
             // Ctrl draws over an object: the pick-up outline goes (and
             // comes back on release).

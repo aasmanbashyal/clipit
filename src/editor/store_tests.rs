@@ -187,7 +187,7 @@ fn store_screenshots_in(dir: &std::path::Path) {
     let e = edit_of(&mut a);
     e.tool = Some(Tool::Arrow);
     e.objects.push(Obj::Marker { a: Pt::new(516.0, 393.0), b: Pt::new(860.0, 393.0), color: C4::new(255, 230, 0, 160), width: 30.0 });
-    e.objects.push(Obj::Rect { r: FRect { x: 904.0, y: 632.0, w: 76.0, h: 286.0 }, color: red, width: 3.0 });
+    e.objects.push(Obj::Rect { r: FRect { x: 904.0, y: 632.0, w: 76.0, h: 286.0 }, color: red, width: 3.0, radius: None });
     e.objects.push(Obj::Arrow { a: Pt::new(1580.0, 560.0), b: Pt::new(1400.0, 700.0), color: red, width: 4.0 });
     e.objects.push(Obj::Counter { c: Pt::new(498.0, 392.0), n: 1, color: red, d: 30.0, tail: None });
     e.objects.push(Obj::Counter { c: Pt::new(904.0, 632.0), n: 2, color: red, d: 30.0, tail: None });

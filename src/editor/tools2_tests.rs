@@ -7,6 +7,9 @@
 use super::tests::{annotated, edit_of, preview_app, preview_app_with, settled_frame, synthetic_shot};
 use super::*;
 
+#[path = "annotation_tests.rs"]
+mod annotation_tests;
+
 fn ed(a: &mut App) -> &mut Edit {
     edit_of(a)
 }
@@ -702,10 +705,10 @@ fn render_tools2_previews() {
             let mut a = fresh();
             let e = ed(&mut a);
             let red = C4::rgb(240, 68, 56);
-            e.objects.push(Obj::Rect { r: r(s(160.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0) });
-            e.objects.push(Obj::RectFill { r: r(s(420.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0) });
-            e.objects.push(Obj::RectFill { r: r(s(680.0), s(120.0), s(260.0), s(120.0)), color: C4::new(250, 220, 0, 110), width: s(2.0) });
-            e.objects.push(Obj::RectFill { r: r(s(980.0), s(120.0), s(200.0), s(200.0)), color: C4::new(59, 130, 246, 90), width: s(8.0) });
+            e.objects.push(Obj::Rect { r: r(s(160.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0), radius: None });
+            e.objects.push(Obj::RectFill { r: r(s(420.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0), radius: None });
+            e.objects.push(Obj::RectFill { r: r(s(680.0), s(120.0), s(260.0), s(120.0)), color: C4::new(250, 220, 0, 110), width: s(2.0), radius: None });
+            e.objects.push(Obj::RectFill { r: r(s(980.0), s(120.0), s(200.0), s(200.0)), color: C4::new(59, 130, 246, 90), width: s(8.0), radius: None });
             e.objects.push(Obj::Ellipse { r: r(s(160.0), s(300.0), s(220.0), s(140.0)), color: red, width: s(3.0) });
             e.objects.push(Obj::EllipseFill { r: r(s(420.0), s(300.0), s(220.0), s(140.0)), color: C4::rgb(45, 192, 111), width: s(3.0) });
             e.objects.push(Obj::EllipseFill { r: r(s(680.0), s(300.0), s(260.0), s(140.0)), color: C4::new(236, 72, 153, 100), width: s(3.0) });

@@ -89,8 +89,8 @@ fn kinds() -> Vec<Obj> {
         Obj::Marker { a: Pt::new(1.0, 1.0), b: Pt::new(20.0, 2.0), color: c, width: 15.0 },
         Obj::Path { pts: vec![Pt::new(1.0, 2.0), Pt::new(3.5, 40.0), Pt::new(90.0, 7.125)], color: c, width: 3.0 },
         Obj::MarkerPath { pts: vec![Pt::new(1.0, 1.0), Pt::new(9.0, 3.0)], color: c, width: 15.0 },
-        Obj::Rect { r, color: c, width: 3.0 },
-        Obj::RectFill { r, color: c, width: 3.0 },
+        Obj::Rect { r, color: c, width: 3.0, radius: None },
+        Obj::RectFill { r, color: c, width: 3.0, radius: None },
         Obj::Ellipse { r, color: c, width: 2.0 },
         Obj::EllipseFill { r, color: c, width: 2.0 },
         Obj::Pixelate { r, cell: 12.0 },
@@ -160,11 +160,11 @@ fn redactions_cover_the_same_pixels_when_turned() {
     }
     let black = C4::rgb(0, 0, 0);
     let objs = vec![
-        Obj::RectFill { r: FRect { x: 8.0, y: 5.0, w: 20.0, h: 12.0 }, color: black, width: 1.0 },
+        Obj::RectFill { r: FRect { x: 8.0, y: 5.0, w: 20.0, h: 12.0 }, color: black, width: 1.0, radius: None },
         Obj::Pixelate { r: FRect { x: 30.0, y: 20.0, w: 24.0, h: 24.0 }, cell: 8.0 },
         Obj::Blur { r: FRect { x: 2.0, y: 30.0, w: 20.0, h: 14.0 }, sigma: 6.0 },
         // Fractional rects (half and quarter pixels) hide the same pixels too.
-        Obj::RectFill { r: FRect { x: 40.5, y: 3.5, w: 10.25, h: 7.5 }, color: black, width: 1.0 },
+        Obj::RectFill { r: FRect { x: 40.5, y: 3.5, w: 10.25, h: 7.5 }, color: black, width: 1.0, radius: None },
         Obj::Pixelate { r: FRect { x: 52.5, y: 2.25, w: 9.5, h: 15.75 }, cell: 4.0 },
         Obj::Blur { r: FRect { x: 25.5, y: 22.5, w: 6.5, h: 9.5 }, sigma: 3.0 },
         // A filled callout: mapped exactly, it covers the same pixels.
@@ -288,7 +288,7 @@ fn render_applies_the_stack_in_order() {
     let size = (80u32, 60u32);
     let img = coded(size.0, size.1);
     let crop = FRect { x: 10.0, y: 5.0, w: 40.0, h: 30.0 };
-    let objs = vec![Obj::RectFill { r: FRect { x: 12.0, y: 8.0, w: 10.0, h: 6.0 }, color: C4::rgb(0, 0, 0), width: 1.0 }];
+    let objs = vec![Obj::RectFill { r: FRect { x: 12.0, y: 8.0, w: 10.0, h: 6.0 }, color: C4::rgb(0, 0, 0), width: 1.0, radius: None }];
     let plain = crate::history::render(&img, &objs, Some(crop), None);
     for o in all() {
         let e = Edits { orient: o, ..Default::default() };
@@ -347,7 +347,7 @@ fn perf_4k() {
         std::hint::black_box(frame::apply(&img, &Pad::presentation()));
     });
     let objs = vec![
-        Obj::RectFill { r: FRect { x: 100.0, y: 100.0, w: 600.0, h: 80.0 }, color: C4::rgb(0, 0, 0), width: 1.0 },
+        Obj::RectFill { r: FRect { x: 100.0, y: 100.0, w: 600.0, h: 80.0 }, color: C4::rgb(0, 0, 0), width: 1.0, radius: None },
         Obj::Blur { r: FRect { x: 900.0, y: 300.0, w: 500.0, h: 120.0 }, sigma: 12.0 },
         Obj::Arrow { a: Pt::new(2000.0, 1500.0), b: Pt::new(2600.0, 900.0), color: C4::rgb(240, 68, 56), width: 6.0 },
     ];

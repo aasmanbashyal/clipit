@@ -499,7 +499,7 @@ impl Edit {
             return vec![Obj::Pixelate { r, cell }, Obj::Blur { r, sigma }];
         }
         let color = border_median(&self.export(r)).unwrap_or(C4::rgb(0, 0, 0));
-        vec![Obj::RectFill { r, color, width: 0.5 }]
+        vec![Obj::RectFill { r, color, width: 0.5, radius: None }]
     }
 
     /// The kinds Quick Redact looks for (`redact_kinds`).

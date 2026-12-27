@@ -84,6 +84,21 @@ dark theme. It keeps captures local and has no built-in uploader or app updater.
 - Drag with **Numbered rectangle** (<kbd>Shift</kbd>+<kbd>N</kbd>) to frame
   a step and attach its number. In **Settings › Overlay › After selection**,
   choose the tool that should be ready as soon as you select a region.
+- **Small screenshots** open an enlarged working view (up to 4×) when a
+  drawing tool is active and the rectangular selection is under 160 logical
+  pixels wide or 96 high. The controls move outside the picture. Click the
+  dimensions to toggle actual size or press <kbd>V</kbd> to resize the crop.
+  Zoom preserves the exported dimensions. **Padding** adds 24 white pixels
+  on each side and gives numbers room outside the screenshot.
+- Click **Next #**, type a positive step number and press <kbd>Enter</kbd>.
+  Click an existing step and its **#** to change it. Inserting at a number
+  already in use moves the following steps up to the next gap. **Renumber**
+  closes gaps starting at 1, in number order, across tags and rectangles.
+- Drag a number around the frame to anchor it, or click **Auto** to let
+  Rustshot place it. Click **Corners** or **Badge** for presets, or scroll
+  over either for single-pixel changes. The swatch cycles badge colors.
+  Select an outline and use **Add #** or **Remove #** to convert it.
+  Hold <kbd>Alt</kbd> while drawing or resizing to ignore alignment guides.
 - A screen ruler (<kbd>U</kbd>): drag to measure a length in px (and
   logical px on a scaled display) with Δx, Δy and the angle;
   <kbd>Shift</kbd> snaps to 15°, <kbd>Ctrl</kbd> measures a rectangle

@@ -4,6 +4,162 @@
 
 use super::{Blend, C4, FRect, Mask, Obj, Pt, Surf, number_ink};
 
+/// Clockwise around a frame. The side and the alignment are separate so
+/// rotating a document can turn the attachment point but keep digits upright.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Anchor {
+    TopLeft,
+    Top,
+    #[default]
+    TopRight,
+    RightTop,
+    Right,
+    RightBottom,
+    BottomRight,
+    Bottom,
+    BottomLeft,
+    LeftBottom,
+    Left,
+    LeftTop,
+}
+
+impl Anchor {
+    pub const ALL: [Self; 12] = [
+        Self::TopLeft,
+        Self::Top,
+        Self::TopRight,
+        Self::RightTop,
+        Self::Right,
+        Self::RightBottom,
+        Self::BottomRight,
+        Self::Bottom,
+        Self::BottomLeft,
+        Self::LeftBottom,
+        Self::Left,
+        Self::LeftTop,
+    ];
+
+    pub fn turned(self, rot: u8, flip: bool) -> Self {
+        let i = self as usize;
+        let i = if flip { 14 - i } else { i };
+        Self::ALL[(i + rot as usize * 3) % 12]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Style {
+    pub size: f32,
+    pub radius: f32,
+    /// Extra separation when the badge sits in a margin. Stored with
+    /// the attachment so reopening a padded document is pixel-exact.
+    pub gap: f32,
+    /// None follows the frame color.
+    pub color: Option<C4>,
+    pub anchor: Anchor,
+    pub pinned: bool,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self { size: 22.0, radius: 4.0, gap: 0.0, color: None, anchor: Anchor::TopRight, pinned: false }
+    }
+}
+
+pub fn overlap(a: FRect, b: FRect) -> f32 {
+    (a.x1().min(b.x1()) - a.x.max(b.x)).max(0.0) * (a.y1().min(b.y1()) - a.y.max(b.y)).max(0.0)
+}
+
+impl Style {
+    pub fn in_margin(mut self, r: FRect, content: FRect) -> Self {
+        use Anchor::*;
+        self.gap = match self.anchor {
+            TopLeft | Top | TopRight => r.y - content.y,
+            RightTop | Right | RightBottom => content.x1() - r.x1(),
+            BottomLeft | Bottom | BottomRight => content.y1() - r.y1(),
+            LeftTop | Left | LeftBottom => r.x - content.x,
+        }
+        .clamp(0.0, 24.0);
+        self
+    }
+
+    /// The natural position and how far it was displaced to stay in the
+    /// capture. Large step numbers use a pill rather than illegible digits.
+    pub fn place(self, r: FRect, n: u32, area: FRect) -> (FRect, f32) {
+        let margin = (area.w.min(area.h) / 4.0).clamp(0.0, 1.0);
+        let h = self.size.min(area.w.min(area.h) - 2.0 * margin).max(0.0);
+        let extra = n.max(1).ilog10().saturating_sub(1);
+        let w = (h * (1.0 + 0.43 * extra as f32)).min(area.w - 2.0 * margin).max(0.0);
+        if overlap(r, area) <= 0.0 {
+            // A cropped-out frame must never leave a floating number behind.
+            return (FRect { x: r.x, y: r.y, w: 0.0, h: 0.0 }, 0.0);
+        }
+        let (l, t, right, bottom) = (r.x, r.y, r.x1(), r.y1());
+        let (mx, my) = (l + (r.w - w) / 2.0, t + (r.h - h) / 2.0);
+        use Anchor::*;
+        let (x, y) = match self.anchor {
+            TopLeft => (l, t - h),
+            Top => (mx, t - h),
+            TopRight => (right - w, t - h),
+            RightTop => (right, t),
+            Right => (right, my),
+            RightBottom => (right, bottom - h),
+            BottomRight => (right - w, bottom),
+            Bottom => (mx, bottom),
+            BottomLeft => (l, bottom),
+            LeftBottom => (l - w, bottom - h),
+            Left => (l - w, my),
+            LeftTop => (l - w, t),
+        };
+        let (x, y) = match self.anchor {
+            TopLeft | Top | TopRight => (x, y - self.gap),
+            RightTop | Right | RightBottom => (x + self.gap, y),
+            BottomLeft | Bottom | BottomRight => (x, y + self.gap),
+            LeftTop | Left | LeftBottom => (x - self.gap, y),
+        };
+        let fit = |v: f32, a: f32, b: f32| v.clamp(a + margin, (b - margin).max(a + margin));
+        let q = FRect { x: fit(x, area.x, area.x1() - w), y: fit(y, area.y, area.y1() - h), w, h };
+        (q, (q.x - x).abs() + (q.y - y).abs())
+    }
+
+    pub fn dragged(mut self, r: FRect, n: u32, area: FRect, p: Pt) -> Self {
+        self.pinned = true;
+        self.gap = 0.0;
+        self.anchor = Anchor::ALL
+            .into_iter()
+            .min_by(|a, b| {
+                let distance = |anchor| {
+                    let (q, shift) = Self { anchor, ..self }.place(r, n, area);
+                    (p.x - q.x - q.w / 2.0).hypot(p.y - q.y - q.h / 2.0) + shift * 0.01
+                };
+                distance(*a).total_cmp(&distance(*b))
+            })
+            .unwrap_or_default();
+        self
+    }
+}
+
+pub fn round_badge(sf: &mut Surf, b: FRect, n: u32, color: C4) {
+    if b.is_trivial() {
+        return;
+    }
+    let c = Pt::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
+    if b.w <= b.h {
+        super::counter(sf, c, n, color, b.h, None);
+        return;
+    }
+    let pts = [Pt::new(b.x, b.y), Pt::new(b.x1(), b.y1())];
+    let ink = super::counter_ink(color);
+    let mut m = Mask::around(sf, &pts, 1.0);
+    m.round_box(b, b.h / 2.0);
+    m.blend(sf, color, Blend::Normal);
+    if color.a == 255 {
+        sf.stroke_round_rect(super::grown(b, -0.5), b.h / 2.0, 1.0, ink, Blend::Normal);
+    }
+    let mut m = Mask::around(sf, &pts, 1.0);
+    number_ink(&mut m, c, n, b.h * 0.86, b.w - b.h * 0.32);
+    m.blend(sf, ink, Blend::Normal);
+}
+
 /// Prefer the top-right corner, above the box. At the top of a capture
 /// move inside it, or below a short box so we don't obscure its contents.
 pub fn badge_rect(r: FRect, n: u32, width: f32, area: FRect) -> FRect {
@@ -20,23 +176,18 @@ pub fn badge_rect(r: FRect, n: u32, width: f32, area: FRect) -> FRect {
         r.y
     };
     // Objects may be outside a crop. Don't move a distant label into it.
-    if r.x1() < area.x || r.y1() < area.y || r.x > area.x1() || r.y > area.y1() {
-        return FRect { x, y: r.y - h, w, h };
+    if overlap(r, area) <= 0.0 {
+        return FRect { x: r.x, y: r.y, w: 0.0, h: 0.0 };
     }
     let left = area.x + margin;
     let top = area.y + margin;
-    FRect {
-        x: x.clamp(left, (area.x1() - w - margin).max(left)),
-        y: y.clamp(top, (area.y1() - h - margin).max(top)),
-        w,
-        h,
-    }
+    FRect { x: x.clamp(left, (area.x1() - w - margin).max(left)), y: y.clamp(top, (area.y1() - h - margin).max(top)), w, h }
 }
 
 impl Obj {
     pub fn fit_badge(&mut self, area: FRect) {
-        if let Obj::NumberedRect { r, n, width, badge, .. } = self {
-            *badge = badge_rect(*r, *n, *width, area);
+        if let Obj::NumberedRect { r, n, width, badge, style, .. } = self {
+            *badge = style.map_or_else(|| badge_rect(*r, *n, *width, area), |s| s.place(*r, *n, area).0);
         }
     }
 }
@@ -53,11 +204,7 @@ pub fn draw_badge(sf: &mut Surf, badge: FRect, n: u32, color: C4, width: f32) {
     fill.round_box(badge, radius);
     // Preserve the annotation color for the border and digits while
     // making the number legible on both light and dark screenshots.
-    let background = if super::luminance(color) >= 0.18 {
-        C4::rgb(14, 14, 16)
-    } else {
-        C4::rgb(255, 255, 255)
-    };
+    let background = if super::luminance(color) >= 0.18 { C4::rgb(14, 14, 16) } else { C4::rgb(255, 255, 255) };
     fill.blend(sf, background.with_alpha(color.a).fade(0.94), Blend::Normal);
     sf.stroke_round_rect(badge, radius, stroke, color, Blend::Normal);
     let mut ink = Mask::around(sf, &pts, 1.0);
@@ -71,18 +218,8 @@ mod tests {
     use super::*;
     use crate::objects::edit::{map_box, translate};
 
-    const AREA: FRect = FRect {
-        x: 100.0,
-        y: 70.0,
-        w: 500.0,
-        h: 280.0,
-    };
-    const BOX: FRect = FRect {
-        x: 200.0,
-        y: 150.0,
-        w: 160.0,
-        h: 90.0,
-    };
+    const AREA: FRect = FRect { x: 100.0, y: 70.0, w: 500.0, h: 280.0 };
+    const BOX: FRect = FRect { x: 200.0, y: 150.0, w: 160.0, h: 90.0 };
 
     #[test]
     fn top_edge_badge_uses_the_inside_or_the_space_below() {
@@ -97,14 +234,7 @@ mod tests {
 
     #[test]
     fn wide_badges_stay_within_even_a_small_or_offset_selection() {
-        for area in [
-            AREA,
-            FRect {
-                w: 27.0,
-                h: 15.0,
-                ..AREA
-            },
-        ] {
+        for area in [AREA, FRect { w: 27.0, h: 15.0, ..AREA }] {
             for (x, y) in [(area.x, area.y), (area.x1() - 6.0, area.y1() - 6.0)] {
                 let frame = FRect { x, y, w: 5.0, h: 5.0 };
                 let b = badge_rect(frame, 123456, 24.0, area);
@@ -113,44 +243,20 @@ mod tests {
                 assert!(b.w > 0.0 && b.h > 0.0);
             }
         }
-        let outside = FRect {
-            x: AREA.x1() + 120.0,
-            ..BOX
-        };
+        let outside = FRect { x: AREA.x1() + 120.0, ..BOX };
         assert!(badge_rect(outside, 3, 3.0, AREA).x > AREA.x1());
     }
 
     #[test]
     fn moving_and_resizing_preserve_the_tag_and_its_anchor() {
         let badge = badge_rect(BOX, 12, 3.0, AREA);
-        let mut obj = Obj::NumberedRect {
-            r: BOX,
-            n: 12,
-            badge,
-            color: C4::rgb(220, 20, 20),
-            width: 3.0,
-        };
+        let mut obj = Obj::NumberedRect { style: None, r: BOX, n: 12, badge, color: C4::rgb(220, 20, 20), width: 3.0 };
         translate(&mut obj, 32.0, 15.0);
-        let Obj::NumberedRect {
-            r: moved, badge: tag, ..
-        } = obj
-        else {
-            unreachable!()
-        };
+        let Obj::NumberedRect { r: moved, badge: tag, .. } = obj else { unreachable!() };
         assert_eq!((tag.x1(), tag.y1()), (moved.x1(), moved.y));
-        let larger = FRect {
-            x: 178.0,
-            y: 128.0,
-            w: 330.0,
-            h: 120.0,
-        };
+        let larger = FRect { x: 178.0, y: 128.0, w: 330.0, h: 120.0 };
         map_box(&mut obj, moved, larger);
-        let Obj::NumberedRect {
-            r, badge: resized, n, ..
-        } = obj
-        else {
-            unreachable!()
-        };
+        let Obj::NumberedRect { r, badge: resized, n, .. } = obj else { unreachable!() };
         assert_eq!((r, n), (larger, 12));
         assert_eq!((resized.x1(), resized.y1()), (larger.x1(), larger.y));
         assert_eq!((resized.w, resized.h), (badge.w, badge.h));

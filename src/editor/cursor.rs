@@ -52,7 +52,7 @@ impl Edit {
     /// Edit window has none), whatever the tool: within
     /// [`HANDLE_HIT`] of one of its 8 handles, not along the edges between.
     pub(super) fn sel_handle_at(&self, p: Pt) -> Option<Handle> {
-        let sr = self.sel.filter(|_| self.host.is_none())?;
+        let sr = self.sel.filter(|_| self.host.is_none() && !self.compact_drawing())?;
         let reach = HANDLE_HIT * self.ui_scale();
         handle_points(sr).into_iter().find(|(_, q)| (q.x - p.x).hypot(q.y - p.y) <= reach).map(|(h, _)| h)
     }
@@ -66,6 +66,7 @@ impl Edit {
         if self.host.is_some() {
             return false;
         }
+        let p = self.view().to_win(p);
         if self.toolbar.as_ref().is_some_and(|t| t.contains(p)) {
             return true;
         }
@@ -122,6 +123,9 @@ impl Edit {
                 select::OHandle::Point(..) => Cursor::Move,
             });
         }
+        if self.work_area().is_some_and(|w| !super::hit(w.source, p)) {
+            return C(Cursor::Arrow);
+        }
         // The capture selection's handles, with every tool, come before
         // the objects (they sit on its edge) and the tool.
         if let Some(h) = self.sel_handle_at(p) {
@@ -158,7 +162,7 @@ impl Edit {
     /// draw it: a new region, a resize, the ruler), while the overlay
     /// has the keyboard focus (`focused`).
     pub(super) fn pointer_at(&self, p: Pt, mods: Mods, focused: bool) -> Cursor {
-        let c = self.cursor_at(p, mods);
+        let c = self.cursor_at(self.canvas_point(p), mods);
         let drag = !matches!(self.interact, Interact::None);
         if focused && (c == Cursor::Cross || drag) && self.crosshair_at(p) { Cursor::Hidden } else { c }
     }

@@ -243,6 +243,8 @@ pub enum Obj {
         r: FRect,
         color: C4,
         width: f32,
+        /// None retains the original stroke-relative corners.
+        radius: Option<f32>,
     },
     /// A rectangle and its step label move and undo together.
     NumberedRect {
@@ -251,6 +253,8 @@ pub enum Obj {
         n: u32,
         color: C4,
         width: f32,
+        /// Earlier documents used a rectangular label tied to the stroke.
+        style: Option<numbered::Style>,
     },
     Ellipse {
         r: FRect,
@@ -295,6 +299,7 @@ pub enum Obj {
         r: FRect,
         color: C4,
         width: f32,
+        radius: Option<f32>,
     },
     /// A filled ellipse: the outline's silhouette (the inside of `r` and
     /// the ring of the width).
@@ -424,7 +429,9 @@ fn number_ink(m: &mut Mask, c: Pt, n: u32, mut px: f32, max_w: f32) {
     // overlapping strokes keep the annotation's chosen opacity.
     let weight = (px * 0.021).min(1.0);
     for offset in [-weight, 0.0, weight] {
-        font.draw(&s, px, dx + offset, dy, |x, y, v| m.put(x, y, v));
+        // Translate after rasterization so a crop's new origin cannot
+        // change subpixel precision when reopened from History.
+        font.draw(&s, px, offset, 0.0, |x, y, v| m.put(x + dx as i32, y + dy as i32, v));
     }
 }
 
@@ -730,12 +737,21 @@ impl Obj {
                     sf.stroke_polyline(&[*a, *b], *width, *color, Blend::Normal);
                 }
             }
-            Obj::NumberedRect { r, badge, n, color, width } => {
-                sf.stroke_round_rect(*r, *width, *width, *color, Blend::Normal);
-                numbered::draw_badge(sf, *badge, *n, *color, *width);
+            Obj::NumberedRect { r, badge, n, color, width, style } => {
+                sf.stroke_round_rect(*r, style.map_or(*width, |s| s.radius), *width, *color, Blend::Normal);
+                if let Some(st) = style {
+                    if st.gap > 0.0 && !badge.is_trivial() {
+                        let c = Pt::new(badge.x + badge.w / 2.0, badge.y + badge.h / 2.0);
+                        let near = Pt::new(c.x.clamp(r.x, r.x1()), c.y.clamp(r.y, r.y1()));
+                        sf.stroke_polyline(&[near, c], width.clamp(1.0, 2.0), *color, Blend::Normal);
+                    }
+                    numbered::round_badge(sf, *badge, *n, st.color.unwrap_or(*color));
+                } else {
+                    numbered::draw_badge(sf, *badge, *n, *color, *width);
+                }
             }
-            Obj::Rect { r, color, width } => {
-                sf.stroke_round_rect(*r, *width, *width, *color, Blend::Normal);
+            Obj::Rect { r, color, width, radius } => {
+                sf.stroke_round_rect(*r, radius.unwrap_or(*width), *width, *color, Blend::Normal);
             }
             Obj::Ellipse { r, color, width } => {
                 sf.stroke_ellipse(*r, *width, *color, Blend::Normal);
@@ -759,10 +775,10 @@ impl Obj {
                     sf.stroke_polyline(pts, *width, *color, Blend::Multiply);
                 }
             }
-            Obj::RectFill { r, color, width } => {
+            Obj::RectFill { r, color, width, radius } => {
                 let w = width.max(0.5);
                 let mut m = Mask::new(sf, (r.x - w).floor() as i32, (r.y - w).floor() as i32, (r.x1() + w).ceil() as i32, (r.y1() + w).ceil() as i32);
-                m.round_box(grown(*r, w / 2.0), 1.5 * w);
+                m.round_box(grown(*r, w / 2.0), radius.unwrap_or(w) + w / 2.0);
                 m.blend(sf, *color, Blend::Normal);
             }
             Obj::EllipseFill { r, color, width } => {
@@ -990,7 +1006,7 @@ mod tests {
             Obj::Line { a, b, color: c, width: 4.0 },
             Obj::Arrow { a, b, color: c, width: 5.0 },
             Obj::Arrow { a, b: Pt::new(18.5, 62.5), color: c, width: 5.0 },
-            Obj::Rect { r: rect, color: c, width: 3.0 },
+            Obj::Rect { r: rect, color: c, width: 3.0, radius: None },
             Obj::Ellipse { r: rect, color: c, width: 3.0 },
             Obj::Path {
                 pts: vec![a, Pt::new(40.0, 20.0), Pt::new(60.0, 60.0), b],
@@ -1002,7 +1018,7 @@ mod tests {
             Obj::Pixelate { r: FRect { x: 33.0, y: 23.0, w: 30.0, h: 22.0 }, cell: 6.0 },
             Obj::Pixelate { r: FRect { x: 31.0, y: 21.0, w: 38.0, h: 28.0 }, cell: 8.0 },
             Obj::MarkerPath { pts: vec![a, Pt::new(40.0, 20.0), Pt::new(60.0, 60.0), b], color: C4::new(255, 230, 0, 160), width: 12.0 },
-            Obj::RectFill { r: rect, color: c, width: 3.0 },
+            Obj::RectFill { r: rect, color: c, width: 3.0, radius: None },
             Obj::EllipseFill { r: rect, color: c, width: 3.0 },
             Obj::Counter { c: Pt::new(50.5, 40.25), n: 8, color: c, d: 34.0, tail: Some(Pt::new(90.0, 70.0)) },
             Obj::Counter { c: Pt::new(30.0, 30.0), n: 120, color: C4::rgb(250, 220, 0), d: 26.0, tail: None },
@@ -1187,7 +1203,7 @@ mod tests {
         let rect = FRect { x: 20.0, y: 20.0, w: 80.0, h: 50.0 };
         let red = C4::rgb(200, 0, 0);
         for (outline, fill) in [
-            (Obj::Rect { r: rect, color: red, width: 6.0 }, Obj::RectFill { r: rect, color: red, width: 6.0 }),
+            (Obj::Rect { r: rect, color: red, width: 6.0, radius: None }, Obj::RectFill { r: rect, color: red, width: 6.0, radius: None }),
             (Obj::Ellipse { r: rect, color: red, width: 6.0 }, Obj::EllipseFill { r: rect, color: red, width: 6.0 }),
         ] {
             let (mut a, mut b) = (white(120, 90), white(120, 90));
@@ -1206,7 +1222,7 @@ mod tests {
             assert!(fill.bounds(None).unwrap().x <= 16.0);
         }
         let mut img = white(120, 90);
-        Obj::RectFill { r: rect, color: C4::new(0, 0, 0, 128), width: 3.0 }.render(&mut img, None);
+        Obj::RectFill { r: rect, color: C4::new(0, 0, 0, 128), width: 3.0, radius: None }.render(&mut img, None);
         let mut vals = std::collections::BTreeSet::new();
         for y in 25..65 {
             for x in 25..95 {

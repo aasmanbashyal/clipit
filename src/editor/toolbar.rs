@@ -70,6 +70,7 @@ pub fn slot_act(act: Act, tool: Option<Tool>) -> Act {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
+    Step(super::steps::Action),
     Tool(Tool),
     Undo,
     Redo,
@@ -528,7 +529,26 @@ fn place_row(gs: &[Group], x0: f32, y: f32, items: &mut Vec<Item>) {
     }
 }
 
+#[cfg(test)]
 pub fn layout(inp: &Input) -> Toolbar {
+    layout_capture(inp, false)
+}
+
+/// A tall strip may have room for controls only to one side. Fit the
+/// longest wrapped row (drawing tools plus history) in the space available.
+pub(super) fn compact_scale(sel: FRect, area: FRect, scale: f32) -> f32 {
+    let n = TOOL_ORDER.len() as f32;
+    let row = (n + 2.0) * BTN + n * IN_GAP + 2.0 * GROUP_GAP + 1.0 + 2.0 * (PAD + MARGIN);
+    let height = 2.0 * (PAD + BTN + ROW_GAP) + 1.0 + SEL_GAP + MARGIN;
+    let s = scale.min(area.w / row);
+    if (sel.y - area.y).max(area.y1() - sel.y1()) >= height * s {
+        return s;
+    }
+    let side = (sel.x - area.x).max(area.x1() - sel.x1());
+    s.min((side / row).max(0.65))
+}
+
+pub fn layout_capture(inp: &Input, compact: bool) -> Toolbar {
     if let Some(rv) = inp.rec {
         return super::panel::layout(inp, rv);
     }
@@ -574,9 +594,15 @@ pub fn layout(inp: &Input) -> Toolbar {
     for it in &mut items {
         it.r = FRect { x: x + it.r.x * s, y: y + it.r.y * s, w: it.r.w * s, h: it.r.h * s };
     }
-    let bar = FRect { x, y, w: bw, h: bh };
+    let mut bar = FRect { x, y, w: bw, h: bh };
+    let gap = 8.0 * s;
+    if compact && let Some(to) = super::compact::clear_slot(bar, area, &[sel], gap) {
+        relocate(&mut items, bar, to);
+        bar = to;
+    }
+    let pop_start = items.len();
     let mut texts = Vec::new();
-    let pop = match (inp.pick, inp.palette) {
+    let mut pop = match (inp.pick, inp.palette) {
         (Some(pv), _) => Some(place_picker(pv, bar, above, &mut items, inp)),
         (None, Some(colors)) => Some(place_palette(colors, bar, above, &mut items, inp)),
         (None, None) => match (inp.slot_menu, inp.copy_menu) {
@@ -592,6 +618,10 @@ pub fn layout(inp: &Input) -> Toolbar {
         },
     };
     // The mode switch above the selection (recording works here).
+    if compact && let Some(p) = pop && let Some(to) = super::compact::clear_slot(p, area, &[sel, bar], gap) {
+        relocate(&mut items[pop_start..], p, to);
+        pop = Some(to);
+    }
     let top_start = items.len();
     let mut extra = Vec::new();
     let mut mode = (inp.record && inp.top).then(|| {
@@ -646,7 +676,33 @@ pub fn layout(inp: &Input) -> Toolbar {
             mode = Some(union(m, track));
         }
     }
+    if compact && let Some(group) = mode {
+        let mut busy = vec![sel, bar];
+        busy.extend(pop);
+        let edge = pop.map_or(bar, |p| union(bar, p));
+        let y = if above { edge.y - gap - group.h } else { edge.y1() + gap };
+        let want = FRect { x: bar.x, y, ..group };
+        if let Some(to) = super::compact::clear_slot(want, area, &busy, gap) {
+            relocate(&mut items[top_start..], group, to);
+            for q in &mut extra {
+                q.x += to.x - group.x;
+                q.y += to.y - group.y;
+            }
+            mode = Some(to);
+        } else {
+            items.truncate(top_start);
+            extra.clear();
+            mode = None;
+        }
+    }
     Toolbar { bar, pop, items, wrapped, above, texts, extra, mode, video: false, docked: false }
+}
+
+pub(super) fn relocate(items: &mut [Item], from: FRect, to: FRect) {
+    for item in items {
+        item.r.x += to.x - from.x;
+        item.r.y += to.y - from.y;
+    }
 }
 
 /// The Edit window's groups: the overlay's tools and Crop, history and

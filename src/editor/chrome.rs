@@ -87,6 +87,7 @@ pub(super) fn tw(ui: &Ui, size: f32, s: &str) -> f32 {
 
 pub fn act_icon(a: Act) -> &'static str {
     match a {
+        Act::Step(_) => "numbered-rect",
         Act::Tool(t) => match t {
             Tool::Path => "pencil",
             Tool::Line => "line",
@@ -959,15 +960,9 @@ pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, (tool, size): (Tool, f32), c:
             let w = text_width(font, px, "Aa");
             f.draw_text(font, px, "Aa", b.x + (b.w - w) / 2.0, cy - text_height(font, px) / 2.0, c.fade(k));
         }
-        Tool::NumberedRect => {
-            let w = (cap * 1.45).min(b.w - ui.px(4.0));
-            let h = cap - ui.px(3.0);
-            let badge = FRect { x: b.x + (b.w - w) * 0.5, y: cy - h * 0.5, w, h };
-            crate::objects::numbered::draw_badge(&mut f.surf(), badge, next_counter, c.fade(k), size.min(ui.px(2.0)));
-        }
-        Tool::Counter => {
+        Tool::NumberedRect | Tool::Counter => {
             // Preview the next label, including after a deletion or undo.
-            let d = size.clamp(4.0, cap).round();
+            let d = if tool == Tool::NumberedRect { cap } else { size.clamp(4.0, cap) }.round();
             let c0 = Pt::new((b.x + b.w / 2.0).round(), cy.round());
             let tag = crate::objects::Obj::Counter { c: c0, n: next_counter, color: c.fade(k), d, tail: None };
             tag.render_into(&mut f.surf(), None);
@@ -1314,6 +1309,7 @@ pub fn act_tip(a: Act, km: &Keymap) -> (&'static str, Vec<String>) {
         Act::SaveAs => tr!("tip.save_as"),
         Act::SaveDesktop => tr!("tip.save_to_desktop"),
         Act::QuickSave(_) => super::action_of(a).expect("quick save shortcut").label(),
+        Act::Step(action) => action.tip(),
         Act::OpenWith => tr!("tip.open_with"),
         Act::Share => tr!("tip.share"),
         Act::Pin => tr!("tip.pin_to_screen"),
