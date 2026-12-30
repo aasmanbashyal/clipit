@@ -162,6 +162,18 @@ unsafe fn rebuild(st: &mut State) {
         let menu = st.menu.ptr();
         let _: () = msg0(menu, objc_sel(c"removeAllItems"));
         st.items = tray::current_menu();
+        // Neither window exists on macOS. Keep the working capture commands.
+        st.items.retain(|item| !matches!(item, MenuItem::Launcher | MenuItem::History(_)));
+        if !crate::rec::macos::screen_allowed() {
+            let item: *mut c_void = msg3(
+                menu, objc_sel(c"addItemWithTitle:action:keyEquivalent:"),
+                ns_string("Allow Screen Recording…"), objc_sel(c"act:"), ns_string(""),
+            );
+            let _: () = msg1(item, objc_sel(c"setTarget:"), st.target.ptr());
+            let _: () = msg1(item, objc_sel(c"setTag:"), -1isize);
+            let sep: *mut c_void = msg0(objc_cls(c"NSMenuItem"), objc_sel(c"separatorItem"));
+            let _: () = msg1(menu, objc_sel(c"addItem:"), sep);
+        }
         for (i, &it) in st.items.iter().enumerate() {
             if it == MenuItem::Separator {
                 let sep: *mut c_void = msg0(objc_cls(c"NSMenuItem"), objc_sel(c"separatorItem"));
@@ -195,6 +207,20 @@ unsafe extern "C" fn act(_this: *mut c_void, _cmd: usize, sender: *mut c_void) {
         return;
     }
     let tag: isize = unsafe { msg0(sender, objc_sel(c"tag")) };
+    if tag == -1 {
+        if !crate::rec::macos::request_screen_access() {
+            // A past denial may prevent another system dialog.
+            unsafe {
+                let workspace: *mut c_void = msg0(objc_cls(c"NSWorkspace"), objc_sel(c"sharedWorkspace"));
+                let url: *mut c_void = msg1(
+                    objc_cls(c"NSURL"), objc_sel(c"URLWithString:"),
+                    ns_string("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"),
+                );
+                let _: i8 = msg1(workspace, objc_sel(c"openURL:"), url);
+            }
+        }
+        return;
+    }
     let item = STATE.with(|s| s.borrow().as_ref().and_then(|st| st.items.get(tag as usize).copied()));
     let Some(item) = item else { return };
     let Some(tx) = TX.lock().unwrap_or_else(|e| e.into_inner()).clone() else { return };

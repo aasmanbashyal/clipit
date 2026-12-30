@@ -55,7 +55,7 @@ pub fn serve(d: Duration) {
         let app: *mut c_void = msg0(objc_cls(c"NSApplication"), objc_sel(c"sharedApplication"));
         let until: *mut c_void = msg1(objc_cls(c"NSDate"), objc_sel(c"dateWithTimeIntervalSinceNow:"), d.as_secs_f64());
         let mode = ns_string("kCFRunLoopDefaultMode");
-        let ev: *mut c_void = msg4(app, objc_sel(c"nextEventMatchingMask:untilDate:mode:dequeue:"), u64::MAX, until, mode, YES);
+        let ev: *mut c_void = msg4(app, objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"), u64::MAX, until, mode, YES);
         if !ev.is_null() {
             let _: () = msg1(app, objc_sel(c"sendEvent:"), ev);
         }

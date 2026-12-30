@@ -42,9 +42,6 @@ pub enum Action {
     SaveAs,
     /// Save straight to the Desktop folder (no dialog, no daily folder).
     SaveDesktop,
-    SavePersonal,
-    SaveAngelswing,
-    SavePrompts,
     /// Open the capture with an app the user picks (the system's chooser).
     OpenWith,
     /// Hand the capture to the system's share sheet (Windows, macOS).
@@ -126,7 +123,7 @@ pub enum Action {
 }
 
 impl Action {
-    pub const ALL: [Action; 69] = [
+    pub const ALL: [Action; 66] = [
         Action::ToolSelect,
         Action::ToolPencil,
         Action::ToolLine,
@@ -151,9 +148,6 @@ impl Action {
         Action::Save,
         Action::SaveAs,
         Action::SaveDesktop,
-        Action::SavePersonal,
-        Action::SaveAngelswing,
-        Action::SavePrompts,
         Action::OpenWith,
         Action::Share,
         Action::Pin,
@@ -282,9 +276,6 @@ impl Action {
             Action::CopyColor => ("copy_color", tr!("action.copy_color"), &["H"]),
             Action::Save => ("save", tr!("action.save"), &["Ctrl+S"]),
             Action::SaveAs => ("save_as", tr!("action.save_as"), &["Ctrl+Shift+S"]),
-            Action::SavePersonal => ("save_personal", tr!("action.save_personal"), &["Alt+1"]),
-            Action::SaveAngelswing => ("save_angelswing", tr!("action.save_angelswing"), &["Alt+2"]),
-            Action::SavePrompts => ("save_prompts", tr!("action.save_prompts"), &["Alt+3"]),
             Action::SaveDesktop => ("save_desktop", tr!("action.save_desktop"), &["Ctrl+D"]),
             Action::OpenWith => ("open_with", tr!("action.open_with"), &["Ctrl+O"]),
             Action::Share => ("share", tr!("action.share"), &["Ctrl+Shift+E"]),
@@ -613,7 +604,7 @@ mod tests {
     #[test]
     fn defaults_match_spec_table() {
         let km = Keymap::defaults();
-        let want: [(Action, &[&str]); 65] = [
+        let want: [(Action, &[&str]); 62] = [
             (Action::ToolSelect, &["V"]),
             (Action::ToolPencil, &["P"]),
             (Action::ToolLine, &["L"]),
@@ -638,9 +629,6 @@ mod tests {
             (Action::Save, &["Ctrl+S"]),
             (Action::SaveAs, &["Ctrl+Shift+S"]),
             (Action::SaveDesktop, &["Ctrl+D"]),
-            (Action::SavePersonal, &["Alt+1"]),
-            (Action::SaveAngelswing, &["Alt+2"]),
-            (Action::SavePrompts, &["Alt+3"]),
             (Action::OpenWith, &["Ctrl+O"]),
             (Action::Share, &["Ctrl+Shift+E"]),
             (Action::Pin, &["Ctrl+P"]),

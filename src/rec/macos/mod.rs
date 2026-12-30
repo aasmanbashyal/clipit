@@ -12,8 +12,8 @@
 //!   plumbing (`media.rs`).
 //!
 //! ScreenCaptureKit, AVFoundation, CoreMedia and CoreVideo are loaded with
-//! `dlopen` when first used (the app starts on macOS 11, and a screenshot
-//! never pays for them): without ScreenCaptureKit (before 12.3) the Record
+//! `dlopen` when first used (the app starts on macOS 11, and screenshots
+//! use ScreenCaptureKit where available). Before macOS 12.3 the Record
 //! button is hidden ([`available`]).
 //!
 //! This file holds the platform-neutral parts (tested everywhere): CMTime
@@ -488,16 +488,21 @@ mod mac {
         fn CGGetDisplaysWithPoint(p: CGPoint, max: u32, ids: *mut u32, count: *mut u32) -> i32;
     }
 
-    /// Screen Recording permission: asked for (the system's prompt, the
-    /// first time) when it is not given; the error says where to turn it
-    /// on. A permission given while running counts after a restart.
+    /// Captures and recording retries only check permission. Only a deliberate
+    /// click on the menu-bar permission item may bring up a system prompt.
+    pub fn screen_allowed() -> bool {
+        unsafe { CGPreflightScreenCaptureAccess() }
+    }
+
     pub fn screen_access() -> Result<()> {
-        unsafe {
-            if CGPreflightScreenCaptureAccess() || CGRequestScreenCaptureAccess() {
-                return Ok(());
-            }
+        if !screen_allowed() {
+            bail!(super::SCREEN_DENIED);
         }
-        bail!(super::SCREEN_DENIED)
+        Ok(())
+    }
+
+    pub fn request_screen_access() -> bool {
+        screen_allowed() || unsafe { CGRequestScreenCaptureAccess() }
     }
 
     /// Display `id` in global points.

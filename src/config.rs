@@ -8,8 +8,6 @@ use crate::uisize::UiSize;
 pub struct Config {
     /// Directory to save captures into. Empty = `<Pictures>/rustshot`.
     pub save_path: String,
-    /// Quick-save destinations. Blank entries follow the system Pictures folder.
-    pub quick_folders: [String; 3],
     /// Put each capture in a subfolder of `save_path` named by
     /// `subfolder_pattern` (one folder per day by default).
     pub save_subfolder: bool,
@@ -347,7 +345,6 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             save_path: String::new(),
-            quick_folders: Default::default(),
             save_subfolder: true,
             subfolder_pattern: "%F".into(),
             filename_pattern: "%F_%H-%M".into(),
@@ -373,13 +370,13 @@ impl Default for Config {
             capture_text_hotkey: "Shift+Meta+Z".into(),
             read_qr_hotkey: String::new(),
             show_tray: true,
-            copy_after_capture: false,
+            copy_after_capture: cfg!(target_os = "macos"),
             shutter_sound: false,
             show_thumbnail: true,
             magnifier: true,
             magnifier_square: false,
             accept_on_select: "off".into(),
-            start_tool: "off".into(),
+            start_tool: if cfg!(target_os = "macos") { "numbered_rectangle" } else { "off" }.into(),
             overlay_hints: true,
             trim_margins: false,
             hdr_screenshots: "tonemap".into(),
@@ -1130,7 +1127,7 @@ fn parse_document(text: &str) -> Result<(Config, Vec<usize>), String> {
         let bad = |kind: &str, v: &str| format!("line {}: invalid {kind} for '{key}': {v}", idx + 1);
         if table == "shortcuts" {
             let key = if key.starts_with('"') { as_string(key).map_err(|e| bad("key", &e))? } else { key.to_string() };
-            if key == "upload" {
+            if matches!(key.as_str(), "upload" | "save_personal" | "save_angelswing" | "save_prompts") {
                 retired.push(idx);
                 continue;
             }
@@ -1142,10 +1139,7 @@ fn parse_document(text: &str) -> Result<(Config, Vec<usize>), String> {
             continue;
         }
         match key {
-            "quick_folders" => {
-                cfg.quick_folders = as_array(val).map_err(|e| bad("array", &e))?
-                    .try_into().map_err(|_| bad("three folders", "expected Personal, Angelswing, Prompts"))?;
-            }
+            "quick_folders" => retired.push(idx),
             "save_path" => cfg.save_path = as_string(val).map_err(|e| bad("string", &e))?,
             "filename_pattern" => {
                 cfg.filename_pattern = as_string(val).map_err(|e| bad("string", &e))?
@@ -1374,7 +1368,6 @@ pub fn to_toml(c: &Config) -> String {
     let colors: Vec<String> = c.user_colors.iter().map(|s| q(s)).collect();
     let mut out = format!(
         "save_path = {}\n\
-         quick_folders = [{}]\n\
          save_subfolder = {}\n\
          subfolder_pattern = {}\n\
          filename_pattern = {}\n\
@@ -1425,7 +1418,6 @@ pub fn to_toml(c: &Config) -> String {
          rec_camera_ring_width = {}\n\
          recent_colors = [{}]\n",
         q(&c.save_path),
-        c.quick_folders.each_ref().map(|p| q(p)).join(", "),
         c.save_subfolder,
         q(&c.subfolder_pattern),
         q(&c.filename_pattern),
@@ -1774,6 +1766,28 @@ oops
     }
 
     #[test]
+    fn obsolete_destinations_leave_the_save_folder_and_other_keys_alone() {
+        let input = r#"save_path = "/shots"
+quick_folders = ["a", "b", "c"]
+start_tool = "off"
+copy_after_capture = false
+[shortcuts]
+save_personal = "Alt+1"
+save_angelswing = "Alt+2"
+save_prompts = "Alt+3"
+copy = "Ctrl+C"
+"#;
+        let (cfg, retired) = parse_document(input).unwrap();
+        assert_eq!(retired, [1, 5, 6, 7]);
+        assert_eq!(cfg.save_path, "/shots");
+        assert_eq!(cfg.start_tool, "off");
+        assert!(!cfg.copy_after_capture);
+        assert_eq!(cfg.shortcuts.len(), 1);
+        assert_eq!(cfg.shortcuts["copy"], "Ctrl+C");
+        assert!(!to_toml(&cfg).contains("quick_folders"));
+    }
+
+    #[test]
     fn save_path_edits_only_its_line() {
         let text = "# my config\nsave_format = \"jpg\" # comment\nsave_path = \"0.1.0\"\nunknown = 1\n\n[shortcuts]\nsave = \"Ctrl+S\"\n";
         let out = with_top_key(text, "save_path", "0.1.2");
@@ -1977,7 +1991,6 @@ bogus = 1
         let cfg = Config {
             save_format: "jpg".into(),
             jpeg_quality: 70,
-            quick_folders: ["D:\\a,b".into(), "C:\\Shots\\旅".into(), String::new()],
             save_path: "D:\\shots \"x\"".into(),
             shortcuts: [("save".to_string(), "Ctrl+Alt+S".to_string())].into_iter().collect(),
             ..Config::default()
@@ -1987,7 +2000,6 @@ bogus = 1
         let back = parse_config(&std::fs::read_to_string(&p).unwrap()).unwrap();
         assert_eq!(to_toml(&back), to_toml(&cfg), "every value survives");
         assert_eq!(back.save_path, cfg.save_path);
-        assert_eq!(back.quick_folders, cfg.quick_folders);
         assert_eq!(only(&dir.join("sub")), ["config.toml"], "no temp file left");
         // An unwritable target fails without touching anything.
         assert!(save_at(&dir, &cfg).is_err());
@@ -2198,7 +2210,8 @@ bogus = 1
         }
         assert_eq!(d.repeat_hotkey, "");
         assert_eq!(d.capture_text_hotkey, "Shift+Meta+Z", "Copy text: Win+Shift+Z");
-        assert!(d.show_tray && !d.copy_after_capture && !d.shutter_sound);
+        assert!(d.show_tray && !d.shutter_sound);
+        assert_eq!(d.copy_after_capture, cfg!(target_os = "macos"));
         let c = Config {
             capture_full_hotkey: "Ctrl+Alt+F".into(),
             capture_window_hotkey: "".into(),

@@ -2,7 +2,7 @@
 pkgname=rustshot-bin
 pkgver=@VERSION@
 pkgrel=1
-pkgdesc="Screenshot capture with numbered rectangles, quick save and global hotkeys (X11)"
+pkgdesc="Screenshot capture with numbered rectangles and global hotkeys (X11)"
 arch=('x86_64')
 url="https://github.com/nappsllc/rustshot"
 license=('Apache-2.0')

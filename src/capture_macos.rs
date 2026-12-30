@@ -1,4 +1,4 @@
-//! macOS capture: Quartz display enumeration, `CGWindowListCreateImage`
+//! macOS capture: Quartz display enumeration, ScreenCaptureKit
 //! desktop snapshots and the global cursor position (replaces xcap/GDI).
 //!
 //! Units: Quartz works in points (origin at the top-left of the main
@@ -40,6 +40,10 @@ pub struct CGRect {
     pub size: CGSize,
 }
 
+/// CGImage.h: kCGImageByteOrder32Big | kCGImageAlphaPremultipliedLast.
+/// 3 << 12 is *16*-bit big endian and rejects RGBA8 bitmap contexts.
+pub const RGBA8_BITMAP_INFO: u32 = (4 << 12) | 1;
+
 // --- FFI ------------------------------------------------------------------
 
 // `cargo check` compiles this per cross-target without linking; the symbols
@@ -53,8 +57,7 @@ unsafe extern "C" {
     fn CGDisplayModeGetPixelWidth(mode: *mut c_void) -> usize;
     fn CGDisplayModeGetWidth(mode: *mut c_void) -> usize;
     fn CGDisplayModeRelease(mode: *mut c_void);
-    // Deprecated in macOS 14 (ScreenCaptureKit replaces it) but still the
-    // only FFI-only desktop snapshot API; never compiled, never warned here.
+    // Compatibility only for systems without SCScreenshotManager's rect API.
     fn CGWindowListCreateImage(
         rect: CGRect,
         list_option: u32,
@@ -63,12 +66,16 @@ unsafe extern "C" {
     ) -> *mut c_void;
     fn CGImageGetWidth(image: *mut c_void) -> usize;
     fn CGImageGetHeight(image: *mut c_void) -> usize;
-    fn CGImageGetBitsPerPixel(image: *mut c_void) -> usize;
-    fn CGImageGetBytesPerRow(image: *mut c_void) -> usize;
-    fn CGImageGetBitmapInfo(image: *mut c_void) -> u32;
-    fn CGImageGetDataProvider(image: *mut c_void) -> *mut c_void;
     fn CGImageRelease(image: *mut c_void);
-    fn CGDataProviderCopyData(provider: *mut c_void) -> *mut c_void;
+    static kCGColorSpaceSRGB: *const c_void;
+    fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
+    fn CGColorSpaceRelease(space: *mut c_void);
+    fn CGBitmapContextCreate(
+        data: *mut c_void, w: usize, h: usize, bits: usize, stride: usize,
+        space: *const c_void, info: u32,
+    ) -> *const c_void;
+    fn CGContextDrawImage(ctx: *const c_void, rect: CGRect, image: *mut c_void);
+    fn CGContextRelease(ctx: *const c_void);
     fn CGEventCreate(source: *mut c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
 }
@@ -76,8 +83,6 @@ unsafe extern "C" {
 #[link(name = "CoreFoundation", kind = "framework")]
 unsafe extern "C" {
     fn CFRelease(cf: *const c_void);
-    fn CFDataGetBytePtr(data: *const c_void) -> *const u8;
-    fn CFDataGetLength(data: *const c_void) -> i64;
 }
 
 // --- public API -----------------------------------------------------------
@@ -157,24 +162,51 @@ pub fn monitors() -> Result<Vec<MonInfo>> {
     Ok(out)
 }
 
-/// Capture a virtual-screen rect (pixels, see the module docs) with
-/// `CGWindowListCreateImage`. Always returns a `w x h` buffer: the
-/// snapshot comes back at each display's native resolution and is
-/// resampled to the request when that differs (a 1× display beside a
-/// Retina one).
+/// macOS 15.2+ can take a single snapshot across displays in screen points.
+/// Probe the class method at runtime so macOS 11–15.1 can still start.
+fn screenshot_manager() -> Option<*mut c_void> {
+    use crate::wind::{msg1, objc_cls, objc_sel};
+    if !crate::rec::macos::available() {
+        return None;
+    }
+    let cls = objc_cls(c"SCScreenshotManager");
+    let sel = objc_sel(c"captureImageInRect:completionHandler:");
+    let supports: i8 = unsafe { msg1(cls, objc_sel(c"respondsToSelector:"), sel) };
+    (supports != 0).then_some(cls)
+}
+
+/// Check permission before asking for pixels. Quartz can return a valid
+/// wallpaper-only image when access is denied. Never open an editor over it.
 pub fn gdi_capture(x: i32, y: i32, w: u32, h: u32) -> Result<PixBuf> {
+    use crate::macos_objc as oc;
+    use crate::wind::{msg2, objc_sel};
     if w == 0 || h == 0 {
         return Err(anyhow!("empty capture region"));
     }
+    crate::rec::macos::screen_access()?;
+    let _pool = oc::Pool::new();
     let (px, py, pw, ph) = to_points((x, y, w, h));
+    let rect = CGRect { origin: CGPoint { x: px, y: py }, size: CGSize { width: pw, height: ph } };
+    if let Some(manager) = screenshot_manager() {
+        // The image is borrowed only for the duration of the callback.
+        // Send owned pixels, so even a late reply after timeout is safe.
+        let (block, rx) = oc::completion(2, move |args| unsafe {
+            if args[0] == 0 {
+                let reason = oc::error_text(args[1] as *mut c_void);
+                Err(anyhow!("ScreenCaptureKit: {reason}"))
+            } else {
+                decode(args[0] as *mut c_void, w, h)
+            }
+        });
+        unsafe {
+            let _: () = msg2(manager, objc_sel(c"captureImageInRect:completionHandler:"), rect, block.as_ptr());
+        }
+        // A denial or timeout must never trigger a second capture API.
+        return rx.recv_timeout(std::time::Duration::from_secs(5))
+            .map_err(|_| anyhow!("ScreenCaptureKit did not answer"))?;
+    }
     unsafe {
-        let rect = CGRect { origin: CGPoint { x: px, y: py }, size: CGSize { width: pw, height: ph } };
-        let image = CGWindowListCreateImage(
-            rect,
-            1, // kCGWindowListOptionOnScreenOnly
-            0, // kCGNullWindowID
-            0, // kCGWindowImageDefault
-        );
+        let image = CGWindowListCreateImage(rect, 1, 0, 0);
         if image.is_null() {
             return Err(anyhow!("screen capture failed"));
         }
@@ -216,7 +248,8 @@ pub fn focus_our_window() {
     use crate::wind::{msg0, msg1, objc_cls, objc_sel};
 
     unsafe {
-        if crate::wind::MAIN_WINDOW.load(Ordering::SeqCst) == 0 {
+        let window = crate::wind::MAIN_WINDOW.load(Ordering::SeqCst) as *mut c_void;
+        if window.is_null() {
             return;
         }
         let cls = objc_cls(c"NSApplication");
@@ -229,7 +262,7 @@ pub fn focus_our_window() {
         }
         let _: () = msg1(app, objc_sel(c"activateIgnoringOtherApps:"), 1i64);
         let _: () = msg1(
-            app,
+            window,
             objc_sel(c"makeKeyAndOrderFront:"),
             core::ptr::null_mut::<c_void>(),
         );
@@ -238,90 +271,60 @@ pub fn focus_our_window() {
 
 // --- image decode ---------------------------------------------------------
 
-/// Read a `CGImage` into a `w x h` RGBA8 buffer (alpha forced opaque).
+/// Render the borrowed image into an explicit sRGB RGBA buffer. CoreGraphics
+/// handles row padding, wide-gamut displays and mixed-DPI resampling.
 unsafe fn decode(image: *mut c_void, w: u32, h: u32) -> Result<PixBuf> {
     unsafe {
-        let (iw, ih) = (CGImageGetWidth(image), CGImageGetHeight(image));
-        if iw == 0 || ih == 0 {
+        if CGImageGetWidth(image) == 0 || CGImageGetHeight(image) == 0 {
             return Err(anyhow!("capture produced an empty image"));
         }
-        if CGImageGetBitsPerPixel(image) != 32 {
-            return Err(anyhow!("unsupported capture format"));
+        let mut pixels = PixBuf::new(w, h);
+        let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+        if space.is_null() {
+            return Err(anyhow!("sRGB color space unavailable"));
         }
-        let bpr = CGImageGetBytesPerRow(image);
-        let data = CGDataProviderCopyData(CGImageGetDataProvider(image));
-        if data.is_null() {
-            return Err(anyhow!("capture pixel data unavailable"));
+        let ctx = CGBitmapContextCreate(
+            pixels.as_raw_mut().as_mut_ptr().cast(), w as usize, h as usize,
+            8, w as usize * 4, space, RGBA8_BITMAP_INFO, // 32Big | premultipliedLast
+        );
+        CGColorSpaceRelease(space);
+        if ctx.is_null() {
+            return Err(anyhow!("could not allocate screenshot context"));
         }
-        let len = CFDataGetLength(data) as usize;
-        let src = CFDataGetBytePtr(data);
-        let out = if src.is_null() || bpr < iw * 4 || len < bpr.saturating_mul(ih) {
-            Err(anyhow!("capture pixel buffer too small"))
-        } else {
-            convert(src, bpr, iw, ih, w, h, channel_map(CGImageGetBitmapInfo(image)))
+        let bounds = CGRect {
+            origin: CGPoint::default(),
+            size: CGSize { width: f64::from(w), height: f64::from(h) },
         };
-        CFRelease(data);
-        out
+        CGContextDrawImage(ctx, bounds, image);
+        CGContextRelease(ctx);
+        for pixel in pixels.as_raw_mut().as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        Ok(pixels)
     }
 }
 
-/// 32bpp memory layout of a `CGImage`: offsets of R, G, B in each pixel.
-/// (`kCGImageAlphaInfoMask` = 0x1F, `kCGBitmapByteOrder32Big` = 0x3000;
-/// Apple QA1708 pins the four host-order combinations.)
-fn channel_map(info: u32) -> [usize; 3] {
-    let alpha_first = matches!(info & 0x1F, 2 | 4 | 6);
-    let big = info & 0x3000 == 0x3000;
-    match (alpha_first, big) {
-        (true, false) => [2, 1, 0],  // B,G,R,A (what CGWindowList hands back)
-        (true, true) => [1, 2, 3],   // A,R,G,B
-        (false, true) => [0, 1, 2],  // R,G,B,A
-        (false, false) => [3, 2, 1], // A,B,G,R
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-/// Convert `src` (stride `bpr`, `iw x ih`, 32 bpp) to a `w x h` PixBuf.
-/// An exact integer ratio becomes a box average (retina 2x → points 1x,
-/// keeping edges clean); anything else falls back to nearest-neighbour.
-fn convert(
-    src: *const u8,
-    bpr: usize,
-    iw: usize,
-    ih: usize,
-    w: u32,
-    h: u32,
-    map: [usize; 3],
-) -> Result<PixBuf> {
-    let (w, h) = (w as usize, h as usize);
-    let mut buf = vec![0u8; w * h * 4];
-    let (bx, by) = if iw.is_multiple_of(w) && ih.is_multiple_of(h) && w > 0 && h > 0 {
-        (iw / w, ih / h)
-    } else {
-        (1, 1)
-    };
-    for dy in 0..h {
-        for dx in 0..w {
-            let (x0, y0) = if bx > 1 || by > 1 {
-                (dx * bx, dy * by)
-            } else {
-                (dx * iw / w, dy * ih / h)
-            };
-            let (mut r, mut g, mut b) = (0u32, 0u32, 0u32);
-            for oy in 0..by {
-                let row = unsafe { src.add((y0 + oy) * bpr) };
-                for ox in 0..bx {
-                    let px = unsafe { row.add((x0 + ox) * 4) };
-                    r += unsafe { *px.add(map[0]) } as u32;
-                    g += unsafe { *px.add(map[1]) } as u32;
-                    b += unsafe { *px.add(map[2]) } as u32;
-                }
-            }
-            let n = (bx * by) as u32;
-            let i = (dy * w + dx) * 4;
-            buf[i] = (r / n) as u8;
-            buf[i + 1] = (g / n) as u8;
-            buf[i + 2] = (b / n) as u8;
-            buf[i + 3] = 255; // screen content is opaque; premultiplied A is noise
+    #[test]
+    fn srgb_round_trip_preserves_orientation_and_channels() {
+        unsafe extern "C" {
+            fn CGBitmapContextCreateImage(ctx: *const c_void) -> *mut c_void;
+        }
+        let mut rgba: [u8; 8] = [255, 0, 0, 255, 0, 0, 255, 255];
+        unsafe {
+            let space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            let ctx = CGBitmapContextCreate(rgba.as_mut_ptr().cast(), 1, 2, 8, 4, space, RGBA8_BITMAP_INFO);
+            CGColorSpaceRelease(space);
+            assert!(!ctx.is_null());
+            let image = CGBitmapContextCreateImage(ctx);
+            CGContextRelease(ctx);
+            assert!(!image.is_null());
+            let out = decode(image, 1, 2).unwrap();
+            CGImageRelease(image);
+            assert_eq!(out.as_raw().as_slice(), &rgba);
         }
     }
-    PixBuf::from_raw(w as u32, h as u32, buf).ok_or_else(|| anyhow!("bad capture buffer"))
 }

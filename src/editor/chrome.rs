@@ -146,7 +146,6 @@ pub fn act_icon(a: Act) -> &'static str {
         Act::Save => "save",
         Act::SaveAs => "save-as",
         Act::SaveDesktop => "save-desktop",
-        Act::QuickSave(_) => "set-folder",
         Act::OpenWith => "set-external",
         Act::Share => "share",
         Act::Pin => "pin",
@@ -825,9 +824,12 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
         || (act == Act::Eyedrop && st.pick.is_some_and(|p| p.eyedrop))
         || (act == Act::Fill && st.fill && !it.disabled);
     let danger = act == Act::Exit;
+    let copy = act == Act::Copy;
     let k = if it.disabled { k * 0.34 } else { k };
     let rad = ui.px(8.0);
-    let bg = if active {
+    let bg = if copy {
+        Some(if pressed { th.text_muted } else if hovered { th.icon_hover } else { th.text })
+    } else if active {
         Some(if hovered { th.accent_bg_hover } else { th.accent_bg })
     } else if pressed {
         Some(th.bg_pressed)
@@ -839,7 +841,9 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
     if let Some(bg) = bg {
         fill(f, r, rad, bg.fade(k));
     }
-    let fg = if active {
+    let fg = if copy {
+        th.surface
+    } else if active {
         th.accent_fg
     } else if danger && hovered {
         th.danger_fg
@@ -857,12 +861,6 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
         Act::SaveMenu => {
             let icon = ui.px(14.0);
             draw_icon(f, "chevron", cx - icon / 2.0, cy - icon / 2.0, icon, fg);
-        }
-        Act::QuickSave(folder) => {
-            let (icon, gap) = (ui.px(14.0), ui.px(6.0));
-            let x = cx - (icon + gap + tw(ui, 12.0, folder.name())) / 2.0;
-            draw_icon(f, "set-folder", x, cy - icon / 2.0, icon, fg);
-            text(f, ui, 12.0, folder.name(), x + icon + gap, cy, fg);
         }
         Act::Accept => {
             let (icon, gap) = (ui.px(20.0), ui.px(6.0));
@@ -1308,7 +1306,6 @@ pub fn act_tip(a: Act, km: &Keymap) -> (&'static str, Vec<String>) {
         Act::Save => tr!("tip.save"),
         Act::SaveAs => tr!("tip.save_as"),
         Act::SaveDesktop => tr!("tip.save_to_desktop"),
-        Act::QuickSave(_) => super::action_of(a).expect("quick save shortcut").label(),
         Act::Step(action) => action.tip(),
         Act::OpenWith => tr!("tip.open_with"),
         Act::Share => tr!("tip.share"),

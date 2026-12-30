@@ -63,7 +63,7 @@ pub fn toggle_autostart() -> Result<bool, crate::autostart::Refusal> {
 /// saves also copies the image (once).
 pub fn after_capture(mut tasks: Vec<crate::export::Task>, cfg: &crate::config::Config) -> Vec<crate::export::Task> {
     use crate::export::Task;
-    let keeps = tasks.iter().any(|t| matches!(t, Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_)));
+    let keeps = tasks.iter().any(|t| matches!(t, Task::Save { .. } | Task::SaveDesktop));
     if cfg.copy_after_capture && keeps && !tasks.contains(&Task::Copy) {
         tasks.push(Task::Copy);
     }
@@ -98,13 +98,11 @@ mod tests {
     fn copy_after_capture_adds_one_copy_to_any_save() {
         let on = Config { copy_after_capture: true, ..Config::default() };
         let save = || vec![Task::Save { path: None, ask: false }];
-        assert_eq!(after_capture(save(), &Config::default()), save(), "off: unchanged");
+        assert_eq!(after_capture(save(), &Config { copy_after_capture: false, ..Config::default() }), save(), "off: unchanged");
         assert_eq!(after_capture(save(), &on), vec![Task::Save { path: None, ask: false }, Task::Copy]);
         assert_eq!(after_capture(vec![Task::SaveDesktop], &on), vec![Task::SaveDesktop, Task::Copy]);
-        let quick = Task::QuickSave(crate::export::QuickFolder::Personal);
-        assert_eq!(after_capture(vec![quick.clone()], &on), vec![quick.clone(), Task::Copy]);
         assert_eq!(after_capture(vec![Task::Copy], &on), vec![Task::Copy], "a copy is not doubled");
-        assert_eq!(after_capture(vec![Task::Copy, quick.clone()], &on), vec![Task::Copy, quick]);
+        assert_eq!(after_capture(vec![Task::Copy, Task::SaveDesktop], &on), vec![Task::Copy, Task::SaveDesktop]);
         assert_eq!(after_capture(vec![], &on), vec![], "cancelled / recording: nothing");
     }
 

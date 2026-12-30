@@ -17,8 +17,9 @@ file and exits non-zero on errors (unknown shortcut actions and chords
 bound twice are reported too).
 
 When Rustshot loads a valid config from an older version, it removes the
-retired S3, upload and update settings and the Upload shortcut. This
-one-time cleanup leaves other settings, comments and formatting intact.
+retired S3, upload, update and quick-save settings and their shortcuts.
+It keeps the normal save folder, existing screenshots, other settings,
+comments and formatting intact.
 `rustshot config --check` only validates the file.
 
 Saving from the Settings window rewrites `config.toml`. If the file has
@@ -35,14 +36,13 @@ Every key is optional; these are the defaults.
 ```toml
 # Saving
 save_path = ""                    # default save folder ("" = Pictures/rustshot)
-quick_folders = ["", "", ""]      # Personal, Angelswing, Prompts under Pictures/Screenshots when blank
 save_subfolder = true             # one subfolder per day inside save_path
 subfolder_pattern = "%F"          # its name (same tokens; "/" nests, e.g. "%Y/%m")
 filename_pattern = "%F_%H-%M"     # strftime-style, see the token table below
 save_format = "png"               # "png", "jpg" or "bmp" (clipboard stays PNG)
 jpeg_quality = 90                 # 1-100
 save_dialog = false               # true = Ctrl+S always asks where to save
-copy_after_capture = false        # a save also copies the image
+copy_after_capture = false        # true on macOS, copies the image when saving
 
 # Look
 theme = "auto"                    # "auto" (follow the OS), "dark" or "light"
@@ -86,7 +86,8 @@ snap_tab_hint = true              # "Tab: parts of the window" until Tab is firs
 magnifier = true                  # zoomed pixels and a crosshair while picking a region
 magnifier_square = false          # square instead of round
 accept_on_select = "off"          # "copy" or "save": a drawn region is exported at once
-start_tool = "off"                # after selection: "off", "rectangle", "number", "numbered_rectangle"
+start_tool = "off"                # macOS defaults to "numbered_rectangle"
+                                  # also accepts "rectangle" or "number"
 overlay_hints = true              # the key card when the overlay opens
 trim_margins = false              # trim each new region or window to its content (Shift+A by hand)
 border_width = 0                  # a border around every export, 1-8 logical px (0 = none)
@@ -200,9 +201,6 @@ more chords separated by commas, `""` unbinds.
 [shortcuts]
 tool_pencil = "P"
 tool_numbered_rectangle = "Shift+N"
-save_personal = "Alt+1"
-save_angelswing = "Alt+2"
-save_prompts = "Alt+3"
 save_as = "Ctrl+Shift+S"
 redo = "Ctrl+Shift+Z, Ctrl+Y"
 ui_bigger = "Ctrl+=, Ctrl+Shift+=, Ctrl+NumpadAdd"
@@ -213,7 +211,7 @@ The action ids:
 | Group | Actions |
 |---|---|
 | Tools | `tool_select`, `tool_pencil`, `tool_line`, `tool_arrow`, `tool_rectangle`, `tool_numbered_rectangle`, `tool_circle`, `tool_marker`, `tool_text`, `tool_callout`, `tool_counter`, `tool_pixelate`, `tool_invert`, `tool_spotlight`, `tool_magnify`, `tool_blur`, `tool_ruler`, `tool_crop`, `size_down`, `size_up` |
-| Output | `copy`, `copy_text`, `read_qr`, `redact`, `copy_color`, `save`, `save_as`, `save_desktop`, `save_personal`, `save_angelswing`, `save_prompts`, `open_with`, `share`, `pin` |
+| Output | `copy`, `copy_text`, `read_qr`, `redact`, `copy_color`, `save`, `save_as`, `save_desktop`, `open_with`, `share`, `pin` |
 | Selection | `trim` (Trim to content, <kbd>Shift</kbd>+<kbd>A</kbd>), `select_freeform`, `scroll_capture` (Scrolling capture, <kbd>Shift</kbd>+<kbd>S</kbd>) |
 | Editing | `undo`, `redo`, `select_all`, `toggle_palette`, `accept`, `cancel`, `record` |
 | UI size | `ui_bigger`, `ui_smaller`, `ui_reset` |

@@ -533,7 +533,7 @@ struct HistShot {
 /// picture that was copied, saved or pinned (not Copy text or
 /// the CLI's raw output alone).
 fn history_keeps(tasks: &[Task]) -> bool {
-    tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_) | Task::Pin))
+    tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::Pin))
 }
 
 struct App {
@@ -1513,6 +1513,15 @@ impl App {
             Ok(s) => s,
             Err(e) => {
                 eprintln!("error: capture failed: {e:#}");
+                #[cfg(all(target_os = "macos", not(test)))]
+                if !self.one_shot() {
+                    let msg = if !crate::rec::macos::screen_allowed() && crate::tray::is_visible() {
+                        "Open the Rustshot menu and choose “Allow Screen Recording…” to take a screenshot.".to_string()
+                    } else {
+                        e.to_string()
+                    };
+                    crate::notice::show(crate::notice::Note::plain(msg, ToastKind::Error), capture::cursor_pos(), th);
+                }
                 if self.one_shot() {
                     self.exit_code.store(1, Ordering::SeqCst);
                     wind::close(self.hwnd);
@@ -2319,9 +2328,6 @@ fn act_of(a: Action) -> Option<Act> {
         Action::CopyText => Act::CopyText,
         Action::Save => Act::Save,
         Action::SaveAs => Act::SaveAs,
-        Action::SavePersonal => Act::QuickSave(crate::export::QuickFolder::Personal),
-        Action::SaveAngelswing => Act::QuickSave(crate::export::QuickFolder::Angelswing),
-        Action::SavePrompts => Act::QuickSave(crate::export::QuickFolder::Prompts),
         Action::SaveDesktop => Act::SaveDesktop,
         Action::OpenWith => Act::OpenWith,
         // No share sheet on Linux: the key does nothing there.
@@ -4371,7 +4377,9 @@ mod tests {
 
     pub(super) fn preview_app_with(th: Theme, sel: Option<FRect>, shot: Shot) -> App {
         let theme_name = if th == theme::DARK { "dark" } else { "light" };
-        let cfg = Config { theme: theme_name.into(), ..Config::default() };
+        // Generic fixtures start in manual mode. The Mac workflow test uses
+        // the real fresh-install defaults and drives a complete selection.
+        let cfg = Config { theme: theme_name.into(), start_tool: "off".into(), copy_after_capture: false, ..Config::default() };
         let font = AnnotFont::load();
         let ui_font = Some(fonts::ui_font());
         let mut shot = shot;

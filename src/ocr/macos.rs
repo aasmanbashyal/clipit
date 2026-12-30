@@ -70,7 +70,7 @@ unsafe fn cg_image(img: &PixBuf) -> *mut c_void {
         }
         let space = CGColorSpaceCreateDeviceRGB();
         // premultipliedLast | byteOrder32Big: RGBA bytes (alpha is 255).
-        let image = CGImageCreate(w as usize, h as usize, 8, 32, w as usize * 4, space, 0x3001, provider, core::ptr::null(), true, 0);
+        let image = CGImageCreate(w as usize, h as usize, 8, 32, w as usize * 4, space, crate::capture::RGBA8_BITMAP_INFO, provider, core::ptr::null(), true, 0);
         CGDataProviderRelease(provider);
         if !space.is_null() {
             CGColorSpaceRelease(space);

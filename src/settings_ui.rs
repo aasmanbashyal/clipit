@@ -7,7 +7,7 @@
 //! renderer, "Reset tool sizes & colors"), **Saving** (folder, Save As,
 //! format and JPEG quality), **File names** (daily subfolders and the
 //! file-name pattern editor), **History**, **Recording** and **Camera**
-//! (the Record popover's defaults: [`recording`]), **Quick save**,
+//! (the Record popover's defaults: [`recording`]),
 //! then under *Shortcuts* **Global**, **Recording** (the record hotkey and
 //! the while-recording keys), **Overlay tools**, **Overlay editing**,
 //! **Overlay actions**, **Edit window** (one key per row, in two columns:
@@ -66,7 +66,6 @@ pub const SECTIONS: [(&str, Key); ABOUT + 1] = [
     ("set-camera", key!("settings.section.capture")),
     ("region", key!("settings.section.overlay")),
     ("set-folder", key!("settings.section.saving")),
-    ("save", key!("settings.section.quick_save")),
     ("text", key!("settings.section.file_names")),
     ("history", key!("settings.section.history")),
     ("video", key!("settings.section.recording")),
@@ -86,7 +85,6 @@ pub const TITLES: [Key; SECTIONS.len()] = [
     key!("settings.section.capture"),
     key!("settings.section.overlay"),
     key!("settings.section.saving"),
-    key!("settings.section.quick_save"),
     key!("settings.section.file_names"),
     key!("settings.section.history"),
     key!("settings.section.recording"),
@@ -104,11 +102,10 @@ pub const GENERAL: usize = 0;
 pub const CAPTURE: usize = 1;
 pub const OVERLAY: usize = 2;
 pub const SAVING: usize = 3;
-pub const QUICK_SAVE: usize = 4;
-pub const FILE_NAMES: usize = 5;
-pub const HISTORY: usize = 6;
-pub const RECORDING: usize = 7;
-pub const CAMERA: usize = 8;
+pub const FILE_NAMES: usize = 4;
+pub const HISTORY: usize = 5;
+pub const RECORDING: usize = 6;
+pub const CAMERA: usize = 7;
 /// The shortcut sections: the global hotkeys, the record hotkey and the
 /// while-recording keys, the overlay's tool keys, its editing keys
 /// (objects, the selection, typing, undo), its action keys, the Edit
@@ -373,7 +370,6 @@ pub struct Form {
     /// Read QR codes from an area.
     pub read_qr: Option<Chord>,
     pub folder: TextState,
-    pub quick_folders: [TextState; 3],
     pub subfolder: bool,
     pub subfolder_pattern: TextState,
     pub format: usize,
@@ -448,7 +444,6 @@ impl Form {
             read_qr: Chord::parse(&cfg.read_qr_hotkey),
             history_key: Chord::parse(&cfg.history_hotkey),
             folder: TextState::new(&folder_text(cfg)),
-            quick_folders: export::QuickFolder::ALL.map(|f| TextState::new(&f.dir(cfg).display().to_string())),
             subfolder: cfg.save_subfolder,
             subfolder_pattern: TextState::new(&cfg.subfolder_pattern),
             format: format_index(cfg),
@@ -589,11 +584,6 @@ impl Form {
         }
         if self.folder.text.trim() != was.folder.text.trim() {
             c.save_path = self.folder.text.trim().to_string();
-        }
-        for (i, field) in self.quick_folders.iter().enumerate() {
-            if field.text.trim() != was.quick_folders[i].text.trim() {
-                c.quick_folders[i] = field.text.trim().to_owned();
-            }
         }
         if self.subfolder != was.subfolder {
             c.save_subfolder = self.subfolder;
@@ -932,7 +922,6 @@ pub enum Click {
     ShowTrayAgain,
     NoticeOk,
     Browse,
-    BrowseQuick(export::QuickFolder),
     OpenConfig,
     Restore,
     Clear,
@@ -971,7 +960,6 @@ pub enum Act {
     Saved(Box<Config>),
     /// Show the folder picker.
     Browse,
-    BrowseQuick(export::QuickFolder),
     OpenConfig,
     /// Nothing to save, but a hotkey is not registered: the daemon tries
     /// again (it reloads the config).
@@ -1609,7 +1597,6 @@ impl Settings {
             }
             Click::Close => vec![Act::Close],
             Click::Browse => vec![Act::Browse],
-            Click::BrowseQuick(f) => vec![Act::BrowseQuick(f)],
             Click::OpenConfig => vec![Act::OpenConfig],
             Click::Restore => {
                 self.form.filename.set(DEFAULT_FILENAME);
@@ -2103,7 +2090,6 @@ struct Window {
     /// The folder picker's answer (it runs on its own thread).
     picked: (Sender<Option<PathBuf>>, Receiver<Option<PathBuf>>),
     picking: bool,
-    picking_quick: Option<export::QuickFolder>,
     closing: bool,
     /// The UI scale the window was sized for (0 = not known yet).
     sized_for: f32,
@@ -2143,7 +2129,6 @@ impl Window {
             rechecked: std::time::Instant::now(),
             picked: crate::chan::channel(),
             picking: false,
-            picking_quick: None,
             closing: false,
             sized_for: 0.0,
             reported: None,
@@ -2165,19 +2150,16 @@ impl Window {
             // In the daemon (or an on-demand run) the reload did it.
             Act::StartDaemon if lock(&DAEMON).is_none() => start_daemon(),
             Act::StartDaemon => {}
-            browse @ (Act::Browse | Act::BrowseQuick(_)) if !self.picking => {
+            Act::Browse if !self.picking => {
                 self.picking = true;
-                self.picking_quick = if let Act::BrowseQuick(f) = browse { Some(f) } else { None };
-                let form = &self.s.form;
-                let field = self.picking_quick.map_or(&form.folder, |f| &form.quick_folders[f as usize]);
-                let start = PathBuf::from(field.text.trim());
+                let start = PathBuf::from(self.s.form.folder.text.trim());
                 let tx = self.picked.0.clone();
                 let owner = OwnerHandle::of(self.hwnd);
                 std::thread::spawn(move || {
                     let _ = tx.send(crate::ui::folder_dialog::pick_folder(owner.get(), &start));
                 });
             }
-            Act::Browse | Act::BrowseQuick(_) => {}
+            Act::Browse => {}
             Act::OpenConfig => {
                 std::thread::spawn(crate::actions::open_config);
             }
@@ -2392,11 +2374,7 @@ impl Driver for Window {
                     self.picking = false;
                     if let Some(p) = p {
                         let form = &mut self.s.form;
-                        let field = match self.picking_quick.take() {
-                            Some(f) => &mut form.quick_folders[f as usize],
-                            None => &mut form.folder,
-                        };
-                        field.set(&p.display().to_string());
+                        form.folder.set(&p.display().to_string());
                         changed = true;
                     }
                 }

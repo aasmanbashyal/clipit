@@ -567,7 +567,7 @@ fn run_direct(cfg: &Config, args: &CaptureArgs, shot: Shot, region: Option<(i32,
         }
     }
     // History keeps direct captures too (never the tests' ones).
-    let keeps = tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop | Task::QuickSave(_)));
+    let keeps = tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop));
     let root = history::find_root().unwrap_or_default();
     if !cfg!(test) && keeps && !root.as_os_str().is_empty() {
         let saved = res.done.iter().rev().find_map(|d| match d {
@@ -765,6 +765,8 @@ fn run() -> Result<()> {
                 println!("filename_pattern = {:?}", cfg.filename_pattern);
                 println!("capture_hotkey = {:?}", cfg.capture_hotkey);
                 println!("quit_hotkey = {:?}", cfg.quit_hotkey);
+                #[cfg(target_os = "macos")]
+                println!("screen_access = {}", rec::macos::screen_allowed());
             }
             Ok(())
         }

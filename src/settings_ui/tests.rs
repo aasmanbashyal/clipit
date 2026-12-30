@@ -2134,7 +2134,7 @@ fn rail_names_fit_in_every_language() {
 #[test]
 fn every_key_is_in_its_section() {
     let mut drawn: Vec<(usize, FocusState)> = Vec::new();
-    for sec in std::iter::once(QUICK_SAVE).chain(KEYS_GLOBAL..=KEYS_EDIT_WINDOW) {
+    for sec in KEYS_GLOBAL..=KEYS_EDIT_WINDOW {
         let mut s = sample();
         s.section = sec;
         let mut focus = FocusState::default();
@@ -2395,28 +2395,6 @@ fn overlay_controls_click() {
 }
 
 /// Saving's controls: the folder picker, Ask, the format and quality.
-#[test]
-fn quick_save_folders_and_keys_are_independent_of_saving() {
-    let mut s = sample();
-    s.section = QUICK_SAVE;
-    let mut focus = FocusState::default();
-    for folder in export::QuickFolder::ALL {
-        let i = folder as usize;
-        assert_eq!(click(&mut s, &mut focus, &format!("quick_browse_{i}"), 1.0), Some(Click::BrowseQuick(folder)));
-        assert!(focus.rect_of(&format!("quick_folder_{i}")).is_some());
-        assert_eq!(s.on(Click::BrowseQuick(folder)), vec![Act::BrowseQuick(folder)]);
-    }
-    s.form.quick_folders[1].set("D:/Work/Images");
-    s.form.keys.set(Action::SaveAngelswing, vec![Chord::parse("Alt+8").unwrap()]);
-    let cfg = s.form.apply(&s.loaded, &s.loaded);
-    assert_eq!(cfg.save_path, s.loaded.save_path);
-    assert_eq!(cfg.quick_folders, ["", "D:/Work/Images", ""]);
-    assert_eq!(cfg.shortcuts["save_angelswing"], "Alt+8");
-    let mut form = Form::new(&cfg, None);
-    form.quick_folders[1].set("");
-    assert!(form.apply(&cfg, &cfg).quick_folders[1].is_empty());
-}
-
 #[test]
 fn saving_controls_click() {
     let mut s = sample();

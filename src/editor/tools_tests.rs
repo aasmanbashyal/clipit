@@ -68,8 +68,8 @@ fn type_str(a: &mut App, s: &str) {
 }
 
 const BIG: FRect = FRect { x: 240.0, y: 140.0, w: 960.0, h: 540.0 };
-/// A pixel of the blue block in the synthetic shot (inside `BIG`).
-const BLUE_AT: (i32, i32) = (520, 600);
+/// Sample the blue block left of the open color picker in the wrapped bar.
+const BLUE_AT: (i32, i32) = (392, 600);
 const BLUE: C4 = C4::rgb(92, 140, 230);
 
 fn app_big() -> App {

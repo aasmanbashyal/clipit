@@ -829,15 +829,11 @@ fn output_buttons_and_keys_set_the_tasks() {
         a.apply_act(&mut e, act);
         e
     };
-    for (i, folder) in crate::export::QuickFolder::ALL.into_iter().enumerate() {
-        let act = Act::QuickSave(folder);
-        assert_eq!(run(act, true).tasks, vec![Task::QuickSave(folder)]);
+    for key in b'1'..=b'3' {
         let mut a = app(Some(r(10.0, 10.0, 50.0, 50.0)));
         let State::Edit(mut e) = std::mem::replace(&mut a.st, State::Hidden) else { unreachable!() };
-        a.handle_key(&mut e, '1' as u32 + i as u32, false, Mods { alt: true, ..NONE });
-        assert!(e.done);
-        assert_eq!(e.tasks, vec![Task::QuickSave(folder)]);
-        assert_eq!(action_of(act).and_then(act_of), Some(act));
+        a.handle_key(&mut e, u32::from(key), false, Mods { alt: true, ..NONE });
+        assert!(!e.done && e.tasks.is_empty(), "retired folder shortcut must not export");
     }
     assert!(matches!(run(Act::Copy, false).tasks[..], [Task::Copy]));
     assert!(matches!(run(Act::Save, false).tasks[..], [Task::Save { path: None, ask: false }]));
@@ -2037,6 +2033,35 @@ fn global_chords_reach_the_overlay() {
     let mut a = app(Some(r(10.0, 10.0, 200.0, 100.0)));
     a.kind = RunKind::Daemon;
     assert!(!a.on_hot(HotEvent::Pressed(1)), "Quit quits from the overlay too");
+}
+
+/// On a new Mac install the first drag selects the crop, the next two
+/// create numbered steps, and Save exports the annotated image once each
+/// to disk and the clipboard. Stop at the job boundary in the test suite.
+#[cfg(target_os = "macos")]
+#[test]
+fn mac_selection_draws_numbered_steps_and_saves_with_copy() {
+    let mut a = app(None);
+    a.kind = RunKind::Daemon;
+    ed(&mut a).cfg = Config::default();
+    for (x, y, x1, y1) in [(216, 126, 1176, 666), (338, 250, 712, 386), (731, 470, 1060, 591)] {
+        down(&mut a, x, y);
+        mv(&mut a, x1, y1);
+        up(&mut a, x1, y1);
+        assert_eq!(ed(&mut a).tool, Some(Tool::NumberedRect));
+    }
+    assert!(matches!(ed(&mut a).objects[..], [Obj::NumberedRect { n: 1, .. }, Obj::NumberedRect { n: 2, .. }]));
+    if let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") {
+        ed(&mut a).cfg.contrast_opacity = 44;
+        mv(&mut a, 200, 800);
+        let frame = super::tests::settled_frame(&mut a);
+        std::fs::write(std::path::PathBuf::from(dir).join("rustshot-preview.png"), frame.to_png().unwrap()).unwrap();
+    }
+    let State::Edit(mut e) = std::mem::replace(&mut a.st, State::Hidden) else { panic!() };
+    a.apply_act(&mut e, Act::Save);
+    a.finish(&mut e, false);
+    let State::Finish(job) = &a.st else { panic!() };
+    assert_eq!(job.tasks, vec![Task::Save { path: None, ask: false }, Task::Copy]);
 }
 
 /// Copy to clipboard after capture: a daemon save also copies.

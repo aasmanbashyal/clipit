@@ -583,7 +583,8 @@ fn new_buttons_have_tooltips_and_shortcuts() {
         ed(&mut a).toolbar.clone().unwrap()
     };
     let at = |x: Act| tb.items.iter().position(|i| i.kind == toolbar::Kind::Btn(x)).unwrap();
-    for action in [Act::Save, Act::SaveAs, Act::SaveDesktop, Act::SaveMenu] {
+    assert_eq!(at(Act::Copy), at(Act::Save) + 1);
+    for action in [Act::SaveAs, Act::SaveDesktop, Act::SaveMenu] {
         assert!(!tb.items.iter().any(|i| i.kind == toolbar::Kind::Btn(action)));
     }
     assert_eq!(at(Act::Pin), at(Act::CopyText) + 1);

@@ -1,36 +1,47 @@
 #!/usr/bin/env bash
 # Bundle the macOS release into Rustshot.app (universal binary) + zip:
 #   dist/rustshot-<version>-macos-universal.zip
-# Usage: packaging/macos/bundle.sh   (run after cargo build --release)
+# Usage: packaging/macos/bundle.sh
+# --personal builds only the host architecture and signs a separate local
+# bundle. If supplied, MACOS_SIGN_IDENTITY must be a code signing identity.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n1)
 build="${BUILD_NUMBER:-$version}"
 
-# Build both architectures when possible; fall back to the host arch.
-rustup target add x86_64-apple-darwin aarch64-apple-darwin >/dev/null 2>&1 || true
-built=()
-for t in x86_64-apple-darwin aarch64-apple-darwin; do
-  if cargo build --release --target "$t"; then
-    built+=("target/$t/release/rustshot")
-  fi
-done
-[ ${#built[@]} -gt 0 ] || { echo "error: no macos binary built" >&2; exit 1; }
-for b in "${built[@]}"; do
-  echo "size: $(wc -c < "$b" | tr -d ' ') bytes $b"
-done
-
-bin=""
-if [ ${#built[@]} -eq 2 ]; then
-  bin="dist/rustshot-universal"
-  mkdir -p dist
-  lipo -create "${built[0]}" "${built[1]}" -output "$bin"
+name=Rustshot
+identifier=io.github.nappsllc.rustshot
+if [[ "${1:-}" == --personal ]]; then
+  name="Rustshot Personal"
+  identifier=io.github.aasmanbashyal.rustshot
+  cargo build --release --locked
+  bin="${CARGO_TARGET_DIR:-target}/release/rustshot"
 else
-  bin="${built[0]}"
+  # Build both architectures when possible; fall back to the host arch.
+  rustup target add x86_64-apple-darwin aarch64-apple-darwin >/dev/null 2>&1 || true
+  built=()
+  for t in x86_64-apple-darwin aarch64-apple-darwin; do
+    if cargo build --release --target "$t"; then
+      built+=("target/$t/release/rustshot")
+    fi
+  done
+  [ ${#built[@]} -gt 0 ] || { echo "error: no macos binary built" >&2; exit 1; }
+  for b in "${built[@]}"; do
+    echo "size: $(wc -c < "$b" | tr -d ' ') bytes $b"
+  done
+
+  bin=""
+  if [ ${#built[@]} -eq 2 ]; then
+    bin="dist/rustshot-universal"
+    mkdir -p dist
+    lipo -create "${built[0]}" "${built[1]}" -output "$bin"
+  else
+    bin="${built[0]}"
+  fi
 fi
 
-app="dist/Rustshot.app"
+app="dist/$name.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$bin" "$app/Contents/MacOS/rustshot"
@@ -53,9 +64,9 @@ cat > "$app/Contents/Info.plist" <<EOF
 <plist version="1.0">
 <dict>
   <key>CFBundleExecutable</key><string>rustshot</string>
-  <key>CFBundleIdentifier</key><string>io.github.nappsllc.rustshot</string>
-  <key>CFBundleName</key><string>Rustshot</string>
-  <key>CFBundleDisplayName</key><string>Rustshot</string>
+  <key>CFBundleIdentifier</key><string>$identifier</string>
+  <key>CFBundleName</key><string>$name</string>
+  <key>CFBundleDisplayName</key><string>$name</string>
   <key>CFBundleIconFile</key><string>rustshot</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$version</string>
@@ -73,4 +84,8 @@ cat > "$app/Contents/Info.plist" <<EOF
 </plist>
 EOF
 
+if [[ "${1:-}" == --personal ]]; then
+  codesign --force --sign "${MACOS_SIGN_IDENTITY:--}" "$app"
+  codesign --verify --strict "$app"
+fi
 echo "built $app"

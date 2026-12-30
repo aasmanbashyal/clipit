@@ -73,7 +73,6 @@ pub enum Request {
     Save,
     SaveAs,
     SaveDesktop,
-    QuickSave(crate::export::QuickFolder),
     OpenWith,
     Share,
     Copy,
@@ -646,7 +645,6 @@ impl Canvas {
             tasks.first().map(|t| match t {
                 Task::Save { ask: true, .. } => Request::SaveAs,
                 Task::Save { .. } => Request::Save,
-                Task::QuickSave(folder) => Request::QuickSave(*folder),
                 Task::SaveDesktop => Request::SaveDesktop,
                 Task::OpenWith => Request::OpenWith,
                 Task::Share => Request::Share,

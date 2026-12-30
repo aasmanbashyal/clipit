@@ -1234,9 +1234,26 @@ impl Edit {
         }
         let gap = 6.0*s;
         let old = m.pop.map_or(m.r, |p| super::toolbar::union(m.r, p));
+        // Put the step controls on the same line as the mode switch,
+        // opposite the dimensions. Use the regular placement for tight
+        // crops, object-specific menus and selections near the top.
+        let mut preferred = old;
+        if self.host.is_none() && !self.compact_selection() && m.inp.count == 0
+            && !m.inp.controls.is_empty() && m.pop.is_none()
+            && let Some(mode) = self.toolbar.as_ref().and_then(|t| t.mode)
+        {
+            let crop = self.annotation_area();
+            let anchor = v.to_img(Pt::new(mode.x1(), mode.y1()));
+            let lead = self.label_at.map_or(anchor.x, |r| v.to_img(Pt::new(r.x1(), r.y)).x);
+            let x = crop.x1() - old.w;
+            let y = anchor.y - old.h;
+            if x >= lead.max(anchor.x) + gap && y >= area.y && anchor.y <= crop.y {
+                preferred = FRect { x, y, ..old };
+            }
+        }
         // For a full-screen capture no slot is outside the image. Keep
         // both sets of controls usable in that case as well.
-        if let Some(to) = super::compact::clear_slot(old, area, &avoid, gap)
+        if let Some(to) = super::compact::clear_slot(preferred, area, &avoid, gap)
             .or_else(|| super::compact::clear_slot(old, area, &avoid[..chrome_len], gap)) {
             super::toolbar::relocate(&mut m.items, old, to);
             for b in std::iter::once(&mut m.r).chain(m.pop.as_mut()) {

@@ -76,7 +76,6 @@ RECORD
 SHARE
 • Copy to the clipboard, or save as PNG, JPEG or BMP into dated folders with your own file-name pattern.
 • Save As, Save to Desktop, Open with any app, the Windows share sheet, or drag the thumbnail into another app.
-• Use Quick save to send a screenshot straight to one of three folders.
 • Pin a capture on top of every window to compare against it.
 
 HISTORY
@@ -113,7 +112,6 @@ Camera background blur computed on your PC
 Rotate, flip, resize and add a presentation canvas in the Edit window
 History keeps 30 days of captures, searchable and re-editable
 Pin captures on top of every window
-Quick save shortcuts for three folders
 Dark and light themes, any accent color, every key remappable
 Win+Shift+S and Print Screen can open Rustshot once you choose it in Default apps
 ```

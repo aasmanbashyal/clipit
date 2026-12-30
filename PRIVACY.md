@@ -5,8 +5,8 @@
   loads a valid config, it removes obsolete storage, upload and update
   settings. Older History entries can still contain upload metadata on
   disk until rewritten. Rustshot ignores those fields.
-- Windows may place Pictures inside OneDrive. Check **Settings › Saving** and
-  **Settings › Quick save** to choose folders outside a synced drive.
+- Windows may place Pictures inside OneDrive. Check **Settings › Saving**
+  to choose folders outside a synced drive.
   Your system clipboard may also have its own sync and history settings.
 - **Share…** opens the system share sheet. When you choose an app or
   recipient, the destination handles the shared file.

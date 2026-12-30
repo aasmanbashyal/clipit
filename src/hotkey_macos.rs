@@ -146,6 +146,9 @@ fn install() {
         let mut regs: Vec<(u32, u32, i32, &str)> = Vec::new();
         let mut map: Vec<(u32, HotEvent)> = Vec::new();
         for (id, spec, ev) in &specs {
+            if spec.trim().is_empty() {
+                continue; // Optional, unassigned shortcuts.
+            }
             match parse_hotkey(spec) {
                 Some((mods, vk)) => {
                     let Some(key) = mac_keycode(vk) else {

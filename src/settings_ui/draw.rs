@@ -292,14 +292,14 @@ pub fn toast_at(ui: &mut Ui, msg: &str, k: f32) {
 fn body(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
     let vp = viewport();
     let sec = s.section;
-    let x0 = if is_keys(sec) || sec == QUICK_SAVE { KEYS_PAD_X } else { PAD_X };
+    let x0 = if is_keys(sec) { KEYS_PAD_X } else { PAD_X };
     let top = HDR_H + BODY_TOP;
     let area = FRect { x: RAIL_W + x0, y: top, w: vp.w - 2.0 * x0, h: 4000.0 };
     // (Anything past the body would be under the footer: not clickable.)
     ui.input_clip = Some(phys(ui, vp));
     // "Change shortcuts…" in the hotkey dialog: that row's box records
     // (`change_shortcuts` opened the section that lists it).
-    if (is_keys(sec) || sec == QUICK_SAVE)
+    if is_keys(sec)
         && ui.enabled
         && let Some(id) = s.record_field.take()
     {
@@ -312,7 +312,6 @@ fn body(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
             CAPTURE => capture(ui, s, tok, click),
             OVERLAY => overlay(ui, s, tok, click),
             SAVING => saving(ui, s, tok, click),
-            QUICK_SAVE => quick_save(ui, s, tok, click),
             FILE_NAMES => file_names(ui, s, tok, click),
             HISTORY => history(ui, s, tok, click),
             RECORDING => recording::section(ui, s, tok),
@@ -1030,36 +1029,7 @@ pub type KeyPage = &'static [&'static [KeyItem]];
 /// The overlay's shortcut pages, one action a row: (section, page).
 /// Each column fits the body, with the conflict line under them, even
 /// with every row on two lines (`every_section_fits`).
-pub const KEY_PAGES: [(usize, KeyPage); 5] = [(QUICK_SAVE, QUICK_PAGE), (KEYS_TOOLS, TOOLS_PAGE), (KEYS_EDITING, EDITING_PAGE), (KEYS_ACTIONS, ACTIONS_PAGE), (KEYS_EDIT_WINDOW, EDIT_WINDOW_PAGE)];
-
-const QUICK_PAGE: KeyPage = &[&[
-    Row(key!("action.save_personal"), Action::SavePersonal),
-    Row(key!("action.save_angelswing"), Action::SaveAngelswing),
-    Row(key!("action.save_prompts"), Action::SavePrompts),
-]];
-
-fn quick_save(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) {
-    ui.sec(tr!("settings.quick_save.folders"), tok);
-    note_line(ui, tok, tr!("settings.quick_save.help"), false, Some(0.0));
-    let bad = s.form.conflicting();
-    for (folder, (label, action)) in crate::export::QuickFolder::ALL.into_iter().zip(page_rows(QUICK_PAGE)) {
-        let i = folder as usize;
-        ui.space(10.0);
-        shortcut_row(ui, s, tok, label, action, bad.contains(&action));
-        let change = tr!("settings.saving.change");
-        let field_w = ui.bounds().w - ui.cbutton_width(change, false) - 8.0;
-        ui.row(|ui| {
-            ui.width(field_w).text_field(&format!("quick_folder_{i}"), &mut s.form.quick_folders[i]);
-            ui.space(6.0);
-            if ui.cbutton(&format!("quick_browse_{i}"), change, None, false, tok) {
-                *click = Some(Click::BrowseQuick(folder));
-            }
-        });
-    }
-    ui.space(14.0);
-    note_line(ui, tok, tr!("settings.quick_save.reset"), false, Some(0.0));
-    conflict_line(ui, s, tok, QUICK_PAGE);
-}
+pub const KEY_PAGES: [(usize, KeyPage); 4] = [(KEYS_TOOLS, TOOLS_PAGE), (KEYS_EDITING, EDITING_PAGE), (KEYS_ACTIONS, ACTIONS_PAGE), (KEYS_EDIT_WINDOW, EDIT_WINDOW_PAGE)];
 
 /// Shortcuts › Overlay tools: the toolbar's tools by their tooltip
 /// names, then the stroke size and the palette.

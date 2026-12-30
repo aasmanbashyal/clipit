@@ -4,33 +4,6 @@ use anyhow::{anyhow, Context, Result};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// A fixed button name with a configurable destination, independent of Save As.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum QuickFolder {
-    Personal,
-    Angelswing,
-    Prompts,
-}
-
-impl QuickFolder {
-    pub const ALL: [Self; 3] = [Self::Personal, Self::Angelswing, Self::Prompts];
-
-    /// These are literal directory names, stable across UI language changes.
-    pub fn name(self) -> &'static str {
-        const NAMES: [&str; 3] = ["Personal", "Angelswing", "Prompts"];
-        NAMES[self as usize]
-    }
-
-    pub fn dir(self, cfg: &Config) -> PathBuf {
-        let path = cfg.quick_folders[self as usize].trim();
-        if path.is_empty() {
-            crate::desktop::pictures().unwrap_or_else(|| default_save_dir(cfg)).join("Screenshots").join(self.name())
-        } else {
-            PathBuf::from(path)
-        }
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub enum Task {
     /// Save to a specific file or directory. `None` = `auto_save_path`;
@@ -39,7 +12,6 @@ pub enum Task {
     /// Save to the Desktop folder ([`crate::desktop`]): the filename
     /// pattern and format, no daily folder, no dialog.
     SaveDesktop,
-    QuickSave(QuickFolder),
     Copy,
     /// Print `WxH+X+Y` of the selection to stdout.
     Geometry,
@@ -774,7 +746,7 @@ pub fn run_export(
                     error = true;
                 }
             },
-            Task::Save { .. } | Task::QuickSave(_) => match save_target(task, cfg) {
+            Task::Save { path, ask } => match resolve_save_path(path, *ask, cfg) {
                 Ok(p) => {
                     let target = unique_path(&p);
                     match save_image(img, &target, cfg.jpeg_quality) {
@@ -870,17 +842,6 @@ pub fn run_export(
 pub fn desktop_path(cfg: &Config, desktop: Option<PathBuf>) -> Option<PathBuf> {
     let ext = Format::from_config(cfg).ext();
     Some(desktop?.join(format!("{}.{ext}", format_filename(&cfg.filename_pattern))))
-}
-
-fn save_target(task: &Task, cfg: &Config) -> Result<PathBuf> {
-    match task {
-        Task::Save { path, ask } => resolve_save_path(path, *ask, cfg),
-        Task::QuickSave(folder) => {
-            let ext = Format::from_config(cfg).ext();
-            Ok(folder.dir(cfg).join(format!("{}.{ext}", format_filename(&cfg.filename_pattern))))
-        }
-        _ => unreachable!("only file saves have a target"),
-    }
 }
 
 /// Figure out where `Save` should write, possibly asking the user.
@@ -1029,25 +990,18 @@ mod tests {
     }
 
     #[test]
-    fn quick_save_uses_its_own_folder_format_and_collision_suffix() {
-        let root = std::env::temp_dir().join(format!("rustshot-quick-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
-        let mut cfg = Config {
-            filename_pattern: "example".into(),
-            save_dialog: true,
-            save_subfolder: true,
-            save_format: "bmp".into(),
+    fn saving_to_the_same_folder_uses_the_chosen_format_and_collision_suffix() {
+        let root = std::env::temp_dir().join(format!("rustshot-save-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let cfg = Config {
+            save_path: root.display().to_string(), save_subfolder: false,
+            filename_pattern: "example".into(), save_format: "bmp".into(),
             ..Config::default()
         };
         let img = PixBuf::from_pixel(5, 4, [41, 82, 123, 255]);
-        for folder in QuickFolder::ALL {
-            assert!(folder.dir(&cfg).ends_with(Path::new("Screenshots").join(folder.name())));
-            let dir = root.join(format!("{}.shots", folder.name()));
-            cfg.quick_folders[folder as usize] = dir.display().to_string();
-            for name in ["example.bmp", "example_1.bmp"] {
-                let res = run_export(&img, (0, 0), &[Task::QuickSave(folder)], &cfg);
-                assert_eq!(res.done, vec![Done::Saved(dir.join(name))], "{:?}", res.messages);
-                assert!(std::fs::read(dir.join(name)).unwrap().starts_with(b"BM"));
-            }
+        for name in ["example.bmp", "example_1.bmp"] {
+            let res = run_export(&img, (0, 0), &[Task::Save { path: None, ask: false }], &cfg);
+            assert_eq!(res.done, vec![Done::Saved(root.join(name))], "{:?}", res.messages);
+            assert!(std::fs::read(root.join(name)).unwrap().starts_with(b"BM"));
         }
         std::fs::remove_dir_all(root).unwrap();
     }

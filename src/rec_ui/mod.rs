@@ -42,7 +42,7 @@ use std::time::{Duration, Instant};
 /// asked (in the background, from the first call or [`warm_mp4`]) it says
 /// no. macOS: when ScreenCaptureKit loads (12.3+).
 pub fn supported() -> bool {
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, all(test, not(target_os = "macos"))))]
     {
         cfg!(any(windows, target_os = "linux"))
     }
@@ -56,7 +56,7 @@ pub fn supported() -> bool {
         // Not known yet (the probe runs, 2 s at most): no Record button yet.
         portal::screencast_status() == Some(true) && pipewire::available()
     }
-    #[cfg(all(target_os = "macos", not(test)))]
+    #[cfg(target_os = "macos")]
     {
         crate::rec::macos::available()
     }

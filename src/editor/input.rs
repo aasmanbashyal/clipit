@@ -945,10 +945,6 @@ impl Edit {
                 self.tasks = vec![Task::Save { path: None, ask: true }];
                 self.done = true;
             }
-            Act::QuickSave(folder) => {
-                self.tasks = vec![Task::QuickSave(folder)];
-                self.done = true;
-            }
             Act::SaveDesktop => {
                 self.tasks = vec![Task::SaveDesktop];
                 self.done = true;

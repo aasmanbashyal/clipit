@@ -109,7 +109,6 @@ pub enum Act {
     SaveAs,
     /// Straight to the Desktop folder.
     SaveDesktop,
-    QuickSave(crate::export::QuickFolder),
     /// Open the capture with an app the user picks (the Save menu's
     /// "Open with…").
     OpenWith,
@@ -471,7 +470,6 @@ fn groups(inp: &Input) -> [Group; 4] {
         (Kind::Btn(Act::Palette), !inp.colors, BTN),
     ];
     let mut out = vec![
-        (Kind::Btn(Act::Copy), false, BTN),
         (Kind::Btn(Act::CopyText), false, BTN),
         (Kind::Btn(Act::Pin), false, BTN),
     ];
@@ -480,6 +478,8 @@ fn groups(inp: &Input) -> [Group; 4] {
     if !cfg!(target_os = "macos") {
         out.push((Kind::Btn(Act::Settings), false, BTN));
     }
+    out.push((Kind::Btn(Act::Save), false, BTN));
+    out.push((Kind::Btn(Act::Copy), false, BTN));
     if inp.busy {
         // Keep the same width when the CLI requested a specific export.
         out = vec![(Kind::Btn(Act::Accept), false, group_w(&out))];
@@ -571,7 +571,11 @@ pub fn layout_capture(inp: &Input, compact: bool) -> Toolbar {
         let rule_y = PAD + BTN + ROW_GAP;
         let rule = FRect { x: PAD + 4.0, y: rule_y, w: inner - 8.0, h: 1.0 };
         items.push(Item { kind: Kind::SepH, r: rule, disabled: false });
-        place_row(&gs[2..], PAD + inner - w2, rule_y + 1.0 + ROW_GAP, &mut items);
+        // Style controls on the leading edge, output on the trailing edge.
+        // The open space separates them without another vertical divider.
+        let bottom = rule_y + 1.0 + ROW_GAP;
+        place_row(&gs[2..3], PAD, bottom, &mut items);
+        place_row(&gs[3..], PAD + inner - group_w(&gs[3]), bottom, &mut items);
         (inner + 2.0 * PAD, 2.0 * BTN + 2.0 * ROW_GAP + 1.0 + 2.0 * PAD)
     };
     mirror_row(&mut items, w);
@@ -648,33 +652,14 @@ pub fn layout_capture(inp: &Input, compact: bool) -> Toolbar {
         extra.push(r);
         mode = Some(mode.map_or(r, |m| union(m, r)));
     }
-    // Keep the named destinations beside the capture modes, clear of the
-    // annotation tools. Slide the whole group left at a monitor's right edge.
-    if let Some(mut m) = mode && !inp.busy {
-        let widths = [92.0, 108.0, 88.0];
-        let gap = 6.0 * s;
-        let pad = 2.0 * s;
-        let w = widths.iter().sum::<f32>() * s + 2.0 * pad;
-        if m.w + gap + w <= area.w {
-            let shift = (m.x1() + gap + w - area.x1()).max(0.0);
-            for item in &mut items[top_start..] {
-                item.r.x -= shift;
-            }
-            for r in &mut extra {
-                r.x -= shift;
-            }
-            m.x -= shift;
-            let track = FRect { x: m.x1() + gap, y: m.y, w, h: m.h };
-            items.push(Item { kind: Kind::ModeTrack, r: track, disabled: false });
-            extra.push(track);
-            let mut x = track.x + pad;
-            for (folder, width) in crate::export::QuickFolder::ALL.into_iter().zip(widths) {
-                let r = FRect { x, y: track.y + pad, w: width * s, h: track.h - 2.0 * pad };
-                items.push(Item { kind: Kind::Btn(Act::QuickSave(folder)), r, disabled: false });
-                x += r.w;
-            }
-            mode = Some(union(m, track));
+    // Keep the lasso and mode switch together at the right display edge.
+    if let Some(group) = mode && group.x1() > area.x1() {
+        let to = FRect { x: (area.x1() - group.w).max(area.x), ..group };
+        relocate(&mut items[top_start..], group, to);
+        for surface in &mut extra {
+            surface.x += to.x - group.x;
         }
+        mode = Some(to);
     }
     if compact && let Some(group) = mode {
         let mut busy = vec![sel, bar];
@@ -717,8 +702,7 @@ fn docked_groups(inp: &Input, room: f32) -> [Group; 4] {
     let out: Group = [Act::Save, Act::SaveAs, Act::SaveDesktop, Act::Copy].into_iter().map(btn).collect();
     let mut gs = [tools, history, size, out];
     // A window too narrow for them all (the Edit window at its smallest):
-    // Save As and Save to Desktop go into Save's menu (its chevron),
-    // as the overlay's.
+    // Save As and Save to Desktop go into Save's menu (its chevron).
     if row_w(&gs) + 2.0 * DOCK_PAD > room + 0.5 {
         gs[3].splice(1..3, [(Kind::Btn(Act::SaveMenu), false, SAVE_MENU_W)]);
     }
@@ -1131,7 +1115,7 @@ mod tests {
     use super::*;
 
     const AREA: FRect = FRect { x: 0.0, y: 0.0, w: 1920.0, h: 1080.0 };
-    const BAR_W: f32 = if cfg!(target_os = "macos") { 971.0 } else { 1005.0 };
+    const BAR_W: f32 = if cfg!(target_os = "macos") { 1005.0 } else { 1039.0 };
 
     fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
         FRect { x, y, w, h }
@@ -1162,20 +1146,21 @@ mod tests {
     }
 
     #[test]
-    fn quick_save_buttons_are_visible_and_clickable_near_monitor_edges() {
+    fn capture_modes_and_lasso_fit_near_monitor_edges() {
         for x in [0.0, 950.0, 1860.0] {
             let mut input = inp(r(x, 60.0, 55.0, 55.0));
             input.record = true;
             input.freeform = Some(false);
             input.s = 1.5;
             let tb = layout(&input);
-            for folder in crate::export::QuickFolder::ALL {
-                let act = Act::QuickSave(folder);
-                let button = btn(&tb, act);
-                assert!(button.x >= AREA.x && button.x1() <= AREA.x1() && button.y >= AREA.y);
-                let p = Pt { x: cx(button), y: button.y + button.h / 2.0 };
-                assert!(tb.contains(p));
-                assert_eq!(tb.act_at(p), Some(act));
+            assert_eq!(tb.extra.len(), 2);
+            for surface in &tb.extra {
+                assert!(surface.x >= AREA.x && surface.x1() <= AREA.x1());
+            }
+            assert_eq!(tb.act_at(centre(tb.extra[1])), Some(Act::Freeform));
+            assert_eq!(btn(&tb, Act::Size(-1)).x, tb.bar.x + PAD * input.s);
+            for action in [Act::Save, Act::Copy] {
+                assert_eq!(tb.act_at(centre(btn(&tb, action))), Some(action));
             }
         }
     }
@@ -1194,8 +1179,8 @@ mod tests {
         let tb = layout(&inp(r(100.0, 100.0, 1040.0, 300.0)));
         assert!(!tb.wrapped);
         assert_eq!((tb.bar.w, tb.bar.h), (BAR_W, 44.0));
-        // The output group fits at 960 px, then wraps below the slack.
-        assert!(!layout(&inp(r(100.0, 100.0, 960.0, 300.0))).wrapped);
+        // The output group fits at 1000 px, then wraps below the slack.
+        assert!(!layout(&inp(r(100.0, 100.0, 1000.0, 300.0))).wrapped);
         assert!(layout(&inp(r(100.0, 100.0, tb.bar.w - WRAP_SLACK - 1.0, 300.0))).wrapped);
     }
 
@@ -1222,7 +1207,7 @@ mod tests {
         let tb = layout(&i);
         let numbered = btn(&tb, Act::Tool(Tool::NumberedRect));
         assert_eq!(btn(&tb, Act::Tool(Tool::Rect)).x1() + IN_GAP, numbered.x);
-        assert!(!tb.items.iter().any(|it| matches!(it.kind, Kind::Btn(Act::Save | Act::SaveMenu))));
+        assert_eq!(btn(&tb, Act::Save).x1() + IN_GAP, btn(&tb, Act::Copy).x);
         for room in [850.0, 1800.0] {
             let gs = docked_groups(&i, room);
             assert!(gs[0].iter().any(|item| item.0 == Kind::Btn(Act::Tool(Tool::NumberedRect))));
@@ -1335,12 +1320,13 @@ mod tests {
         assert_eq!(btn(&tb, Act::Undo).w, 64.0);
     }
 
-    /// Copy text sits right after Copy and acts like the other outputs.
+    /// Keep OCR beside Pin and the two image outputs together before Close.
     #[test]
-    fn copy_text_follows_copy() {
+    fn save_and_copy_are_grouped_after_the_secondary_actions() {
         let tb = layout(&inp(r(100.0, 100.0, 1040.0, 300.0)));
         let (c, t) = (btn(&tb, Act::Copy), btn(&tb, Act::CopyText));
-        assert_eq!(c.x1() + IN_GAP, t.x);
+        assert_eq!(btn(&tb, Act::Save).x1() + IN_GAP, c.x);
+        assert_eq!(c.x1() + IN_GAP, btn(&tb, Act::Exit).x);
         assert_eq!(t.x1() + IN_GAP, btn(&tb, Act::Pin).x);
         assert_eq!(tb.act_at(centre(t)), Some(Act::CopyText));
     }
@@ -1376,13 +1362,13 @@ mod tests {
         let rb = kind_at(&tb, |k| matches!(k, Kind::Rainbow(_)));
         assert!(rb.r.x > dots[9].r.x1() && rb.r.x1() <= pop.x1() - PAD + 0.01, "at the far right");
         assert_eq!(tb.act_at(centre(rb.r)), Some(Act::Wheel));
-        // A wide palette would extend past the right edge if centred.
+        // The palette follows the leading style group and clamps at the left edge.
         let wide = [C4::rgb(1, 2, 3); 12];
-        let mut i = inp(r(1700.0, 100.0, 200.0, 300.0));
+        let mut i = inp(r(0.0, 100.0, 200.0, 300.0));
         i.palette = Some(&wide);
         let tb = layout(&i);
         let pop = tb.pop.unwrap();
-        assert_eq!(pop.x1(), i.area.x1() - MARGIN, "{pop:?}");
+        assert_eq!(pop.x, i.area.x + MARGIN, "{pop:?}");
         assert!((pop.x..=pop.x1()).contains(&cx(btn(&tb, Act::Palette))));
         // Over a palette button near the edge it is clamped to the margin.
         let mut i = inp(r(1700.0, 100.0, 200.0, 300.0));
@@ -1486,14 +1472,14 @@ mod tests {
         let tb = layout(&i);
         assert_eq!(tb.bar.w, BAR_W + BTN + IN_GAP);
         let rec = btn(&tb, Act::Record);
-        assert_eq!(rec.x1() + IN_GAP, btn(&tb, Act::Copy).x, "first of the output group");
+        assert_eq!(rec.x1() + IN_GAP, btn(&tb, Act::CopyText).x, "first of the output group");
         assert_eq!(tb.act_at(centre(rec)), Some(Act::Record));
         // The busy OK mode has no Record button.
         i.busy = true;
         assert!(!layout(&i).items.iter().any(|it| it.kind == Kind::Btn(Act::Record)));
     }
 
-    /// Settings sits between Pin to screen and Close on platforms with
+    /// Settings sits between Pin to screen and Save on platforms with
     /// a Settings window. The busy OK mode has neither button.
     #[test]
     fn pin_button_follows_copy_text() {
@@ -1506,7 +1492,7 @@ mod tests {
         if !cfg!(target_os = "macos") {
             let settings = btn(&tb, Act::Settings);
             assert_eq!(pin.x1() + IN_GAP, settings.x);
-            assert_eq!(settings.x1() + IN_GAP, btn(&tb, Act::Exit).x);
+            assert_eq!(settings.x1() + IN_GAP, btn(&tb, Act::Save).x);
             assert_eq!(tb.act_at(centre(settings)), Some(Act::Settings));
         }
         i.busy = true;

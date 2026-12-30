@@ -420,7 +420,7 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                 let mode = ns_string("kCFRunLoopDefaultMode");
                 let ev: *mut c_void = msg4(
                     app,
-                    objc_sel(c"nextEventMatchingMask:untilDate:mode:dequeue:"),
+                    objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
                     u64::MAX, // NSEventMaskAny
                     deadline,
                     mode,
@@ -431,6 +431,13 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                 }
                 // The recording's control bar and the camera bubble.
                 if aux_event(ev) {
+                    continue;
+                }
+                // AppKit dispatches system-defined hotkeys and status-bar
+                // clicks when they are dequeued during the blocking wait.
+                let target: *mut c_void = msg0(ev, objc_sel(c"window"));
+                if target != window {
+                    let _: () = msg1(app, objc_sel(c"sendEvent:"), ev);
                     continue;
                 }
                 if dispatch_nsevent(ev, driver) {
@@ -516,7 +523,9 @@ fn create_window() -> *mut c_void {
         let _: () = msg1(w, objc_sel(c"setCollectionBehavior:"), COLLECT_OVERLAY);
         let _: () = msg1(w, objc_sel(c"setAcceptsMouseMovedEvents:"), 1i64);
         let _: () = msg1(w, objc_sel(c"setHasShadow:"), 0i64);
-        let bg: *mut c_void = msg0(objc_cls(c"NSColor"), objc_sel(c"blackColor"));
+        // Keep the desktop visible until the first rendered capture arrives.
+        let _: () = msg1(w, objc_sel(c"setOpaque:"), 0i8);
+        let bg: *mut c_void = msg0(objc_cls(c"NSColor"), objc_sel(c"clearColor"));
         let _: () = msg1(w, objc_sel(c"setBackgroundColor:"), bg);
         let view: *mut c_void = msg0(objc_cls(c"NSView"), objc_sel(c"alloc"));
         let view: *mut c_void = msg1(view, objc_sel(c"initWithFrame:"), CGRect::default());
@@ -525,7 +534,11 @@ fn create_window() -> *mut c_void {
             let _: () = msg0(w, objc_sel(c"release"));
             return core::ptr::null_mut();
         }
-        let _: () = msg1(view, objc_sel(c"setWantsLayer:"), 1i64);
+        // Host our own layer. An AppKit-managed backing layer can erase the
+        // frozen frame on focus changes, a resize or its first display pass.
+        let layer: *mut c_void = msg0(objc_cls(c"CALayer"), objc_sel(c"layer"));
+        let _: () = msg1(view, objc_sel(c"setLayer:"), layer);
+        let _: () = msg1(view, objc_sel(c"setWantsLayer:"), 1i8);
         let _: () = msg1(w, objc_sel(c"setContentView:"), view);
         let _: () = msg0(view, objc_sel(c"release")); // the window retains it
         w
@@ -865,7 +878,7 @@ mod window {
                         msg1(objc_cls(c"NSDate"), objc_sel(c"dateWithTimeIntervalSinceNow:"), wait);
                     let ev: *mut c_void = msg4(
                         app,
-                        objc_sel(c"nextEventMatchingMask:untilDate:mode:dequeue:"),
+                        objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
                         u64::MAX,
                         deadline,
                         ns_string("kCFRunLoopDefaultMode"),
@@ -1396,7 +1409,7 @@ fn present(window: *mut c_void, fb: &PixBuf) {
             // premultipliedLast | byteOrder32Big = RGBA bytes in memory
             // (Apple QA1708); alpha is 255 everywhere, so premultiplied
             // and straight layouts coincide.
-            0x3001,
+            crate::capture::RGBA8_BITMAP_INFO,
             provider,
             core::ptr::null(),
             true,
@@ -1418,7 +1431,7 @@ fn present(window: *mut c_void, fb: &PixBuf) {
         if !layer.is_null() {
             let tx = objc_cls(c"CATransaction");
             let _: () = msg0(tx, objc_sel(c"begin"));
-            let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 0i64);
+            let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 1i8);
             // The frame is in pixels, the layer in points.
             let k = WIN_FRAME.with(|f| f.get().3);
             let _: () = msg1(layer, objc_sel(c"setContentsScale:"), k);

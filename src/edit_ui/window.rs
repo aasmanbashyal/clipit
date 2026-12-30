@@ -273,7 +273,7 @@ impl Window {
                         self.e.perform(d);
                     }
                 }
-                Request::SaveAs | Request::SaveDesktop | Request::QuickSave(_) | Request::OpenWith | Request::Share | Request::Copy | Request::CopyText | Request::Pin => self.export(r),
+                Request::SaveAs | Request::SaveDesktop | Request::OpenWith | Request::Share | Request::Copy | Request::CopyText | Request::Pin => self.export(r),
             Request::ReadQr => self.read_qr(),
             }
         }
@@ -310,7 +310,6 @@ impl Window {
         }
         let task = match r {
             Request::SaveAs => Task::Save { path: None, ask: true },
-            Request::QuickSave(folder) => Task::QuickSave(folder),
             Request::SaveDesktop => Task::SaveDesktop,
             Request::OpenWith => Task::OpenWith,
             Request::CopyText => Task::Text,
@@ -344,7 +343,7 @@ impl Window {
             return;
         }
         let (store, id, cfg) = (self.e.store.clone(), self.e.entry.id.clone(), self.e.cfg.clone());
-        let saves = matches!(r, Request::SaveAs | Request::SaveDesktop | Request::QuickSave(_));
+        let saves = matches!(r, Request::SaveAs | Request::SaveDesktop);
         let tx = self.done.0.clone();
         crate::busy::spawn(move || {
             let res = crate::export::run_export(&img, (0, 0), std::slice::from_ref(&task), &cfg);

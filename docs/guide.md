@@ -15,7 +15,6 @@ remapped (see [configuration.md](configuration.md#remapping-editor-shortcuts)).
 - [Copy text (OCR)](#copy-text-ocr)
 - [QR codes](#qr-codes)
 - [Recording](#recording)
-- [Quick save](#quick-save)
 - [Global hotkeys](#global-hotkeys)
 - [Win+Shift+S and Print Screen (Windows)](#winshifts-and-print-screen-windows)
 - [The tray icon off (Windows)](#the-tray-icon-off-windows)
@@ -233,13 +232,16 @@ editing step (`rustshot full`) get it drawn in. Older builds skip the
 object (it hides nothing). Annotations you add later draw over it, so a
 blur or a box over the pointer covers it.
 
-The three folder buttons above the selection save to your
-[quick-save destinations](#quick-save). Use <kbd>Ctrl</kbd>+<kbd>S</kbd>
+Use <kbd>Ctrl</kbd>+<kbd>S</kbd>
 for the normal save location, <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
 for Save As, or <kbd>Ctrl</kbd>+<kbd>D</kbd> to save to Desktop.
 With an object selected, <kbd>Ctrl</kbd>+<kbd>D</kbd> duplicates it.
 
 ## Saving
+
+On macOS, the default setup selects **Numbered Rectangle** after you drag
+a region. Drag inside the selection to add numbered boxes. **Return** or
+**⌘S** saves and copies the result. **⌘C** copies it without saving.
 
 <kbd>Ctrl</kbd>+<kbd>S</kbd> (and <kbd>Enter</kbd> when no other task was
 asked for) saves without a dialog to
@@ -704,27 +706,6 @@ Limitations: one recording at a time; MJPG-only cameras are not
 supported; a selection spanning two screens on Wayland records the whole
 shared screen.
 
-## Quick save
-
-After selecting a region, click a folder button above it or press the
-corresponding shortcut. Each action saves one copy with your annotations.
-
-| Button | Default shortcut | Folder under Pictures |
-|---|---|---|
-| Personal | Alt+1 | Screenshots/Personal |
-| Angelswing | Alt+2 | Screenshots/Angelswing |
-| Prompts | Alt+3 | Screenshots/Prompts |
-
-Open **Settings › Quick save** to choose another folder or click a shortcut
-to replace it. Clear a path and click **Apply** to restore its default.
-Quick save creates the folder on first use, follows the usual filename and
-image format, skips the daily subfolder and saves without a dialog.
-The regular Save and Save As commands keep their own settings.
-
-Windows may redirect
-Pictures to OneDrive. To avoid cloud sync, choose a location outside any
-synced folder.
-
 ## Global hotkeys
 
 | Action | Default | Config key |
@@ -900,7 +881,6 @@ selection and annotations. Changes apply to the next capture.
   length, countdown, sound and microphone); on Linux also the MP4
   encoder.
 - **Camera:** the camera bubble and its background.
-- **Quick save** lets you set the three [folders and shortcuts](#quick-save).
 - **Shortcuts › Global, Recording, Overlay tools, Overlay editing,
   Overlay actions, Edit window:** the global hotkeys, the record hotkey
   with the *While recording* chords, and every editor shortcut, one

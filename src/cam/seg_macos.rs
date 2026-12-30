@@ -73,7 +73,7 @@ unsafe fn cg_image(rgba: &[u8], w: usize, h: usize) -> *mut c_void {
         }
         let space = CGColorSpaceCreateDeviceRGB();
         // As the OCR's: RGBA bytes, alpha last (255).
-        let image = CGImageCreate(w, h, 8, 32, w * 4, space, 0x3001, provider, core::ptr::null(), true, 0);
+        let image = CGImageCreate(w, h, 8, 32, w * 4, space, crate::capture::RGBA8_BITMAP_INFO, provider, core::ptr::null(), true, 0);
         CGDataProviderRelease(provider);
         if !space.is_null() {
             CGColorSpaceRelease(space);

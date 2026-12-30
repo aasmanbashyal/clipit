@@ -4,9 +4,51 @@
 
 <h1 align="center">Rustshot</h1>
 
-This is a local build of Rustshot for screenshots, annotation and recording.
-It adds three quick-save destinations, numbered rectangles and a charcoal
-dark theme. It keeps captures local and has no built-in uploader or app updater.
+Rustshot captures screenshots and records your screen. Mark up a snip with
+numbered rectangles, arrows or text, then copy it or save it locally.
+This build has no built-in uploader or app updater.
+
+On [macOS](#personal-build-on-macos), press **⌘⇧X** and drag to select an area.
+Drag again to draw a numbered rectangle. Press **Return** to save and copy
+the result or **⌘C** to copy only.
+
+![Mac capture with two numbered rectangles, step controls and the compact Save and Copy toolbar](docs/screenshots/overlay-dark.png)
+
+| Light theme with a text annotation | Video mode |
+|---|---|
+| ![Light theme](docs/screenshots/overlay-light.png) | ![Video mode panel](docs/screenshots/video-mode.png) |
+
+<sub>Rustshot rendered these screenshots on macOS using a sample window.</sub>
+
+## Personal build on macOS
+
+With Rust and the Xcode Command Line Tools installed, run
+`bash packaging/macos/bundle.sh --personal`. Move
+`dist/Rustshot Personal.app` to your Applications folder and open it.
+Keep a single installed copy. This build has its own bundle identifier
+and uses the existing Rustshot configuration.
+
+1. From Rustshot’s menu bar icon, choose **Allow Screen Recording…** if present.
+2. In System Settings → Privacy & Security → Screen & System Audio Recording,
+   enable **Rustshot Personal** and quit and reopen it if macOS asks.
+3. Press **⌘⇧X** and drag to select an area. On a new Mac installation,
+   **Numbered Rectangle** is selected automatically. Drag inside the area to
+   mark steps 1, 2, 3 and so on.
+4. Press **Return** or **⌘S** to save and copy the annotated screenshot.
+   Use **⌘C** to copy only or **Esc** to cancel.
+
+For an existing installation, check `start_tool = "numbered_rectangle"`,
+`accept_on_select = "off"` and `copy_after_capture = true` in Settings.
+To adjust shading, set `contrast_opacity` (0–255, for example 44 for a
+lightly shaded background).
+
+Screenshots check access before showing the overlay. Only the permission menu
+item requests access. On macOS 15.2 and newer, screenshots use ScreenCaptureKit.
+If you rebuild, set `MACOS_SIGN_IDENTITY` to the same installed code signing
+identity each time. Without one, the script signs ad hoc and replacing the
+binary may require a new approval. A normal restart keeps the same binary.
+
+## Features
 
 - **Under 3 MB, one file.** A single native executable with no runtime,
   no GUI toolkit and no web view. Every pixel of the overlay is drawn by
@@ -29,16 +71,6 @@ dark theme. It keeps captures local and has no built-in uploader or app updater.
   **Settings › General**. You can also set a custom accent color.
 - **In your language.** 35 languages, with right-to-left layouts for
   Arabic and Hebrew.
-
-![Rustshot's overlay in the dark theme: a selection with a rectangle and an arrow, the toolbar and the color palette](docs/screenshots/overlay-dark.png)
-
-| Light theme with a text annotation | Video mode |
-|---|---|
-| ![Light theme](docs/screenshots/overlay-light.png) | ![Video mode panel](docs/screenshots/video-mode.png) |
-
-<sub>Rendered by Rustshot's own preview tests over a sample window.</sub>
-
-## Features
 
 **Capture**
 - Region, full screen, a single monitor or a window. Hover a window to
@@ -174,9 +206,6 @@ dark theme. It keeps captures local and has no built-in uploader or app updater.
   the thumbnail into another app.
 - Pin a capture on top of every window. Zoom it, fade it and compare
   against it.
-- [Quick save](docs/guide.md#quick-save) to **Personal**, **Angelswing** or
-  **Prompts** with one click above a selection. Change the folders and
-  shortcuts in **Settings › Quick save**.
 - An optional border (any color, 1 to 8 px) around everything you copy,
   save or pin, and an optional watermark (Settings › Saving).
 - *Save at*: screen pixels, 1× (a high-DPI capture at its logical size) or
@@ -198,8 +227,8 @@ dark theme. It keeps captures local and has no built-in uploader or app updater.
   translation. Arabic and Hebrew get a right-to-left layout.
 
 **Settings and the rest**
-- A Settings window in 16 short sections that never scroll: General,
-  Capture, Overlay, Saving, Quick save, File names, History, Recording, Camera,
+- The Settings window groups controls into 15 sections covering General,
+  Capture, Overlay, Saving, File names, History, Recording, Camera,
   six Shortcuts sections (Global, Recording, Overlay
   tools, Overlay editing, Overlay actions, Edit window: one action a row)
   and About.
@@ -243,8 +272,7 @@ to put where, and `rustshot data` lists them.
    instead of <kbd>Win</kbd> on macOS and <kbd>Super</kbd> on Linux.
 3. Drag a region, or click a window.
 4. Annotate it, then press <kbd>Ctrl</kbd>+<kbd>C</kbd> to copy,
-   <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>S</kbd> to save, or
-   pick a quick-save folder above the selection. <kbd>Esc</kbd> cancels.
+   <kbd>Enter</kbd> or <kbd>Ctrl</kbd>+<kbd>S</kbd> to save. <kbd>Esc</kbd> cancels.
 
 If you launch Rustshot while it is already running, the running copy
 starts a capture, or opens Settings when its tray icon is hidden (or a
@@ -313,7 +341,6 @@ changes the default itself; to go back, pick the Snipping Tool there.
 | Spotlight / Magnify / Ruler | <kbd>S</kbd> / <kbd>Z</kbd> / <kbd>U</kbd> |
 | Stroke size − / + | <kbd>[</kbd> / <kbd>]</kbd> or the mouse wheel |
 | Copy / Save / Save As | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> / <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> |
-| Personal / Angelswing / Prompts | <kbd>Alt</kbd>+<kbd>1</kbd> / <kbd>Alt</kbd>+<kbd>2</kbd> / <kbd>Alt</kbd>+<kbd>3</kbd> |
 | Save to Desktop / Open with… / Pin | <kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>O</kbd> / <kbd>Ctrl</kbd>+<kbd>P</kbd> |
 | Share… (Windows, macOS) | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd> |
 | Copy text (OCR) / Copy color under pointer | <kbd>O</kbd> (or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd>) / <kbd>H</kbd> |
@@ -381,8 +408,8 @@ runs `rustshot screenclip <URI>` for Win+Shift+S.
 
 ## Configuration
 
-Everything is in the **Settings** window, which is easier than editing
-the file by hand. Settings are stored in `config.toml`: on Windows in
+On macOS, **Settings** opens `config.toml` in your editor. On Windows and
+Linux, use the **Settings** window. Rustshot stores the file on Windows in
 `%APPDATA%\rustshot\config.toml`, on Linux and macOS in
 `~/.config/rustshot/config.toml` (or under `$XDG_CONFIG_HOME`).
 `rustshot config` prints the path. A few common keys:
@@ -394,6 +421,7 @@ filename_pattern = "%F_%H-%M"
 capture_hotkey = "Shift+Meta+X"   # Meta = Win, Cmd or Super
 history_days = 30
 start_tool = "numbered_rectangle"
+copy_after_capture = true
 download_data = true
 ```
 
@@ -404,7 +432,7 @@ Every key, the file-name tokens and the `[shortcuts]` table are listed in
 
 Screenshots and recordings stay on your device unless you share them or
 save to a synced folder. Windows may redirect Pictures to OneDrive.
-Choose unsynced locations in **Settings › Saving** and **Settings › Quick save**
+Choose unsynced locations in **Settings › Saving**
 if you want to keep captures off cloud drives.
 
 OCR, QR codes and camera blur run locally. Rustshot can fetch verified
