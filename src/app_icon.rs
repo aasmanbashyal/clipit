@@ -1,8 +1,8 @@
-//! One capture-frame C for native app icons, tray indicators and Settings.
-//! The macOS menu-bar variant is an alpha mask tinted by AppKit.
+//! Clipit's two capture corners and point. The macOS menu bar uses just
+//! the silhouette, so AppKit can tint it on light and dark backgrounds.
 
-const MINT: [u8; 3] = [99, 255, 207];
-const RED: [u8; 3] = [255, 76, 83];
+const INK: [u8; 3] = [19, 20, 21];
+const RED: [u8; 3] = [235, 49, 61];
 
 pub fn rgba(size: u32, recording: bool) -> Vec<u8> {
     render(size, recording, false)
@@ -11,47 +11,40 @@ pub fn rgba(size: u32, recording: bool) -> Vec<u8> {
 fn render(size: u32, recording: bool, template: bool) -> Vec<u8> {
     let n = size as f32;
     let half = n * 0.5;
-    // Snap the straight strokes to whole pixels even at 16, 20 and 24 px.
-    let outer = (n * if template { 0.44 } else { 0.3125 }).round();
-    let stroke = (outer / 3.0).round().max(2.0);
-    let radius = outer * 0.5;
-    let weight = stroke * 0.5;
-    let dot = if recording { RED } else { MINT };
-    let dot_r = outer * if recording { 0.45 } else { 0.29 };
-    let coverage = |distance: f32| (0.5 - distance).clamp(0., 1.);
+    // The same 24-unit mark fills the menu item and has an 8-unit
+    // margin on the app tile. Allow a little more ink at small sizes.
+    let u = n / if template {
+        24.
+    } else if size <= 32 {
+        34.
+    } else {
+        40.
+    };
+    let arm = 9. * u;
+    let weight = (1.325 * u).max(0.85);
+    let dot = (if recording { 4.5 } else { 3.3 } * u).max(1.5);
+    let color = if recording { RED } else { INK };
+    let coverage = |d: f32| (0.5 - d).clamp(0., 1.);
     let mut out = Vec::with_capacity(size as usize * size as usize * 4);
     for row in 0..size {
-        let y = row as f32 + 0.5 - half;
         for col in 0..size {
             let x = col as f32 + 0.5 - half;
-            let length = |x: f32, y: f32| (x * x + y * y).sqrt();
-            let rounded = |straight: f32| {
-                let (u, v) = (x.abs() - straight, y.abs() - straight);
-                length(u.max(0.), v.max(0.)) + u.max(v).min(0.)
-            };
-            // On the open side measure from the nearest round end cap.
-            let distance = if x > 0. && y.abs() < radius {
-                length(x - outer + weight, y.abs() - radius)
-            } else {
-                (rounded(radius) - radius + weight).abs()
-            };
-            let frame = coverage(distance - weight);
-            let centre = coverage(length(x, y) - dot_r);
+            let y = row as f32 + 0.5 - half;
+            // Fold both corners onto a single round-ended line segment.
+            let (a, b) = if x + y <= 0. { (x.min(y), x.max(y)) } else { (-x.max(y), -x.min(y)) };
+            let corner = coverage((a + arm).hypot(b - b.clamp(-arm, -2. * u)) - weight);
+            let point = coverage(x.hypot(y) - dot);
             let px = if template {
-                [0, 0, 0, (frame.max(centre) * 255.).round() as u8]
+                [0, 0, 0, (corner.max(point) * 255.).round() as u8]
             } else {
-                let t = 2. * y / n + 1.;
-                let mix = |base: f32, c: u8| {
-                    let v = base + frame * (255. - base);
-                    (v + centre * (f32::from(c) - v)).round() as u8
+                let (dx, dy) = (x.abs() - n * 0.26, y.abs() - n * 0.26);
+                let edge = dx.max(0.).hypot(dy.max(0.)) + dx.max(dy).min(0.) - n * 0.23;
+                let tile = 250. - 23. * coverage(-edge - (n * 0.007).max(0.5));
+                let channel = |i: usize| {
+                    (tile + corner * (f32::from(INK[i]) - tile) + point * (f32::from(color[i]) - tile))
+                        .round() as u8
                 };
-                let alpha = coverage(rounded(n * 0.27) - n * 0.23);
-                [
-                    mix(46. + 5. * t, dot[0]),
-                    mix(104. - 37. * t, dot[1]),
-                    mix(244. - 35. * t, dot[2]),
-                    (alpha * 255.).round() as u8,
-                ]
+                [channel(0), channel(1), channel(2), (255. * coverage(edge)).round() as u8]
             };
             out.extend_from_slice(if px[3] == 0 { &[0; 4] } else { &px });
         }
@@ -75,11 +68,25 @@ mod tests {
                 let px = |x, y| &b[((y * n + x) * 4) as usize..][..4];
                 assert_eq!(b.len(), (n * n * 4) as usize);
                 assert_eq!(px(0, 0)[3], 0);
-                assert_eq!(px(c, c)[..3], if recording { RED } else { MINT });
-                assert_eq!(px(c, (n as f32 * 0.2).round() as u32), [255; 4]);
-                assert!(px(n - 3, c)[0] < 100, "open right side at {n}");
+                assert_eq!(px(c, c)[..3], if recording { RED } else { INK });
+                let k = (n as f32 * if n <= 32 { 0.235 } else { 0.275 }) as u32;
+                assert!(px(k, k)[0] < 100, "upper left at {n}");
+                assert_eq!(px(k, k), px(n - 1 - k, n - 1 - k));
+                assert!(px(n - 1 - k, k)[0] > 230, "open upper right at {n}");
             }
         }
+    }
+
+    #[test]
+    fn menu_template_has_no_tile() {
+        let mask = render(36, false, true);
+        let alpha = |x: usize, y: usize| mask[4 * (36 * y + x) + 3];
+        assert_eq!(alpha(4, 4), 255);
+        assert_eq!(alpha(31, 31), 255);
+        assert_eq!(alpha(18, 18), 255);
+        assert_eq!(alpha(4, 31), 0);
+        assert_eq!(alpha(31, 4), 0);
+        assert!(mask.chunks_exact(4).all(|p| p[..3] == [0; 3]));
     }
 
     /// ExtractIcon clients (including Task Manager) need bottom-up,
@@ -119,7 +126,8 @@ mod tests {
         }
         let msix = dir.join("msix");
         for n in [16, 24, 32, 48, 256] {
-            fs::write(msix.join(format!("Square44x44Logo.targetsize-{n}_altform-unplated.png")), png(n)).unwrap();
+            fs::write(msix.join(format!("Square44x44Logo.targetsize-{n}_altform-unplated.png")), png(n))
+                .unwrap();
         }
         for (name, n) in [("Square44x44Logo", 44), ("Square150x150Logo", 150), ("StoreLogo", 50)] {
             fs::write(msix.join(format!("{name}.png")), png(n)).unwrap();
