@@ -242,7 +242,7 @@ Check 'nsis: Apps & features entry' ([bool]$un) "version=$($un.DisplayVersion)"
 $newVersion = if ($setup.Name -match 'clipit-(\d+\.\d+\.\d+)-setup') { $Matches[1] } else { '?' }
 UninstKeyChecks 'nsis:' $inst $newVersion
 $vi = (Get-Item $exe).VersionInfo
-Check 'exe: version resource' ($vi.FileDescription -eq 'Clipit (local build)') "$($vi.FileDescription) $($vi.ProductVersion) $($vi.CompanyName)"
+Check 'exe: version resource' ($vi.FileDescription -eq 'Clipit') "$($vi.FileDescription) $($vi.ProductVersion) $($vi.CompanyName)"
 [System.Drawing.Icon]::ExtractAssociatedIcon($exe).ToBitmap().Save("$out\exe-icon.png")
 Check 'exe: icon extracted to out\exe-icon.png' (Test-Path "$out\exe-icon.png")
 

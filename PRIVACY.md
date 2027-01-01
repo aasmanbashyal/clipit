@@ -1,4 +1,4 @@
-# Clipit privacy for this local build
+# Clipit privacy and network access
 
 - Clipit saves screenshots and recordings locally. It has no built-in
   upload service, automatic app update checks or telemetry. When Clipit

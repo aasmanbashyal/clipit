@@ -4,8 +4,9 @@ base: core24
 adopt-info: clipit
 summary: Screenshots, editing and video capture
 description: |
-  Tiny yet powerful, beautiful, open-source and cross-platform tool for screenshots, editing and video capture.
-  Clipit captures a region, a window or the whole screen, lets you annotate it (arrows, shapes, text, callouts, blur, numbered tags and more), and copies, saves, pins or uploads it. It also records the screen to MP4 or GIF with sound, microphone and a camera bubble, keeps a history of captures you can re-edit, and recognises text (OCR). One small native binary, no runtime.
+  Clipit captures a region, window or screen. Add arrows, blur details or
+  mark a sequence with numbered rectangles, then copy, save or pin the image.
+  Record MP4 or GIF, copy text with OCR and edit captures from local history.
 grade: stable
 confinement: strict
 license: Apache-2.0

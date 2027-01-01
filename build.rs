@@ -64,11 +64,13 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Clipit (local build)"
+      VALUE "FileDescription", "Clipit"
       VALUE "FileVersion", "{ver}"
       VALUE "InternalName", "clipit"
       VALUE "OriginalFilename", "clipit.exe"
       VALUE "ProductName", "Clipit"
+      VALUE "CompanyName", "Aasman Bashyal"
+      VALUE "LegalCopyright", "© 2027 Aasman Bashyal. Based on Rustshot © 2026 PowerNapps."
       VALUE "ProductVersion", "{ver}"
     END
   END

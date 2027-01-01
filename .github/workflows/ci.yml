@@ -152,18 +152,49 @@ jobs:
           size=$(stat -c %s target/release/clipit)
           echo "Linux release exe: $size bytes"
           echo "::notice title=Linux exe size::$size bytes"
-      - name: Package (tarball, deb, AppImage)
+      - name: Package (tarball, AppImage)
         run: |
           bash packaging/linux/package.sh
-          bash packaging/linux/deb.sh
           bash packaging/linux/appimage.sh
       - uses: actions/upload-artifact@v4
         with:
           name: clipit-linux
           path: |
             dist/*.tar.gz
-            dist/*.deb
             dist/*.AppImage
+
+  # Build on glibc 2.35 so the DEB also runs on Debian 12 and Ubuntu
+  # 22.04. The newer runner otherwise links against newer libc symbols.
+  deb:
+    runs-on: ubuntu-latest
+    container: ubuntu:22.04
+    steps:
+      - name: Install build and smoke test dependencies
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential ca-certificates curl file git libx11-dev libxrandr-dev \
+            libxext-dev libxfixes-dev desktop-file-utils xvfb xauth
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and test the installed DEB
+        shell: bash
+        run: |
+          cargo build --locked --release
+          bash packaging/linux/deb.sh
+          dpkg-deb --info dist/*.deb
+          dpkg --path-include='/usr/share/doc/clipit-capture/*' -i dist/*.deb
+          cmp NOTICE /usr/share/doc/clipit-capture/NOTICE
+          desktop-file-validate /usr/share/applications/io.github.aasmanbashyal.clipit.desktop
+          grep -Fx 'Exec=clipit-capture daemon' /usr/share/applications/io.github.aasmanbashyal.clipit.desktop
+          test "$(clipit-capture --version)" = "Clipit $(dpkg-deb -f dist/*.deb Version)"
+          xvfb-run -a clipit-capture full --raw > /tmp/clipit.png
+          file /tmp/clipit.png | grep -F 'PNG image data'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clipit-deb
+          path: dist/*.deb
+          if-no-files-found: error
 
   # Wayland: headless sway, xdg-desktop-portal-wlr (no chooser) and PipeWire
   # in the Docker harness (tests/linux): a ScreenCast session through
@@ -378,6 +409,18 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           $v = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
           & "${env:ProgramFiles(x86)}\NSIS\makensis.exe" /DPRODUCT_VERSION=$v packaging\installer.nsi
+      - name: Test the installed Windows app
+        run: |
+          $setup = Get-Item dist\*-setup.exe
+          $root = Join-Path $env:RUNNER_TEMP 'Clipit setup test'
+          $install = Start-Process $setup.FullName -ArgumentList "/S /D=$root" -Wait -PassThru
+          if ($install.ExitCode) { throw "Installer exited with $($install.ExitCode)" }
+          $binary = Get-Item "$root\clipit.exe"
+          if ($binary.VersionInfo.ProductVersion -ne $setup.VersionInfo.ProductVersion) { throw 'Version mismatch' }
+          foreach ($file in 'clipit.exe', 'LICENSE', 'NOTICE', 'THIRD_PARTY_NOTICES.md') {
+            $original = if ($file -eq 'clipit.exe') { 'target\release\clipit.exe' } else { $file }
+            if ((Get-FileHash "$root\$file").Hash -ne (Get-FileHash $original).Hash) { throw "Installed $file differs" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: clipit-windows-x86_64

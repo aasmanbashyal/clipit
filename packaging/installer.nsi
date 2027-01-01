@@ -3,7 +3,7 @@
 ; Output: dist\clipit-<version>-setup.exe
 ; A silent install can optionally restart the tray app with /S /RELAUNCH.
 !ifndef PRODUCT_VERSION
-  !define PRODUCT_VERSION "0.6.7"
+  !define PRODUCT_VERSION "0.7.0"
 !endif
 !define PRODUCT_NAME "clipit"
 !define PRODUCT_DISPLAY "Clipit"
@@ -22,6 +22,12 @@ Name "${PRODUCT_DISPLAY} ${PRODUCT_VERSION}"
 Icon "icons\clipit.ico"
 UninstallIcon "icons\clipit.ico"
 BrandingText "${PRODUCT_DISPLAY} ${PRODUCT_VERSION}"
+VIProductVersion "${PRODUCT_VERSION}.0"
+VIAddVersionKey "ProductName" "${PRODUCT_DISPLAY}"
+VIAddVersionKey "ProductVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey "FileVersion" "${PRODUCT_VERSION}"
+VIAddVersionKey "FileDescription" "${PRODUCT_DISPLAY} Setup"
+VIAddVersionKey "LegalCopyright" "Copyright 2027 Aasman Bashyal. Based on Rustshot by PowerNapps."
 OutFile "..\dist\${PRODUCT_NAME}-${PRODUCT_VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\${PRODUCT_NAME}"
 InstallDirRegKey HKCU "Software\${PRODUCT_NAME}" "InstallDir"

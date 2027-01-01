@@ -909,7 +909,7 @@ annotations. Changes apply to the next capture.
   with the *While recording* chords, and every editor shortcut, one
   action a row (the tools by their toolbar names; two columns where the
   rows are slim).
-- **About** shows the version and local build label.
+- **About** shows the version and build information.
 
 Every section fits the window; nothing scrolls.
 
@@ -942,7 +942,9 @@ working while it is open.
   screenshots: Keep as captured* (`hdr_screenshots = "keep"`) turns it off
   for screenshots and recordings. SDR monitors are never affected; Linux
   and macOS hand over SDR pixels, so there is nothing to do there.
-- **Linux:** X11 sessions get every feature. In a Wayland session the
+- **Linux:** The DEB installs the command as `clipit-capture`. Use that
+  name in place of `clipit` in the command examples in this guide.
+  X11 sessions get every feature. In a Wayland session the
   overlay runs through XWayland and the screen comes from the
   xdg-desktop-portal (Screenshot and ScreenCast); window snapping is off
   there. The global hotkeys are X11 key grabs, which a Wayland compositor

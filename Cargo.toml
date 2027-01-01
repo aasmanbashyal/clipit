@@ -1,7 +1,7 @@
 [package]
 name = "clipit"
 repository = "https://github.com/aasmanbashyal/clipit"
-version = "0.6.7"
+version = "0.7.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "Screen capture, annotation and recording for Windows, macOS and Linux"

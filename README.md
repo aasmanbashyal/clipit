@@ -1,95 +1,101 @@
-<p align="center"><img src="packaging/icons/clipit-128.png" alt="" width="96" height="96"></p>
+<p align="center">
+  <img src="packaging/icons/clipit-128.png" width="84" height="84" alt="">
+</p>
 <h1 align="center">Clipit</h1>
+<p align="center">
+  Capture a screenshot, mark the steps, or record a walkthrough.<br>
+  A native Rust app for macOS, Windows, and Linux.
+</p>
+<p align="center">
+  <strong><a href="https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-macos-universal.dmg">macOS · DMG</a></strong>
+  &nbsp; · &nbsp;
+  <strong><a href="https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-setup.exe">Windows · EXE</a></strong>
+  &nbsp; · &nbsp;
+  <strong><a href="https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-amd64.deb">Debian / Ubuntu · DEB</a></strong>
+</p>
+<p align="center">
+  <a href="https://github.com/aasmanbashyal/clipit/releases/latest">Latest release</a> ·
+  <a href="docs/guide.md">User guide</a> ·
+  <a href="docs/configuration.md">Configuration</a> ·
+  <a href="PRIVACY.md">Privacy</a>
+</p>
 
-Select part of your screen, draw numbered steps, then copy or save the result.
-Clipit is a native Rust app for macOS, Windows and Linux, based on
-[Rustshot by PowerNapps](https://github.com/nappsllc/rustshot).
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overlay-dark.png">
+  <img alt="Clipit highlighting a trip title and Save trip button with numbered rectangles, with annotation tools on the right" src="docs/screenshots/overlay-light.png" width="100%">
+</picture>
 
-![Clipit’s right-side tools and two numbered annotations on a sample window](docs/screenshots/overlay-dark.png)
+## Install Clipit 0.7.0
 
-## On your Mac
-
-Install the Xcode Command Line Tools and a current stable Rust toolchain.
-From the repository root, build a signed app for this Mac.
-
-```sh
-bash packaging/macos/bundle.sh --personal
-```
-
-1. Quit Rustshot so it releases its shortcuts. Move `dist/Clipit.app` to
-   Applications and open it.
-2. Press **⌘⇧X**. If macOS asks for access, enable Clipit in
-   **System Settings → Privacy & Security → Screen & System Audio Recording**.
-   Choose **Quit & Reopen**, then press **⌘⇧X** again. The menu bar’s
-   **Allow Screen Recording…** command opens the permission settings if needed.
-3. Drag to select an area. Drag inside it to number steps.
-   Open **…** on the right for more tools. Click the sliders to pick a badge
-   size with **S**, **M** or **L**.
-4. Press **Return** or **⌘S** to save and copy, **⌘C** to copy only, or **Esc**
-   to cancel.
-
-Right-click to open the color ring. Drag toward a color and release to apply
-it, or click the center **+** for a custom color, opacity and eyedropper.
-The checkmark shows the current color. Arrow keys preview colors, Return
-applies one, and Esc closes the ring.
-
-These are the defaults on a new Mac installation. To get the same behavior
-with existing preferences, set `start_tool = "numbered_rectangle"`,
-`accept_on_select = "off"` and `copy_after_capture = true` in Settings.
-
-The app has its own bundle identifier, `io.github.aasmanbashyal.clipit`.
-Local builds use ad hoc signing unless you set `MACOS_SIGN_IDENTITY`.
-A new build may need permission again.
-
-## Capture and edit
-
-| Action | macOS | Windows / Linux |
+| Platform | Download | Installation |
 | --- | --- | --- |
-| Select a region | ⌘⇧X | Win / Super + Shift + X |
-| Capture a window | ⌘⇧E | Win / Super + Shift + E |
-| Save the full screen | ⌘⇧F | Win / Super + Shift + F |
-| Copy text with OCR | ⌘⇧Z | Win / Super + Shift + Z |
-| Start or stop recording | ⌘⇧G | Win / Super + Shift + G |
+| macOS 11+ · Apple Silicon and Intel | [Universal DMG][mac] | Open the disk image, drag Clipit to Applications, then launch it from there. |
+| Windows 10 or 11 · x64 | [Installer EXE][win] · [Portable ZIP][portable] | Run the installer or extract the ZIP and open `clipit.exe`. |
+| Debian 12+ or Ubuntu 22.04+ · amd64 | [DEB package][deb] | In the download folder, run `sudo apt install ./clipit-0.7.0-amd64.deb`. Launch Clipit from Applications or run `clipit-capture`. |
 
-- Annotate with arrows, shapes, text and numbered rectangles. Blur or
-  pixelate sensitive areas, read QR codes, or pin a snip above other windows.
-- Record MP4 or GIF, with optional microphone, camera and input indicators.
-- See the [user guide](docs/guide.md) for [recording options](docs/guide.md#recording),
-  [editing](docs/guide.md#annotating) and [platform differences](docs/guide.md#platform-notes).
-  The separate History, Edit, launcher and QR creation windows and scrolling
-  capture are unavailable on macOS.
-  Capture history can be listed with `clipit history --list`.
+[Release notes][release] · [SHA-256 checksums][sums]
 
-## Settings and privacy
+The Mac build has an ad hoc signature and has not been notarized by Apple.
+The Windows executables are unsigned. Both systems may show a warning on first launch.
+See [Apple’s guide to opening downloaded apps](https://support.apple.com/en-us/102445).
 
-Open **Settings…** from the menu bar or tray to change the theme, accent
-and shortcuts. **Open config file** opens the underlying TOML file. On Mac,
-click **×** at the upper left of a pin to remove it, or choose **Close all
-pins** in the menu bar.
+**On your Mac**, press <kbd>⌘</kbd> + <kbd>⇧</kbd> + <kbd>X</kbd> to start a capture.
+When prompted, enable Clipit in **System Settings → Privacy & Security → Screen & System Audio Recording**.
+Choose **Quit & Reopen**. You can return to this setting from **Allow Screen Recording…** in the menu bar.
+Recording requires macOS 12.3 or later, and system audio requires macOS 13 or later.
 
-Clipit saves locally. It has no telemetry, built-in uploader or app updater.
-**History keeps an unredacted original** alongside annotations by default.
-Set `history = false` to stop retaining future captures.
+**Moving from Rustshot?** Quit Rustshot to free its shortcuts. On first launch, Clipit can import your existing preferences.
+It leaves the original files and history in place and skips retired upload credentials.
 
-On first use, Clipit imports a valid Rustshot configuration if Clipit has
-none. It skips retired upload credentials and leaves the original file,
-screenshots and history in place. Clipit starts a separate history. Use
-`clipit config` to locate your settings and `clipit config --check` to
-validate them. See the [configuration reference](docs/configuration.md).
+## Make your first capture
 
-Optional translations and the camera blur model come from
-[Rustshot v0.6.7](https://github.com/nappsllc/rustshot/releases/tag/v0.6.7).
-Clipit verifies each download against the hash built into the app.
-Set `download_data = false` to disable those downloads, or point
-`CLIPIT_DATA_DIR` at this checkout’s `assets` folder to use the included files.
-See [privacy and network access](PRIVACY.md) for details, including
-the optional Linux video encoder.
+1. **Select** a region by dragging, or click a window when window snapping is available.
+2. **Annotate** with the tools on the right. Choose the numbered rectangle and draw a box around each step.
+   Use the sliders for **S**, **M**, or **L** badges. Right-click to choose a color, or select **+** for the eyedropper and opacity controls.
+3. **Copy** with <kbd>⌘</kbd> + <kbd>C</kbd> on macOS or <kbd>Ctrl</kbd> + <kbd>C</kbd> on Windows and Linux.
+   Press <kbd>Enter</kbd> to save or <kbd>Esc</kbd> to cancel.
 
-## Build and test
+Pin a screenshot above other windows to keep a reference in view. On macOS, use **×** on the pin to dismiss it or choose **Close all pins** in the menu bar.
 
-Use stable Rust with MSVC on Windows. On Debian or Ubuntu, install
-`libx11-dev libxrandr-dev libxext-dev libxfixes-dev`. Linux OCR uses
-Tesseract. Wayland capture uses XWayland and the desktop portal.
+<details>
+<summary><strong>Record a walkthrough</strong></summary>
+
+Choose the video camera in the capture toolbar to keep your selection and switch to recording.
+Pick a screen, window, or region where supported. Record an MP4 with optional microphone,
+system audio, and camera, or make a silent GIF. [Recording options](docs/guide.md#recording)
+
+![Clipit recording controls for source, camera, audio, output format, and countdown](docs/screenshots/video-mode.png)
+
+</details>
+
+## Keyboard shortcuts
+
+| Action | macOS | Windows | Linux |
+| --- | --- | --- | --- |
+| Select a region | ⌘ ⇧ X | Win + Shift + X | Super + Shift + X |
+| Select a window | ⌘ ⇧ E | Win + Shift + E | Super + Shift + E |
+| Save the full screen | ⌘ ⇧ F | Win + Shift + F | Super + Shift + F |
+| Copy text with OCR | ⌘ ⇧ Z | Win + Shift + Z | Super + Shift + Z |
+| Start or stop recording | ⌘ ⇧ G | Win + Shift + G | Super + Shift + G |
+
+Change shortcuts in **Settings** from the menu bar or system tray. On Wayland, the desktop portal handles screen capture
+and some shortcuts may depend on your compositor. Linux OCR uses Tesseract.
+See [platform support](docs/guide.md#platform-notes) for feature differences, including the separate History and Edit windows on Windows and Linux.
+
+## Privacy and storage
+
+Clipit saves captures locally and has no telemetry, built-in uploader, or automatic app updater.
+**History retains the original, unredacted screenshot by default**, even when you blur part of an export.
+Turn off History in Settings or set `history = false` to stop retaining future captures.
+
+Optional translations and the camera blur model are downloaded on demand and checked against built-in hashes.
+Set `download_data = false` to disable these downloads. See [privacy and network access](PRIVACY.md)
+for storage locations, sharing, and the optional Linux video encoder.
+
+## Build from source
+
+Use stable Rust. On macOS, install the Xcode Command Line Tools. On Windows, use the MSVC toolchain.
+On Debian or Ubuntu, install `build-essential libx11-dev libxrandr-dev libxext-dev libxfixes-dev`.
 
 ```sh
 cargo build --locked --release
@@ -97,18 +103,21 @@ cargo test --locked
 cargo clippy --locked --all-targets -- -D warnings
 ```
 
-Run `target/release/clipit` (`clipit.exe` on Windows) for the background
-app or add `--help` for the command line. For example, `clipit gui --clip`
-opens a selection and copies it on acceptance. `clipit full --raw` sends
-a PNG to standard output.
+Run `target/release/clipit --help` for command-line options. On Windows the executable is `clipit.exe`.
+On macOS, `bash packaging/macos/bundle.sh --personal` builds `dist/Clipit.app` for your Mac.
+A locally rebuilt app may need fresh screen recording permission.
 
-[Performance measurements](docs/performance.md) · [Packaging](docs/packaging.md) ·
-[Translations](docs/translating.md) · [Changes](docs/changes.md)
+[Packaging](docs/packaging.md) · [Performance measurements](docs/performance.md) · [Translations](docs/translating.md) · [Changelog](docs/changes.md)
 
-## Credits
+## Credits and license
 
-Clipit is maintained by Aasman Bashyal. The original Rustshot project is
-© 2026 PowerNapps (Denis Platonov). Both this derivative and the source
-version it builds on use the [Apache License 2.0](LICENSE).
-See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md)
-for attribution, including Inter, Lucide and MediaPipe.
+Clipit is maintained by **Aasman Bashyal** and builds on [Rustshot](https://github.com/nappsllc/rustshot)
+by **PowerNapps (Denis Platonov)**, © 2026. Both projects use the [Apache License 2.0](LICENSE).
+See [NOTICE](NOTICE) and [third-party notices](THIRD_PARTY_NOTICES.md) for attribution, including Inter, Lucide, and MediaPipe.
+
+[release]: https://github.com/aasmanbashyal/clipit/releases/tag/clipit-v0.7.0
+[mac]: https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-macos-universal.dmg
+[win]: https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-setup.exe
+[portable]: https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-windows-x86_64.zip
+[deb]: https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/clipit-0.7.0-amd64.deb
+[sums]: https://github.com/aasmanbashyal/clipit/releases/download/clipit-v0.7.0/SHA256SUMS
