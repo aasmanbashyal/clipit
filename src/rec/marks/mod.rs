@@ -667,7 +667,7 @@ impl FrameSource for Marked {
             match start_hooks(self.marks.clone()) {
                 Ok(h) => self.hooks = Some(h),
                 Err(e) => {
-                    eprintln!("rustshot: {}: {e:#}", text::UNAVAILABLE);
+                    eprintln!("clipit: {}: {e:#}", text::UNAVAILABLE);
                     *lock(&self.failed) = Some(format!("{}: {e:#}", text::UNAVAILABLE));
                 }
             }

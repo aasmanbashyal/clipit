@@ -1,7 +1,7 @@
 //! The Edit window without a window: the save flow's state machine, the
 //! files it writes (the original never), the window driven with events
 //! (tools, drawing at a zoom, zoom and pan, the list), preview PNGs of the
-//! board's states dark and light (`RUSTSHOT_PREVIEW_DIR`), and the frame
+//! board's states dark and light (`CLIPIT_PREVIEW_DIR`), and the frame
 //! time on a 4K capture.
 
 use super::window::Window;
@@ -743,19 +743,19 @@ fn preview_edit_pngs() {
 }
 
 /// The title is the file name first, so the unsaved marker attaches to
-/// it ("*2026-10-05_14-32.png — Rustshot" where the OS has no dot).
+/// it ("*2026-10-05_14-32.png — Clipit" where the OS has no dot).
 #[test]
 fn the_title_starts_with_the_file_and_marks_unsaved_changes() {
     use crate::wind::Driver;
     let (_r, mut w) = window("title", page(320, 200), objects(), DARK, 1.0);
-    assert_eq!(w.title().as_deref(), Some("2026-10-05_14-32.png \u{2014} Rustshot"));
+    assert_eq!(w.title().as_deref(), Some("2026-10-05_14-32.png \u{2014} Clipit"));
     assert!(!w.edited());
     w.e.canvas.select(0, false);
     key(&mut w, crate::wind::key::DELETE, Mods::default());
     assert!(w.edited(), "an object deleted is unsaved");
     let mut t = crate::wind::Title::new(&w.title().unwrap());
     let star = if cfg!(target_os = "macos") { "" } else { "*" };
-    assert_eq!(t.set_edited(w.edited()).as_deref(), Some(format!("{star}2026-10-05_14-32.png \u{2014} Rustshot").as_str()));
+    assert_eq!(t.set_edited(w.edited()).as_deref(), Some(format!("{star}2026-10-05_14-32.png \u{2014} Clipit").as_str()));
 }
 
 /// macOS (board 12): the 44 px strip runs under the transparent title
@@ -901,14 +901,14 @@ fn edit_window_smoke() {
         return;
     }
     let _guard = crate::wind::test_window_lock();
-    // RUSTSHOT_EDIT_SMOKE_4K=1: a 4K capture (with RUSTSHOT_PERFLOG, the
+    // CLIPIT_EDIT_SMOKE_4K=1: a 4K capture (with CLIPIT_PERFLOG, the
     // paint lines say what presenting a frame costs).
-    let big = std::env::var_os("RUSTSHOT_EDIT_SMOKE_4K").is_some();
+    let big = std::env::var_os("CLIPIT_EDIT_SMOKE_4K").is_some();
     let img = if big { page(3840, 2160) } else { page(1180, 760) };
     let (_r, mut w) = window("smoke", img, objects(), DARK, 1.0);
     w.scale = None;
     let mut d = crate::wind::AutoClose::new(&mut w, if big { 3000 } else { 1000 });
-    let spec = crate::wind::WindowSpec { title: "Rustshot Edit".into(), w: W, h: H, resizable: true, min: MIN, controls: crate::wind::Controls::MinMaxClose };
+    let spec = crate::wind::WindowSpec { title: "Clipit Edit".into(), w: W, h: H, resizable: true, min: MIN, controls: crate::wind::Controls::MinMaxClose };
     crate::wind::run_window(spec, &mut d).expect("edit window");
     assert!(d.frames > 0, "drew a frame");
 }
@@ -924,7 +924,7 @@ fn effects_dialog_applies_and_previews() {
         w.image_act(ImgAct::Effects);
         let Some(ImgDialog::Effects(f)) = w.e.img_dialog.as_mut() else { panic!("the Effects dialog") };
         f.on = [true, true, true, true];
-        f.wm_text.set("Rustshot");
+        f.wm_text.set("Clipit");
         f.sides = [false, true, true, false];
         for tab in 0..4 {
             if let Some(ImgDialog::Effects(f)) = w.e.img_dialog.as_mut() {
@@ -1058,23 +1058,6 @@ fn toolbar_fits_at_the_minimum_width() {
     w.render();
     assert!(w.e.canvas.button("save-as").is_some() && w.e.canvas.button("save-desktop").is_some());
     assert!(w.e.canvas.button("chevron").is_none());
-}
-
-/// The Microsoft Store screenshot (docs/store/screenshots): the Edit
-/// window at 125 % with the Canvas dialog on Presentation (gradient,
-/// padding, rounded corners and a shadow) and its preview.
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn store_screenshot_edit() {
-    use super::image::ImgAct;
-    for lang in crate::ui::preview::store_langs() {
-        crate::i18n::with_lang(lang, || {
-            let (_r, mut w) = window(&format!("store-edit-{lang}"), page(1180, 760), objects(), LIGHT, 1.25);
-            w.image_act(ImgAct::Canvas);
-            w.render();
-            crate::ui::preview::save_lang(lang, "store-edit-presentation-light.png", w.pixels());
-        });
-    }
 }
 
 /// Pixels `x0..x1` × `y0..y1` of `img`.

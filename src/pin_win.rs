@@ -21,7 +21,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, ReleaseCapture, SetCapture, VK_CONTROL, VK_ESCAPE, VK_SHIFT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("rustshot_pin");
+const CLASS: PCWSTR = w!("clipit_pin");
 const MK_CONTROL: usize = 0x0008;
 
 struct Pin {
@@ -90,7 +90,7 @@ impl Pin {
         if v.zoom != old.zoom {
             self.origin = zoom_about(self.origin, about, old.zoom, v.zoom);
             if !self.redraw() {
-                eprintln!("rustshot: a pin at {} % does not fit in memory; kept at {} %", v.zoom, old.zoom);
+                eprintln!("clipit: a pin at {} % does not fit in memory; kept at {} %", v.zoom, old.zoom);
                 self.view = View { zoom: old.zoom, ..v };
                 self.origin = o;
                 self.show();
@@ -347,7 +347,7 @@ pub fn open(img: Arc<PixBuf>, at: (i32, i32), th: Theme) -> bool {
     let Some(hwnd) = (unsafe {
         GetModuleHandleW(None)
             .ok()
-            .and_then(|inst| CreateWindowExW(ex, CLASS, w!("Rustshot pin"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None).ok())
+            .and_then(|inst| CreateWindowExW(ex, CLASS, w!("Clipit pin"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None).ok())
     }) else {
         return false;
     };
@@ -356,7 +356,7 @@ pub fn open(img: Arc<PixBuf>, at: (i32, i32), th: Theme) -> bool {
     let cap = super::zoom_cap((w, h), super::screen_size());
     let mut pin = Pin { hwnd, img, th, s, view: View::default(), origin: at, dib: Dib::default(), px: Vec::new(), size: (0, 0), drag: None, wheel: 0, cap };
     if !pin.redraw() {
-        eprintln!("rustshot: the pin's window could not be made ({w}x{h})");
+        eprintln!("clipit: the pin's window could not be made ({w}x{h})");
         unsafe {
             let _ = DestroyWindow(hwnd);
         }

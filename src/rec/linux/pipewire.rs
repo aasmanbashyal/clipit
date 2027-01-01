@@ -1,6 +1,6 @@
 //! PipeWire video streams through `libpipewire-0.3.so.0`, loaded with
 //! `dlopen` (nothing is linked: without the library the portal paths say
-//! so and the rest of Rustshot is unaffected).
+//! so and the rest of Clipit is unaffected).
 //!
 //! One [`Stream`] per screen cast or camera: a `pw_thread_loop`, a context
 //! connected to the portal's socket (`pw_context_connect_fd`), and an input
@@ -221,7 +221,7 @@ unsafe extern "C" fn on_state(data: *mut c_void, old: c_int, state: c_int, error
     // SAFETY: `data` is the stream's `Shared`, alive while the listener is.
     let sh = unsafe { &*(data as *const Shared) };
     if matches!(state, STATE_ERROR | STATE_UNCONNECTED) {
-        eprintln!("rustshot: PipeWire stream state {old} -> {state}");
+        eprintln!("clipit: PipeWire stream state {old} -> {state}");
     }
     match state {
         STATE_ERROR => {
@@ -251,7 +251,7 @@ unsafe extern "C" fn on_param(data: *mut c_void, id: u32, param: *const u8) {
         // renegotiation, which brings a new one at once).
         let mut lost = lock(&sh.lost);
         if lock(&sh.fmt).is_some() && lost.is_none() {
-            eprintln!("rustshot: PipeWire: the stream lost its format");
+            eprintln!("clipit: PipeWire: the stream lost its format");
             *lost = Some(Instant::now());
             drop(lost);
             sh.changed.notify_all();
@@ -398,7 +398,7 @@ impl Stream {
         // SAFETY: libpipewire's documented call order; every object made
         // here is destroyed by `Drop` (or below when a step fails).
         unsafe {
-            let tl = (pw.thread_loop_new)(c"rustshot-pw".as_ptr(), core::ptr::null());
+            let tl = (pw.thread_loop_new)(c"clipit-pw".as_ptr(), core::ptr::null());
             if tl.is_null() {
                 bail!("pw_thread_loop_new failed");
             }
@@ -436,7 +436,7 @@ impl Stream {
                 bail!("cannot connect to PipeWire: {}", std::io::Error::last_os_error());
             }
             let props = std::ffi::CString::new(want.props).expect("no NUL");
-            self.stream = (pw.stream_new)(self.core, c"rustshot".as_ptr(), (pw.properties_new_string)(props.as_ptr()));
+            self.stream = (pw.stream_new)(self.core, c"clipit".as_ptr(), (pw.properties_new_string)(props.as_ptr()));
             if self.stream.is_null() {
                 bail!("pw_stream_new failed");
             }
@@ -711,7 +711,7 @@ impl ScreenSource {
                 }
             }
         }
-        eprintln!("rustshot: PipeWire {}x{} (format {}), recording {:?}", fmt.w, fmt.h, fmt.format, c);
+        eprintln!("clipit: PipeWire {}x{} (format {}), recording {:?}", fmt.w, fmt.h, fmt.format, c);
         let end = Instant::now() + FIRST_FRAME_WAIT;
         // Some compositors (xdg-desktop-portal-wlr) send a picture only
         // once something on the screen changes: a still screen sends none.
@@ -725,12 +725,12 @@ impl ScreenSource {
                 Ok(img) => match seed_picture(&img, mon, (fmt.w, fmt.h), c) {
                     Some(px) => {
                         if slot.put_first(px) {
-                            eprintln!("rustshot: the screen cast sent nothing yet; starting from a screenshot");
+                            eprintln!("clipit: the screen cast sent nothing yet; starting from a screenshot");
                         }
                     }
-                    None => eprintln!("rustshot: the screenshot does not fit the shared screen"),
+                    None => eprintln!("clipit: the screenshot does not fit the shared screen"),
                 },
-                Err(e) => eprintln!("rustshot: no screenshot to start the screen cast from: {e:#}"),
+                Err(e) => eprintln!("clipit: no screenshot to start the screen cast from: {e:#}"),
             }
         }
         if !slot.wait_first(end) {
@@ -781,7 +781,7 @@ impl FrameSource for ScreenSource {
         }
         if self.ended.is_none() {
             if let Some(e) = self.stream.error() {
-                eprintln!("rustshot: screen cast: {e}");
+                eprintln!("clipit: screen cast: {e}");
                 self.ended = Some(format!("{} (PipeWire: {e})", super::portal::SHARING_STOPPED));
             } else if self.cast.closed() {
                 self.ended = Some(super::portal::SHARING_STOPPED.into());
@@ -875,7 +875,7 @@ impl PwCam {
         if !matches!(fmt.format, pod::VF_YUY2 | pod::VF_NV12) {
             bail!("{}", crate::cam::NO_FORMAT);
         }
-        eprintln!("rustshot: camera through the portal, {}x{} (format {})", fmt.w, fmt.h, fmt.format);
+        eprintln!("clipit: camera through the portal, {}x{} (format {})", fmt.w, fmt.h, fmt.format);
         Ok(PwCam { stream, slot, size: (fmt.w, fmt.h), seen: 0, _conn: conn })
     }
 }

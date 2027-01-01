@@ -278,7 +278,7 @@ fn draw_window(img: &mut PixBuf, r: R, dark: bool) {
     }
 }
 
-/// Placeholders as a capture shows them (RUSTSHOT_PREVIEW_DIR): light
+/// Placeholders as a capture shows them (CLIPIT_PREVIEW_DIR): light
 /// and dark; a picker-sized window, a large one at 150 %, a small one,
 /// one partly under another window.
 #[test]

@@ -1,5 +1,5 @@
-//! Win+Shift+S and Print Screen open Rustshot (Windows): both launch the
-//! `ms-screenclip:` URI, and Rustshot can be offered as its handler.
+//! Win+Shift+S and Print Screen open Clipit (Windows): both launch the
+//! `ms-screenclip:` URI, and Clipit can be offered as its handler.
 //!
 //! Registration is per user (HKCU, no administrator rights), as the
 //! Default Programs model does it: a ProgID whose `shell\open\command`
@@ -7,7 +7,7 @@
 //! `ms-screenclip` for it and a `RegisteredApplications` entry pointing
 //! there. Windows keeps the user's choice of handler in a hash-protected
 //! `UserChoice` key that no app may write, so registering only makes
-//! Rustshot a candidate: the next Win+Shift+S asks which app to use (or
+//! Clipit a candidate: the next Win+Shift+S asks which app to use (or
 //! the user picks it under Settings > Apps > Default apps > "Choose
 //! defaults by link type" > MS-SCREENCLIP). Writing
 //! `HKCU\Software\Classes\ms-screenclip\shell\open\command` directly
@@ -23,10 +23,10 @@
 //! The Store (MSIX) build writes nothing: a package's registry writes are
 //! virtualised, so the shell would never see them. Its manifest declares
 //! `ms-screenclip` instead (`packaging/windows/AppxManifest.xml.in`),
-//! which makes Rustshot a candidate the same way; Windows gives the
-//! package an `AppX…` ProgID for it, and the user picks Rustshot under
+//! which makes Clipit a candidate the same way; Windows gives the
+//! package an `AppX…` ProgID for it, and the user picks Clipit under
 //! Default apps (or "Always" when Windows asks). "Turning it on" there
-//! only means showing the guide; Rustshot never changes the choice.
+//! only means showing the guide; Clipit never changes the choice.
 //!
 //! Every name is in [`Names`], so tests register a throwaway scheme.
 //! The URI parsing ([`parse_uri`]) is pure and tested everywhere.
@@ -35,7 +35,7 @@
 /// What a capture request asks for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
-    /// Rectangle (and freeform, which Rustshot draws as a rectangle).
+    /// Rectangle (and freeform, which Clipit draws as a rectangle).
     Region,
     /// Pick a window.
     Window,
@@ -118,7 +118,7 @@ pub fn parse_uri(uri: &str) -> Request {
 }
 
 /// A URI Windows launches for us, given as the first argument instead of
-/// after `screenclip` (`rustshot ms-screenclip:?...`).
+/// after `screenclip` (`clipit ms-screenclip:?...`).
 pub fn is_screenclip_uri(arg: &str) -> bool {
     arg.trim_matches('"').get(..14).is_some_and(|p| p.eq_ignore_ascii_case("ms-screenclip:"))
 }
@@ -160,9 +160,9 @@ impl Names {
     pub fn real() -> Names {
         Names {
             scheme: "ms-screenclip".into(),
-            progid: "Rustshot.ScreenClip".into(),
-            app: "Rustshot".into(),
-            app_key: r"Software\Rustshot".into(),
+            progid: "Clipit.ScreenClip".into(),
+            app: "Clipit".into(),
+            app_key: r"Software\Clipit".into(),
             package_family: package_family(),
         }
     }
@@ -233,7 +233,7 @@ pub trait RegRead {
 /// Which app Windows opens for the scheme (Win+Shift+S).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Handler {
-    /// Rustshot.
+    /// Clipit.
     Ours,
     /// Another app that is installed (the Snipping Tool, usually).
     Other { progid: String, name: String },
@@ -364,13 +364,13 @@ pub fn handler_in(r: &impl RegRead, n: &Names) -> Handler {
     Handler::Other { progid, name }
 }
 
-/// The message that says how to pick Rustshot (Windows lets no app do it).
+/// The message that says how to pick Clipit (Windows lets no app do it).
 pub const GUIDE_TITLE: crate::i18n::Key = key!("screenclip.guide.title");
 pub const GUIDE_STEPS: crate::i18n::Key = key!("screenclip.guide.steps");
-/// The Store build's steps: Default apps opens at Rustshot's own page,
+/// The Store build's steps: Default apps opens at Clipit's own page,
 /// where MS-SCREENCLIP is listed.
 pub const GUIDE_STEPS_STORE: crate::i18n::Key = key!("screenclip.guide.steps_store");
-/// The Store build, turning it off while Windows opens Rustshot: only
+/// The Store build, turning it off while Windows opens Clipit: only
 /// the user can pick another app (after "Could not change Win+Shift+S: ").
 pub const STORE_OFF: crate::i18n::Key = key!("screenclip.store_off");
 /// Said first when the choice names an app that is gone.
@@ -378,7 +378,7 @@ pub const GUIDE_BROKEN: crate::i18n::Key = key!("screenclip.guide.broken");
 pub const GUIDE_OPEN: crate::i18n::Key = key!("screenclip.guide.open");
 pub const GUIDE_LATER: crate::i18n::Key = key!("screenclip.guide.later");
 pub const GUIDE_DONT_SHOW: crate::i18n::Key = key!("screenclip.guide.dont_show");
-/// The toast once Windows uses Rustshot.
+/// The toast once Windows uses Clipit.
 pub const NOW_OURS: crate::i18n::Key = key!("screenclip.now_ours");
 
 /// The guide's body for a choice that is `broken` or not.
@@ -401,11 +401,11 @@ pub enum Tone {
 }
 
 /// The Settings row's line when the tray icon is off and Windows does not
-/// open Rustshot: no shortcut reaches Rustshot then.
+/// open Clipit: no shortcut reaches Clipit then.
 pub const NO_SHORTCUT: crate::i18n::Key = key!("screenclip.no_shortcut");
 
 /// The Settings row's line for `h`; `show_tray`: the tray icon is on
-/// (off, anything but Rustshot is [`NO_SHORTCUT`], a link to the guide).
+/// (off, anything but Clipit is [`NO_SHORTCUT`], a link to the guide).
 pub fn state_line(h: &Handler, show_tray: bool) -> (String, Tone) {
     if !show_tray && *h != Handler::Ours {
         return (NO_SHORTCUT.to_string(), Tone::Bad);
@@ -422,16 +422,16 @@ pub fn state_line(h: &Handler, show_tray: bool) -> (String, Tone) {
 /// page, where "Choose defaults by link type" is (the guide's steps).
 pub const DEFAULT_APPS_URI: &str = "ms-settings:defaultapps";
 
-/// The Store build's Default apps page: Rustshot's own (its link types,
+/// The Store build's Default apps page: Clipit's own (its link types,
 /// MS-SCREENCLIP among them), by its application user model ID.
 pub fn default_apps_uri_for(family: Option<&str>) -> String {
     match family {
-        Some(f) if !f.is_empty() => format!("{DEFAULT_APPS_URI}?registeredAUMID={f}!Rustshot"),
+        Some(f) if !f.is_empty() => format!("{DEFAULT_APPS_URI}?registeredAUMID={f}!Clipit"),
         _ => DEFAULT_APPS_URI.to_string(),
     }
 }
 
-/// Open Windows' Default apps (the Store build: at Rustshot's page); the
+/// Open Windows' Default apps (the Store build: at Clipit's page); the
 /// error when Windows did not.
 pub fn open_default_apps() -> Result<(), String> {
     #[cfg(windows)]
@@ -611,7 +611,7 @@ pub mod reg {
     pub fn register(n: &Names, exe: &Path) -> Result<(), String> {
         let exe = exe.display().to_string();
         let pk = n.progid_key();
-        set(&pk, None, "Rustshot screen capture")?;
+        set(&pk, None, "Clipit screen capture")?;
         set(&pk, Some("URL Protocol"), "")?;
         set(&n.icon_key(), None, &format!("\"{exe}\",0"))?;
         set(&n.command_key(), None, &open_command(&exe))?;
@@ -658,7 +658,7 @@ pub mod reg {
     /// Point a registration at `exe` when the executable it runs is gone
     /// (a portable exe that moved); true when it was rewritten. A
     /// registration of another exe that still exists (another copy of
-    /// Rustshot, a dev build) is left alone.
+    /// Clipit, a dev build) is left alone.
     pub fn repoint(n: &Names, exe: &Path) -> Result<bool, String> {
         if !is_registered(n) {
             return Ok(false);
@@ -680,7 +680,7 @@ pub mod reg {
     }
 }
 
-/// Win+Shift+S can open Rustshot here: Windows (the installer and
+/// Win+Shift+S can open Clipit here: Windows (the installer and
 /// portable builds register, the Store build's manifest declares it).
 pub fn available() -> bool {
     cfg!(windows)
@@ -692,10 +692,10 @@ pub fn packaged() -> bool {
 }
 
 /// The Store build: the user turned the toggle on in this process (the
-/// guide follows), while Windows does not open Rustshot yet.
+/// guide follows), while Windows does not open Clipit yet.
 static WANTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The Store build's toggle: Windows opens Rustshot, or the user asked
+/// The Store build's toggle: Windows opens Clipit, or the user asked
 /// for it here and the guide is on its way.
 pub fn store_state(ours: bool, wanted: bool) -> bool {
     ours || wanted
@@ -739,7 +739,7 @@ pub fn handler_state() -> Handler {
 /// the Settings toggle does), then "One more step to use Win+Shift+S"
 /// shows — the Settings window opens at Capture with the guide over it
 /// (or the open window shows it; nothing over it when Windows already
-/// opens Rustshot; the Store build writes nothing, its guide follows).
+/// opens Clipit; the Store build writes nothing, its guide follows).
 /// Off Windows nothing happens. `owner` is accepted for callers that have a window; the guide
 /// lives in the Settings window, so it is not used.
 pub fn show_setup_guide(owner: Option<crate::wind::Hwnd>) {
@@ -749,7 +749,7 @@ pub fn show_setup_guide(owner: Option<crate::wind::Hwnd>) {
         Some(false) => {
             if let Err(e) = set(true) {
                 let text = tr!("settings.error.screenclip", e);
-                eprintln!("rustshot: {text}");
+                eprintln!("clipit: {text}");
                 if !crate::settings_ui::notify(&text) {
                     crate::tray::notify(&text);
                 }
@@ -761,7 +761,7 @@ pub fn show_setup_guide(owner: Option<crate::wind::Hwnd>) {
     crate::settings_ui::show_guide();
 }
 
-/// At daemon start: registered, but Windows does not open Rustshot, and
+/// At daemon start: registered, but Windows does not open Clipit, and
 /// the user did not say "Don't show again" — the Settings window opens
 /// on the guide. Named (test) instances never do it.
 pub fn remind_on_start(hint: bool) {
@@ -818,7 +818,7 @@ pub fn repoint_on_start() {
         match reg::repoint(&Names::real(), &exe) {
             Ok(true) => reg::notify_shell(),
             Ok(false) => {}
-            Err(e) => eprintln!("rustshot: could not update the Win+Shift+S handler: {e}"),
+            Err(e) => eprintln!("clipit: could not update the Win+Shift+S handler: {e}"),
         }
     }
 }
@@ -871,7 +871,7 @@ mod tests {
         assert_eq!(parse_uri("ms-screenclip:?clippingMode=..%2F..%2Fx&&&=&path=C:\\x"), req(Mode::Region, 0));
         assert_eq!(parse_uri(""), req(Mode::Region, 0));
         assert_eq!(parse_uri("garbage"), req(Mode::Region, 0));
-        assert_eq!(parse_uri("rustshot-test-screenclip:?clippingMode=Window"), req(Mode::Window, 0));
+        assert_eq!(parse_uri("clipit-test-screenclip:?clippingMode=Window"), req(Mode::Window, 0));
     }
 
     #[test]
@@ -889,11 +889,11 @@ mod tests {
         assert!(is_screenclip_uri("\"MS-ScreenClip://capture/image?window\""));
         assert!(!is_screenclip_uri("ms-screenclip"));
         assert!(!is_screenclip_uri("gui"));
-        let exe = r"C:\Users\a b\AppData\Local\Programs\rustshot\rustshot.exe";
+        let exe = r"C:\Users\a b\AppData\Local\Programs\clipit\clipit.exe";
         let cmd = open_command(exe);
         assert_eq!(cmd, format!("\"{exe}\" screenclip \"%1\""));
         assert_eq!(command_exe(&cmd), Some(exe));
-        assert_eq!(command_exe(r"C:\x\rustshot.exe gui"), Some(r"C:\x\rustshot.exe"));
+        assert_eq!(command_exe(r"C:\x\clipit.exe gui"), Some(r"C:\x\clipit.exe"));
         assert_eq!(command_exe("  "), None);
         assert_eq!(command_exe("\"\" x"), None);
     }
@@ -901,8 +901,8 @@ mod tests {
     #[test]
     fn names() {
         let n = Names::real();
-        assert_eq!(n.command_key(), r"Software\Classes\Rustshot.ScreenClip\shell\open\command");
-        assert_eq!(n.url_associations(), r"Software\Rustshot\Capabilities\URLAssociations");
+        assert_eq!(n.command_key(), r"Software\Classes\Clipit.ScreenClip\shell\open\command");
+        assert_eq!(n.url_associations(), r"Software\Clipit\Capabilities\URLAssociations");
         assert_eq!(n.user_choice_root(), r"Software\Microsoft\Windows\Shell\Associations\UrlAssociations\ms-screenclip");
     }
 
@@ -978,11 +978,11 @@ mod tests {
         assert!(resolves(&r, "Var.Clip") && resolves(&r, "Bare.Clip") && resolves(&r, "Delegate.Clip"));
         // Ours with its program moved away: broken (the daemon re-points it).
         let mut ours = FakeReg::default();
-        ours.put(Root::User, &n.command_key(), None, &open_command(r"D:\Downloads\rustshot.exe"));
-        ours.choice(Some("Rustshot.ScreenClip"), None);
+        ours.put(Root::User, &n.command_key(), None, &open_command(r"D:\Downloads\clipit.exe"));
+        ours.choice(Some("Clipit.ScreenClip"), None);
         assert_eq!(handler_in(&ours, &n), Handler::Ours);
-        ours.missing.insert(r"d:\downloads\rustshot.exe".into());
-        assert_eq!(handler_in(&ours, &n), Handler::Broken { progid: "Rustshot.ScreenClip".into() });
+        ours.missing.insert(r"d:\downloads\clipit.exe".into());
+        assert_eq!(handler_in(&ours, &n), Handler::Broken { progid: "Clipit.ScreenClip".into() });
         assert!(is_absolute_windows_path(r"\\srv\share\a.exe") && !is_absolute_windows_path("a.exe"));
     }
 
@@ -1012,14 +1012,14 @@ mod tests {
         assert_eq!(handler_in(&gone, &n), Handler::Broken { progid: SNIP.into() });
         // Ours (UserChoiceLatest wins over the old UserChoice).
         let mut ours = FakeReg::default();
-        ours.put(Root::User, &n.command_key(), None, &open_command(r"C:\x\rustshot.exe"));
-        ours.choice(Some("Rustshot.ScreenClip"), Some(SNIP));
+        ours.put(Root::User, &n.command_key(), None, &open_command(r"C:\x\clipit.exe"));
+        ours.choice(Some("Clipit.ScreenClip"), Some(SNIP));
         assert_eq!(handler_in(&ours, &n), Handler::Ours);
-        assert_eq!(user_choice_in(&ours, &n).as_deref(), Some("Rustshot.ScreenClip"));
+        assert_eq!(user_choice_in(&ours, &n).as_deref(), Some("Clipit.ScreenClip"));
         // Our ProgID chosen but our keys gone: broken too.
         let mut stale = FakeReg::default();
-        stale.choice(Some("rustshot.screenclip"), None);
-        assert_eq!(handler_in(&stale, &n), Handler::Broken { progid: "rustshot.screenclip".into() });
+        stale.choice(Some("clipit.screenclip"), None);
+        assert_eq!(handler_in(&stale, &n), Handler::Broken { progid: "clipit.screenclip".into() });
         // An empty choice is no choice.
         let mut empty = FakeReg::default();
         empty.choice(Some("  "), None);
@@ -1060,27 +1060,27 @@ mod tests {
         let plain = guide_text(false);
         assert_eq!(
             plain,
-            "Windows lets only you choose which app opens Win+Shift+S.\n1. Click Open Default apps below.\n2. Scroll to the bottom and click \"Choose defaults by link type\".\n3. Find MS-SCREENCLIP and pick Rustshot."
+            "Windows lets only you choose which app opens Win+Shift+S.\n1. Click Open Default apps below.\n2. Scroll to the bottom and click \"Choose defaults by link type\".\n3. Find MS-SCREENCLIP and pick Clipit."
         );
         let broken = guide_text(true);
         assert!(broken.starts_with("Win+Shift+S is currently set to an app that is no longer installed, so Windows shows an error instead of asking.\n"));
         assert!(broken.ends_with(&plain));
         let other = Handler::Other { progid: SNIP.into(), name: "Snipping Tool".into() };
         let broken = Handler::Broken { progid: SNIP.into() };
-        assert_eq!(state_line(&Handler::Ours, true), ("Opens Rustshot".into(), Tone::Good));
+        assert_eq!(state_line(&Handler::Ours, true), ("Opens Clipit".into(), Tone::Good));
         assert_eq!(state_line(&other, true), ("Opens Snipping Tool".into(), Tone::Plain));
         assert_eq!(state_line(&broken, true), ("Set to a missing app \u{2014} click to fix".into(), Tone::Bad));
         assert_eq!(state_line(&Handler::None, true), ("Not set".into(), Tone::Plain));
-        // The tray icon off: anything but Rustshot leaves no way in.
-        let no_way = ("Set up Win+Shift+S \u{2014} otherwise Rustshot can't be opened by a shortcut".to_string(), Tone::Bad);
+        // The tray icon off: anything but Clipit leaves no way in.
+        let no_way = ("Set up Win+Shift+S \u{2014} otherwise Clipit can't be opened by a shortcut".to_string(), Tone::Bad);
         for h in [&other, &broken, &Handler::None] {
             assert_eq!(state_line(h, false), no_way);
         }
-        assert_eq!(state_line(&Handler::Ours, false), ("Opens Rustshot".into(), Tone::Good));
+        assert_eq!(state_line(&Handler::Ours, false), ("Opens Clipit".into(), Tone::Good));
     }
 
     /// The plain Default apps page, where the guide's steps apply; the
-    /// Store build's opens at Rustshot's own page.
+    /// Store build's opens at Clipit's own page.
     #[test]
     fn default_apps_page() {
         assert_eq!(DEFAULT_APPS_URI, "ms-settings:defaultapps");
@@ -1088,13 +1088,13 @@ mod tests {
         assert_eq!(default_apps_uri_for(None), "ms-settings:defaultapps");
         assert_eq!(default_apps_uri_for(Some("")), "ms-settings:defaultapps");
         assert_eq!(
-            default_apps_uri_for(Some("PowerNapps.Rustshot_abc123")),
-            "ms-settings:defaultapps?registeredAUMID=PowerNapps.Rustshot_abc123!Rustshot"
+            default_apps_uri_for(Some("AasmanBashyal.Clipit_abc123")),
+            "ms-settings:defaultapps?registeredAUMID=AasmanBashyal.Clipit_abc123!Clipit"
         );
         let store = guide_text_for(false, true);
         assert_eq!(
             store,
-            "Windows lets only you choose which app opens Win+Shift+S.\n1. Click Open Default apps below.\n2. Find MS-SCREENCLIP and pick Rustshot."
+            "Windows lets only you choose which app opens Win+Shift+S.\n1. Click Open Default apps below.\n2. Find MS-SCREENCLIP and pick Clipit."
         );
         let broken = guide_text_for(true, true);
         assert!(broken.ends_with(&store) && broken.starts_with(GUIDE_BROKEN.get()));
@@ -1107,27 +1107,27 @@ mod tests {
     #[test]
     fn store_package_progid_is_ours() {
         const OURS: &str = "AppXkdj1ct8fvv4xwhpxxfebykhn4czaktxv";
-        let fam = "nappsllc.rustshot.dev_3685br7djnvvc";
+        let fam = "aasmanbashyal.clipit.dev_3685br7djnvvc";
         let n = Names { package_family: Some(fam.into()), ..Names::real() };
         let mut r = FakeReg::default();
         let app = format!(r"Software\Classes\{OURS}\Application");
-        r.put(Root::User, &app, Some("AppUserModelID"), &format!("{fam}!Rustshot"));
-        r.put(Root::User, &app, Some("ApplicationName"), "Rustshot");
-        r.put(Root::Classes, &format!(r"{OURS}\Application"), Some("AppUserModelID"), &format!("{fam}!Rustshot"));
+        r.put(Root::User, &app, Some("AppUserModelID"), &format!("{fam}!Clipit"));
+        r.put(Root::User, &app, Some("ApplicationName"), "Clipit");
+        r.put(Root::Classes, &format!(r"{OURS}\Application"), Some("AppUserModelID"), &format!("{fam}!Clipit"));
         snipping_tool(&mut r);
         // Nothing chosen: Windows asks (the "Select an app" picker).
         assert_eq!(handler_in(&r, &n), Handler::None);
         r.choice(Some(OURS), None);
         assert_eq!(handler_in(&r, &n), Handler::Ours);
         assert!(is_package_progid(&r, &OURS.to_ascii_lowercase(), &fam.to_ascii_uppercase()), "case-insensitive");
-        // Unpackaged (no family) it is just another app named Rustshot.
+        // Unpackaged (no family) it is just another app named Clipit.
         let plain = Names { package_family: None, ..Names::real() };
-        assert_eq!(handler_in(&r, &plain), Handler::Other { progid: OURS.into(), name: "Rustshot".into() });
+        assert_eq!(handler_in(&r, &plain), Handler::Other { progid: OURS.into(), name: "Clipit".into() });
         // Another family, a prefix of ours, or not an AppX ProgID.
-        assert!(!is_package_progid(&r, OURS, "nappsllc.rustshot.dev_other"));
-        assert!(!is_package_progid(&r, OURS, "nappsllc.rustshot.dev"));
+        assert!(!is_package_progid(&r, OURS, "aasmanbashyal.clipit.dev_other"));
+        assert!(!is_package_progid(&r, OURS, "aasmanbashyal.clipit.dev"));
         assert!(!is_package_progid(&r, OURS, ""));
-        assert!(!is_package_progid(&r, "Rustshot.ScreenClip", fam));
+        assert!(!is_package_progid(&r, "Clipit.ScreenClip", fam));
         // The Snipping Tool chosen: not ours.
         r.choice(Some(SNIP), None);
         assert_eq!(handler_in(&r, &n), Handler::Other { progid: SNIP.into(), name: "Snipping Tool".into() });
@@ -1137,9 +1137,9 @@ mod tests {
         assert_eq!(handler_in(&gone, &n), Handler::Broken { progid: OURS.into() });
     }
 
-    /// The Store build's toggle: on while Windows opens Rustshot or once
+    /// The Store build's toggle: on while Windows opens Clipit or once
     /// asked for (the guide follows); off is refused while Windows opens
-    /// Rustshot (only the user can pick another app), fine otherwise.
+    /// Clipit (only the user can pick another app), fine otherwise.
     #[test]
     fn store_toggle() {
         assert!(store_state(true, false) && store_state(false, true) && store_state(true, true));
@@ -1169,10 +1169,10 @@ mod tests {
             fn new(tag: &str) -> Throwaway {
                 let id = format!("{}{tag}", std::process::id());
                 let n = Names {
-                    scheme: format!("rustshot-test-screenclip-{id}"),
-                    progid: format!("RustshotTest.ScreenClip.{id}"),
-                    app: format!("RustshotTest{id}"),
-                    app_key: format!(r"Software\RustshotTest{id}"),
+                    scheme: format!("clipit-test-screenclip-{id}"),
+                    progid: format!("ClipitTest.ScreenClip.{id}"),
+                    app: format!("ClipitTest{id}"),
+                    app_key: format!(r"Software\ClipitTest{id}"),
                     package_family: None,
                 };
                 assert_ne!(n.scheme, "ms-screenclip");
@@ -1194,16 +1194,16 @@ mod tests {
         fn register_and_unregister() {
             let t = Throwaway::new("a");
             let n = &t.0;
-            let exe = Path::new(r"C:\Program Files\rustshot\rustshot.exe");
+            let exe = Path::new(r"C:\Program Files\clipit\clipit.exe");
             assert!(!is_registered(n));
             register(n, exe).unwrap();
             assert!(is_registered(n));
-            assert_eq!(get(&n.command_key(), None).as_deref(), Some(r#""C:\Program Files\rustshot\rustshot.exe" screenclip "%1""#));
-            assert_eq!(get(&n.icon_key(), None).as_deref(), Some(r#""C:\Program Files\rustshot\rustshot.exe",0"#));
+            assert_eq!(get(&n.command_key(), None).as_deref(), Some(r#""C:\Program Files\clipit\clipit.exe" screenclip "%1""#));
+            assert_eq!(get(&n.icon_key(), None).as_deref(), Some(r#""C:\Program Files\clipit\clipit.exe",0"#));
             assert_eq!(get(&n.progid_key(), Some("URL Protocol")).as_deref(), Some(""));
             assert_eq!(get(&n.capabilities(), Some("ApplicationName")).as_deref(), Some(n.app.as_str()));
             assert_eq!(get(REGISTERED_APPS, Some(&n.app)), Some(n.capabilities()));
-            assert_eq!(registered_exe(n).as_deref(), Some(r"C:\Program Files\rustshot\rustshot.exe"));
+            assert_eq!(registered_exe(n).as_deref(), Some(r"C:\Program Files\clipit\clipit.exe"));
             assert!(!is_default(n));
             // Twice is the same.
             register(n, exe).unwrap();
@@ -1223,10 +1223,10 @@ mod tests {
             let t = Throwaway::new("b");
             let n = &t.0;
             set(REGISTERED_APPS, Some(&n.app), r"Software\Other\Capabilities").unwrap();
-            register(n, Path::new(r"C:\x\rustshot.exe")).unwrap();
+            register(n, Path::new(r"C:\x\clipit.exe")).unwrap();
             assert!(is_registered(n));
             // A second register does not back up our own value.
-            register(n, Path::new(r"C:\x\rustshot.exe")).unwrap();
+            register(n, Path::new(r"C:\x\clipit.exe")).unwrap();
             unregister(n).unwrap();
             assert_eq!(get(REGISTERED_APPS, Some(&n.app)).as_deref(), Some(r"Software\Other\Capabilities"));
             assert!(!key_exists(&n.backup_key()));
@@ -1238,14 +1238,14 @@ mod tests {
             let t = Throwaway::new("c");
             let n = &t.0;
             let root = n.user_choice_root();
-            register(n, Path::new(r"C:\x\rustshot.exe")).unwrap();
+            register(n, Path::new(r"C:\x\clipit.exe")).unwrap();
             set(&format!(r"{root}\UserChoice"), Some("ProgId"), &n.progid).unwrap();
             assert!(is_default(n));
             unregister(n).unwrap();
             assert!(!key_exists(&format!(r"{root}\UserChoice")));
             assert!(!is_default(n));
 
-            register(n, Path::new(r"C:\x\rustshot.exe")).unwrap();
+            register(n, Path::new(r"C:\x\clipit.exe")).unwrap();
             set(&format!(r"{root}\UserChoice"), Some("ProgId"), "AppXsomethingelse").unwrap();
             set(&format!(r"{root}\UserChoiceLatest\ProgId"), Some("ProgId"), &n.progid).unwrap();
             assert!(is_default(n), "UserChoiceLatest wins");
@@ -1263,13 +1263,13 @@ mod tests {
             let n = &t.0;
             let root = n.user_choice_root();
             assert_eq!(handler(n), Handler::None);
-            set(&format!(r"{root}\UserChoice"), Some("ProgId"), "AppXrustshotTestDefinitelyMissing0").unwrap();
-            assert_eq!(handler(n), Handler::Broken { progid: "AppXrustshotTestDefinitelyMissing0".into() });
+            set(&format!(r"{root}\UserChoice"), Some("ProgId"), "AppXclipitTestDefinitelyMissing0").unwrap();
+            assert_eq!(handler(n), Handler::Broken { progid: "AppXclipitTestDefinitelyMissing0".into() });
             register(n, &std::env::current_exe().unwrap()).unwrap();
             set(&format!(r"{root}\UserChoiceLatest\ProgId"), Some("ProgId"), &n.progid).unwrap();
             assert_eq!(handler(n), Handler::Ours);
             // Its program gone: broken.
-            register(n, Path::new(r"C:\definitely\not\here\rustshot.exe")).unwrap();
+            register(n, Path::new(r"C:\definitely\not\here\clipit.exe")).unwrap();
             assert_eq!(handler(n), Handler::Broken { progid: n.progid.clone() });
         }
 
@@ -1280,13 +1280,13 @@ mod tests {
             let n = &t.0;
             let here = std::env::current_exe().unwrap();
             assert!(!repoint(n, &here).unwrap(), "not registered");
-            let gone = Path::new(r"C:\definitely\not\here\rustshot.exe");
+            let gone = Path::new(r"C:\definitely\not\here\clipit.exe");
             register(n, gone).unwrap();
             assert!(repoint(n, &here).unwrap());
             assert_eq!(registered_exe(n).as_deref(), Some(here.display().to_string().as_str()));
             assert!(is_registered(n));
             // Registered to an exe that exists: left alone.
-            let other = std::env::temp_dir().join(format!("rustshot-test-{}-other.exe", std::process::id()));
+            let other = std::env::temp_dir().join(format!("clipit-test-{}-other.exe", std::process::id()));
             std::fs::write(&other, b"").unwrap();
             register(n, &other).unwrap();
             assert!(!repoint(n, &here).unwrap());

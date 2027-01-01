@@ -238,12 +238,12 @@ fn square(cx: f64, cy: f64, half: f64, deg: f64) -> [(f64, f64); 4] {
 
 #[test]
 fn reads_a_plain_rendered_code() {
-    let code = encode_text("Hello, Rustshot!", Ecl::M).unwrap();
+    let code = encode_text("Hello, Clipit!", Ecl::M).unwrap();
     let img = render(&code, 4, 4);
-    assert_eq!(read(&img), vec!["Hello, Rustshot!".to_string()]);
+    assert_eq!(read(&img), vec!["Hello, Clipit!".to_string()]);
     // one pixel per module, too
     let img = render(&code, 1, 4);
-    assert_eq!(read(&img), vec!["Hello, Rustshot!".to_string()]);
+    assert_eq!(read(&img), vec!["Hello, Clipit!".to_string()]);
 }
 
 #[test]

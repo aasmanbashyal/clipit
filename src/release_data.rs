@@ -23,8 +23,8 @@ pub fn download_time_limit(max: Option<u64>) -> std::time::Duration {
     std::time::Duration::from_secs(s)
 }
 
-/// The User-Agent of every request (`rustshot/<version>`).
-pub const USER_AGENT: &str = concat!("rustshot/", env!("CARGO_PKG_VERSION"));
+/// The User-Agent of every request (`clipit/<version>`).
+pub const USER_AGENT: &str = concat!("clipit/", env!("CARGO_PKG_VERSION"));
 /// Error text of a download the progress callback cancelled.
 pub const CANCELLED: &str = "cancelled";
 
@@ -34,7 +34,7 @@ fn is_clean_url(u: &str) -> bool {
     !u.chars().any(|c| c.is_control() || c.is_whitespace()) && u.len() <= 512
 }
 
-/// `u` starts with `prefix` (one of this repo's), with the owner and repo
+/// `u` starts with `prefix` (one of the upstream data repo's), with the owner and repo
 /// in any ASCII case: GitHub's are case-insensitive, and its API spells
 /// them as the repo is named (`nappsllc/Rustshot` since the rename).
 fn has_prefix(u: &str, prefix: &str) -> bool {
@@ -46,7 +46,7 @@ fn has_prefix(u: &str, prefix: &str) -> bool {
         && u[site + repo..p.len()] == p[site + repo..]
 }
 
-/// A release asset URL of this repo (the prefix in any ASCII case; no
+/// A release asset URL of the upstream data repo (the prefix in any ASCII case; no
 /// traversal, backslashes or percent-escapes after it).
 pub fn is_safe_download_url(u: &str) -> bool {
     has_prefix(u, DOWNLOAD_PREFIX)
@@ -81,7 +81,7 @@ pub fn split_https_url(u: &str) -> Option<(&str, &str)> {
 }
 
 /// Whether a download may go to (or be redirected to) `url`: an asset URL of
-/// this repo, or https on one of GitHub's asset hosts.
+/// the upstream data repo, or https on one of GitHub's asset hosts.
 pub fn is_allowed_download_hop(url: &str) -> bool {
     is_safe_download_url(url) || split_https_url(url).is_some_and(|(host, _)| is_allowed_redirect_host(host))
 }

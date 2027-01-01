@@ -151,7 +151,7 @@ mod imp {
             unsafe {
                 let r = (enc.lib.ctl)(enc.st, OPUS_SET_BITRATE_REQUEST, BITRATE);
                 if r != 0 {
-                    eprintln!("rustshot: opus: cannot set the bit rate: {}", enc.lib.error(r));
+                    eprintln!("clipit: opus: cannot set the bit rate: {}", enc.lib.error(r));
                 }
                 let mut look: i32 = 0;
                 if (enc.lib.ctl)(enc.st, OPUS_GET_LOOKAHEAD_REQUEST, &mut look as *mut i32) == 0 && (0..=u16::MAX as i32).contains(&look) {

@@ -100,7 +100,7 @@ fn reflection_mirrors_and_fades() {
 #[test]
 fn text_watermark_lands_at_its_anchor() {
     let img = PixBuf::from_pixel(400, 200, [40, 40, 40, 255]);
-    let wm = Watermark { text: Str::new("Rustshot"), anchor: 8, margin: 10, opacity: 1.0, size: 25.0, ..Default::default() };
+    let wm = Watermark { text: Str::new("Clipit"), anchor: 8, margin: 10, opacity: 1.0, size: 25.0, ..Default::default() };
     let out = apply(img.clone(), &Effects { watermark: Some(wm), ..Default::default() }, 1.0);
     assert_eq!(out.dimensions(), img.dimensions());
     let changed = |x0: u32, y0: u32, x1: u32, y1: u32| (y0..y1).any(|y| (x0..x1).any(|x| out.get_pixel(x, y) != img.get_pixel(x, y)));
@@ -119,7 +119,7 @@ fn text_watermark_lands_at_its_anchor() {
 
 #[test]
 fn image_watermark_reads_a_png_and_a_missing_file_is_nothing() {
-    let dir = std::env::temp_dir().join(format!("rustshot-wm-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-wm-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("mark.png");
     std::fs::write(&path, PixBuf::from_pixel(10, 5, [255, 0, 0, 255]).to_png().unwrap()).unwrap();
@@ -187,7 +187,7 @@ fn effects_4k(limit_ms: f64) {
 
     let img = pic(3840, 2160);
     let cases: [(&str, Effects); 5] = [
-        ("watermark", Effects { watermark: Some(Watermark { text: Str::new("Rustshot"), ..Default::default() }), ..Default::default() }),
+        ("watermark", Effects { watermark: Some(Watermark { text: Str::new("Clipit"), ..Default::default() }), ..Default::default() }),
         ("torn", Effects { torn: Some(Torn { sides: 15, ..Default::default() }), ..Default::default() }),
         ("shadow", Effects { shadow: Some(Shadow::default()), ..Default::default() }),
         ("shadow (shape)", Effects { shadow: Some(Shadow::default()), ..Default::default() }),
@@ -231,7 +231,7 @@ fn preview_pngs() {
         p
     };
     let all = [
-        ("watermark", Effects { watermark: Some(Watermark { text: Str::new("Rustshot"), color: C4::rgb(30, 30, 30), opacity: 0.8, ..Default::default() }), ..Default::default() }),
+        ("watermark", Effects { watermark: Some(Watermark { text: Str::new("Clipit"), color: C4::rgb(30, 30, 30), opacity: 0.8, ..Default::default() }), ..Default::default() }),
         ("watermark_tiled", Effects { watermark: Some(Watermark { text: Str::new("DRAFT"), tiled: true, size: 15.0, opacity: 0.4, color: C4::rgb(200, 40, 40), ..Default::default() }), ..Default::default() }),
         ("torn", Effects { torn: Some(Torn { sides: BOTTOM | RIGHT, ..Default::default() }), shadow: Some(Shadow::default()), ..Default::default() }),
         ("shadow", Effects { shadow: Some(Shadow { opacity: 0.45, ..Default::default() }), ..Default::default() }),
@@ -259,7 +259,7 @@ fn watermark_images_are_bounded() {
     assert_eq!(fit_mark((100, 50), 4000, (300, 200)), (300, 150));
     let (w, h) = fit_mark((1, u32::MAX), u32::MAX, (10, 10));
     assert!((1..=10).contains(&w) && (1..=10).contains(&h));
-    let dir = std::env::temp_dir().join(format!("rustshot-wm-cap-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-wm-cap-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // a thin, tall mark on a picture: drawn, inside it
     let tall = dir.join("tall.png");

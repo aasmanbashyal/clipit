@@ -175,11 +175,11 @@ mod tests {
     use super::*;
     use crate::ocr::Word;
 
-    /// Two lines: "Hello Rustshot world" at y 0..20, "second line" at
+    /// Two lines: "Hello Clipit world" at y 0..20, "second line" at
     /// y 30..50; words 60 px wide with 10 px gaps.
     fn doc() -> Vec<Line> {
         let l = |y: f32, ws: &[&str]| Line { words: ws.iter().enumerate().map(|(i, t)| Word { text: (*t).into(), x: i as f32 * 70.0, y, w: 60.0, h: 20.0 }).collect() };
-        vec![l(0.0, &["Hello", "Rustshot", "world"]), l(30.0, &["second", "line"])]
+        vec![l(0.0, &["Hello", "Clipit", "world"]), l(30.0, &["second", "line"])]
     }
 
     #[test]
@@ -232,12 +232,12 @@ mod tests {
     #[test]
     fn a_range_follows_reading_order_across_lines() {
         let d = doc();
-        assert_eq!(text(&d, (0, 1), (1, 0)), "Rustshot world\nsecond");
-        assert_eq!(text(&d, (1, 0), (0, 1)), "Rustshot world\nsecond", "dragged backwards");
+        assert_eq!(text(&d, (0, 1), (1, 0)), "Clipit world\nsecond");
+        assert_eq!(text(&d, (1, 0), (0, 1)), "Clipit world\nsecond", "dragged backwards");
         assert_eq!(text(&d, (0, 2), (0, 2)), "world");
         assert_eq!(count(&d, (0, 1), (1, 0)), 3);
         let (a, b) = all(&d).unwrap();
-        assert_eq!(text(&d, a, b), "Hello Rustshot world\nsecond line");
+        assert_eq!(text(&d, a, b), "Hello Clipit world\nsecond line");
         assert_eq!(text(&d, a, b), crate::ocr::join_lines(d.clone()), "Ctrl+A copies what Copy all does");
         let (a, b) = line_span(&d, 1).unwrap();
         assert_eq!(text(&d, a, b), "second line");

@@ -7,7 +7,7 @@
 //! thread that outlives them: the recording worker (`rec_ui::worker`, which
 //! opens the parts, runs the session and finishes the file before it
 //! returns) or, in the live tests, the test's own thread. A crash or kill
-//! of rustshot takes them along; parec would also die of SIGPIPE on its
+//! of clipit takes them along; parec would also die of SIGPIPE on its
 //! next write.
 //!
 //! The sound pipe is passed as fd 3 (`pipe:3` for ffmpeg) rather than as
@@ -32,7 +32,7 @@ const PR_SET_PDEATHSIG: c_int = 1;
 const SIGKILL: c_ulong = 9;
 const O_CLOEXEC: c_int = 0o2_000_000;
 const F_SETFD: c_int = 2;
-/// "No such process": the error a child reports when rustshot went away
+/// "No such process": the error a child reports when clipit went away
 /// before its death signal was armed.
 const ESRCH: i32 = 3;
 

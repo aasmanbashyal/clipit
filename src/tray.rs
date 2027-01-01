@@ -456,7 +456,7 @@ pub fn set_elapsed(d: std::time::Duration) -> bool {
     changed
 }
 
-/// The tray icon's tooltip: "Rustshot", or "Rustshot — recording 1:23"
+/// The tray icon's tooltip: "Clipit", or "Clipit — recording 1:23"
 /// while a recording runs.
 pub fn tip_text() -> String {
     match DELAY_LEFT.load(Ordering::SeqCst) {
@@ -472,7 +472,7 @@ fn delay_tip(n: u64) -> String {
 
 fn tip_for(recording: bool, secs: u64) -> String {
     match (recording, secs) {
-        (false, _) => "Rustshot".into(),
+        (false, _) => "Clipit".into(),
         (true, NO_TIME) => tr!("tray.tip.recording").into(),
         (true, s) => tr!("tray.tip.recording_time", time = crate::rec_ui::fmt_time(std::time::Duration::from_secs(s))),
     }
@@ -543,15 +543,15 @@ pub fn notify(text: &str) {
     if is_visible() {
         crate::tray_win::notify(text);
     } else {
-        eprintln!("rustshot: {text}");
+        eprintln!("clipit: {text}");
     }
     #[cfg(not(windows))]
-    eprintln!("rustshot: {text}");
+    eprintln!("clipit: {text}");
 }
 
 /// With the tray icon off nothing runs in the background: Windows (the
 /// Store build too: its manifest declares `ms-screenclip`), where
-/// Win+Shift+S / Print Screen can start Rustshot on demand. Linux and
+/// Win+Shift+S / Print Screen can start Clipit on demand. Linux and
 /// macOS keep the daemon running without an icon, its hotkeys working.
 pub fn hidden_means_no_daemon() -> bool {
     cfg!(windows) && crate::screenclip_win::available()
@@ -578,147 +578,13 @@ pub fn take_notes() -> Vec<String> {
     NOTES.with(|n| std::mem::take(&mut *n.borrow_mut()))
 }
 
-/// Tray glyph on a 16-unit grid: four rounded corner brackets (stroked) and a centre dot.
-const GLYPH_PATH: &str = "M1.5 6V3.5a2 2 0 0 1 2-2H6 M10 1.5h2.5a2 2 0 0 1 2 2V6 M14.5 10v2.5a2 2 0 0 1-2 2H10 M6 14.5H3.5a2 2 0 0 1-2-2V10";
-const GLYPH_STROKE: f32 = 1.6;
-const GLYPH_DOT_R: f32 = 2.4;
-
-/// The recording dot's color.
-pub const REC_RED: (u8, u8, u8) = (0xF0, 0x3E, 0x3E);
-const REC_DOT_R: f32 = 3.6;
-
-/// Neutral tile shared by the tray, About and the native app icons.
-const TILE_TOP: (u8, u8, u8) = (82, 82, 82);
-const TILE_BOTTOM: (u8, u8, u8) = (30, 30, 30);
-const TILE_RADIUS: f32 = 56.0 / 256.0;
-/// The glyph's box, of the tile's side: the app icon's brackets span 55%
-/// of it, the glyph's 91% of its box.
-const TILE_GLYPH: f32 = 0.6;
-
-/// The tray icon as straight-alpha RGBA, `size`x`size`: the app icon (the
-/// charcoal tile with the white glyph); with `recording` the centre dot is a
-/// larger red one. Each shape's coverage is rasterised white-on-black into
-/// an opaque scratch buffer (the rasterizer assumes an opaque destination).
-pub fn tray_icon_rgba(size: u32, recording: bool) -> Vec<u8> {
-    use crate::uifb::{C4, Fb};
-    if let Some(px) = small_icon_rgba(size, recording) {
-        return px;
-    }
-    let n = size as usize;
-    let white = C4::rgb(255, 255, 255);
-    let mask = |draw: &dyn Fn(&mut Fb)| {
-        let mut buf = [0u8, 0, 0, 255].repeat(n * n);
-        draw(&mut Fb::new(&mut buf, n));
-        buf.as_chunks::<4>().0.iter().map(|p| p[0] as f32 / 255.0).collect::<Vec<f32>>()
-    };
-    let side = size as f32;
-    let tile = mask(&|fb| fb.fill_rounded(0, 0, n as i32, n as i32, side * TILE_RADIUS, white));
-    let g = side * TILE_GLYPH;
-    let o = (side - g) / 2.0;
-    let k = g / 16.0;
-    let brackets = mask(&|fb| draw_brackets(fb, o, o, g, white));
-    let r = if recording { REC_DOT_R } else { GLYPH_DOT_R };
-    let dot = mask(&|fb| fb.fill_circle(o + 8.0 * k, o + 8.0 * k, r * k, white));
-    let dot_rgb = if recording { REC_RED } else { (255, 255, 255) };
-    let mix = |a: u8, b: u8, t: f32| a as f32 + (b as f32 - a as f32) * t;
-    let mut out = Vec::with_capacity(n * n * 4);
-    for i in 0..n * n {
-        let (x, y) = (i % n, i / n);
-        let t = (x + y) as f32 / (2 * n.max(2) - 2) as f32;
-        let base = [mix(TILE_TOP.0, TILE_BOTTOM.0, t), mix(TILE_TOP.1, TILE_BOTTOM.1, t), mix(TILE_TOP.2, TILE_BOTTOM.2, t)];
-        let (gb, gd) = (brackets[i], dot[i]);
-        let px = [(base[0], dot_rgb.0), (base[1], dot_rgb.1), (base[2], dot_rgb.2)]
-            .map(|(b, d)| ((b + (255.0 - b) * gb) * (1.0 - gd) + d as f32 * gd).round() as u8);
-        out.extend_from_slice(&[px[0], px[1], px[2], (tile[i] * 255.0).round() as u8]);
-    }
-    out
-}
-
-/// The pixel-aligned small icons (16, 20, 24 px: the title bar, the tray
-/// at 100–150%, the icon file's small frames): the anti-aliased glyph's
-/// thin strokes blur at these sizes, so the brackets are whole pixels,
-/// 2 px thick, and the dot a 2 × 2 square (a red 4 × 4 one recording).
-/// `(tile corner radius, bracket box first and last px, bracket arm)`.
-fn small_spec(size: u32) -> Option<(f32, usize, usize, usize)> {
-    match size {
-        16 => Some((3.5, 3, 12, 4)),
-        20 => Some((4.5, 4, 15, 5)),
-        24 => Some((5.5, 5, 18, 5)),
-        _ => None,
-    }
-}
-
-fn small_icon_rgba(size: u32, recording: bool) -> Option<Vec<u8>> {
-    let (r, lo, hi, arm) = small_spec(size)?;
-    const STROKE: usize = 2;
-    let n = size as usize;
-    let c = n / 2;
-    let in_bracket = |x: usize, y: usize| {
-        [(lo, true), (hi, false)].iter().any(|&(bx, right)| {
-            [(lo, true), (hi, false)].iter().any(|&(by, down)| {
-                // Distance into the corner along each axis (None: outside it).
-                let along = |v: usize, b: usize, fwd: bool| if fwd { v.checked_sub(b) } else { b.checked_sub(v) };
-                let (Some(dx), Some(dy)) = (along(x, bx, right), along(y, by, down)) else { return false };
-                (dx < arm && dy < STROKE) || (dx < STROKE && dy < arm)
-            })
-        })
-    };
-    let dot_r = if recording { 2 } else { 1 };
-    let in_dot = |x: usize, y: usize| x + dot_r >= c && x < c + dot_r && y + dot_r >= c && y < c + dot_r;
-    let mut out = Vec::with_capacity(n * n * 4);
-    for y in 0..n {
-        for x in 0..n {
-            // The tile's coverage, 4 × 4 samples a pixel.
-            let mut cov = 0u32;
-            for s in 0..16 {
-                let (px, py) = (x as f32 + (s % 4) as f32 / 4.0 + 0.125, y as f32 + (s / 4) as f32 / 4.0 + 0.125);
-                let (cx, cy) = (px.clamp(r, n as f32 - r), py.clamp(r, n as f32 - r));
-                cov += u32::from((px - cx).powi(2) + (py - cy).powi(2) <= r * r);
-            }
-            let t = (x + y) as f32 / (2 * n - 2) as f32;
-            let mix = |a: u8, b: u8, t: f32| a as f32 + (b as f32 - a as f32) * t;
-            let mut px = [mix(TILE_TOP.0, TILE_BOTTOM.0, t), mix(TILE_TOP.1, TILE_BOTTOM.1, t), mix(TILE_TOP.2, TILE_BOTTOM.2, t)];
-            let fg = if in_dot(x, y) {
-                Some((if recording { REC_RED } else { (255, 255, 255) }, 1.0))
-            } else if in_bracket(x, y) {
-                // Each bracket's outer corner pixel half-tone: a rounded corner.
-                let corner = (x == lo || x == hi) && (y == lo || y == hi);
-                Some(((255, 255, 255), if corner { 0.55 } else { 1.0 }))
-            } else {
-                None
-            };
-            if let Some((f, k)) = fg {
-                px = [mix(px[0] as u8, f.0, k), mix(px[1] as u8, f.1, k), mix(px[2] as u8, f.2, k)];
-            }
-            out.extend_from_slice(&[px[0].round() as u8, px[1].round() as u8, px[2].round() as u8, (cov * 255 / 16) as u8]);
-        }
-    }
-    Some(out)
-}
-
-/// The app icon ([`tray_icon_rgba`]) blended into `fb` with its top-left
+/// The app icon ([`crate::app_icon::rgba`]) blended into `fb` with its top-left
 /// at physical px (x, y), `size` px square.
 pub fn draw_app_icon(fb: &mut crate::uifb::Fb, x: i32, y: i32, size: u32) {
     let n = size as usize;
-    for (i, p) in tray_icon_rgba(size, false).as_chunks::<4>().0.iter().enumerate() {
+    for (i, p) in crate::app_icon::rgba(size, false).as_chunks::<4>().0.iter().enumerate() {
         if p[3] != 0 {
             fb.blend_px(x + (i % n) as i32, y + (i / n) as i32, crate::uifb::C4::new(p[0], p[1], p[2], p[3]));
-        }
-    }
-}
-
-/// The glyph's corner brackets alone (no centre dot), `size`x`size` at (x, y).
-fn draw_brackets(fb: &mut crate::uifb::Fb, x: f32, y: f32, size: f32, c: crate::uifb::C4) {
-    use crate::raster::Blend;
-    let k = size / 16.0;
-    if let Some(lines) = crate::icon_path::parse_path(GLYPH_PATH) {
-        let mut surf = fb.surf();
-        for mut line in lines {
-            for p in &mut line {
-                p.x = x + p.x * k;
-                p.y = y + p.y * k;
-            }
-            surf.stroke_polyline(&line, GLYPH_STROKE * k, c, Blend::Normal);
         }
     }
 }
@@ -730,11 +596,11 @@ mod tests {
     /// The tip says the time recorded while a recording runs.
     #[test]
     fn tip_says_the_recorded_time() {
-        assert_eq!(tip_for(false, 42), "Rustshot");
-        assert_eq!(tip_for(true, NO_TIME), "Rustshot — recording");
-        assert_eq!(tip_for(true, 0), "Rustshot — recording 0:00");
-        assert_eq!(tip_for(true, 83), "Rustshot — recording 1:23");
-        assert_eq!(tip_for(true, 3723), "Rustshot — recording 1:02:03");
+        assert_eq!(tip_for(false, 42), "Clipit");
+        assert_eq!(tip_for(true, NO_TIME), "Clipit — recording");
+        assert_eq!(tip_for(true, 0), "Clipit — recording 0:00");
+        assert_eq!(tip_for(true, 83), "Clipit — recording 1:23");
+        assert_eq!(tip_for(true, 3723), "Clipit — recording 1:02:03");
     }
 
     #[test]
@@ -911,22 +777,7 @@ mod tests {
         assert_eq!(ev(MenuItem::CaptureIn(3)), format!("Some(Launch({:?}))", crate::launcher::Plan::region_in(3)));
         assert_eq!(ev(MenuItem::CancelDelay), "Some(CancelDelay)");
         assert_eq!(ev(MenuItem::Launcher), "None");
-        assert_eq!(delay_tip(3), "Rustshot \u{2014} capturing in 3 s");
-    }
-
-    #[test]
-    fn recording_icon_has_a_red_centre() {
-        for size in [16u32, 32] {
-            let plain = tray_icon_rgba(size, false);
-            let rec = tray_icon_rgba(size, true);
-            let c = size / 2;
-            let i = ((c * size + c) * 4) as usize;
-            assert_eq!(&plain[i..i + 4], &[255, 255, 255, 255]);
-            assert_eq!(&rec[i..i + 4], &[REC_RED.0, REC_RED.1, REC_RED.2, 255]);
-            // The red recording dot extends past the smaller idle dot.
-            let off = ((c * size + c + (size as f32 * 0.11) as u32) * 4) as usize;
-            assert!(rec[off] > plain[off], "dot radius {:?} {:?}", &rec[off..off + 4], &plain[off..off + 4]);
-        }
+        assert_eq!(delay_tip(3), "Clipit \u{2014} capturing in 3 s");
     }
 
     #[test]
@@ -939,91 +790,6 @@ mod tests {
         assert_eq!(format!("{:?}", item_event(MenuItem::History(2))), "Some(History)");
         assert_eq!(MenuItem::Settings.label(), "Settings…");
         assert_eq!(MenuItem::Autostart(false).label(), "Start at login");
-        assert_eq!(MenuItem::Quit.label(), "Quit Rustshot");
-    }
-
-
-    #[test]
-    fn small_icons_are_pixel_aligned() {
-        for size in [16u32, 20, 24] {
-            let b = tray_icon_rgba(size, false);
-            let px = |x: u32, y: u32| &b[((y * size + x) * 4) as usize..][..4];
-            let c = size / 2;
-            // The dot and the brackets' straight runs are pure white, the gap between them the tile.
-            assert_eq!(px(c, c)[..3], [255, 255, 255]);
-            let (_, lo, _, _) = small_spec(size).unwrap();
-            assert_eq!(px(lo as u32 + 2, lo as u32)[..3], [255, 255, 255], "{size}");
-            let gap = px(c - 2, c - 2);
-            assert!(gap[0] < 100 && gap[..3] == [gap[0]; 3], "{size}: {gap:?}");
-            assert!(tray_icon_rgba(size, true)[((c * size + c - 2) * 4) as usize] == REC_RED.0, "{size}: larger red dot");
-        }
-    }
-
-    /// The icon file's small frames (packaging/icons/small/), from this
-    /// code: `cargo test write_small_icon_pngs -- --ignored`, then make-all.ps1.
-    #[test]
-    #[ignore = "writes packaging/icons/small/*.png"]
-    fn write_small_icon_pngs() {
-        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/icons/small");
-        std::fs::create_dir_all(&dir).unwrap();
-        for size in [16u32, 20, 24] {
-            let png = crate::pngfile::encode(size, size, crate::pngfile::Color::Rgba, &tray_icon_rgba(size, false)).unwrap();
-            std::fs::write(dir.join(format!("rustshot-{size}.png")), png).unwrap();
-        }
-    }
-
-    #[test]
-    fn icon_is_a_neutral_tile_with_a_white_glyph() {
-        for size in [16u32, 20, 24, 32] {
-            let b = tray_icon_rgba(size, false);
-            assert_eq!(b.len(), (size * size * 4) as usize);
-            let px = |x: u32, y: u32| &b[((y * size + x) * 4) as usize..][..4];
-            // The tile is opaque just inside its edge; its corners are rounded off.
-            let m = size / 2;
-            for (x, y) in [(m, 1), (1, m), (m, size - 2), (size - 2, m)] {
-                let p = px(x, y);
-                assert!(p[3] == 255 && p[..3] == [p[0]; 3] && (30..=82).contains(&p[0]), "edge {x},{y}: {p:?}");
-            }
-            for (x, y) in [(0, 0), (size - 1, 0), (0, size - 1), (size - 1, size - 1)] {
-                assert!(px(x, y)[3] < 128, "corner {x},{y}");
-            }
-            // The gradient runs from the lighter top-left to the darker bottom-right.
-            assert!(px(2, 2)[2] > px(size - 3, size - 3)[2]);
-            // A bracket's corner is white-ish.
-            let o = size as f32 * (1.0 - TILE_GLYPH) / 2.0;
-            let k = size as f32 * TILE_GLYPH / 16.0;
-            let (x, y) = ((o + 2.1 * k) as u32, (o + 2.1 * k) as u32);
-            assert!(px(x, y)[0] > 140, "bracket {x},{y}: {:?}", px(x, y));
-        }
-    }
-
-    /// Writes enlarged previews for eyeballing; run with --ignored.
-    #[test]
-    #[ignore = "writes preview PNGs to the scratchpad"]
-    fn write_glyph_previews() {
-        let dir = std::path::Path::new(
-            "C:/Users/plato/AppData/Local/Temp/claude/E--Personal-rustshot/388c4929-22ab-4934-9dbf-1b81d7818b10/scratchpad/glyph",
-        );
-        std::fs::create_dir_all(dir).unwrap();
-        for size in [16u32, 20, 24, 32] {
-            for (name, bg, rec) in [("dark", 0x20u8, false), ("light", 0xF3, false), ("dark-rec", 0x20, true), ("light-rec", 0xF3, true)] {
-                let g = tray_icon_rgba(size, rec);
-                let scale = 8u32;
-                let w = size * scale;
-                let mut img = Vec::with_capacity((w * w * 3) as usize);
-                for y in 0..w {
-                    for x in 0..w {
-                        let i = (((y / scale) * size + x / scale) * 4) as usize;
-                        let a = g[i + 3] as u32;
-                        for ch in 0..3 {
-                            let v = (g[i + ch] as u32 * a + bg as u32 * (255 - a) + 127) / 255;
-                            img.push(v as u8);
-                        }
-                    }
-                }
-                let png = crate::pngfile::encode(w, w, crate::pngfile::Color::Rgb, &img).unwrap();
-                std::fs::write(dir.join(format!("glyph_{size}_{name}.png")), png).unwrap();
-            }
-        }
+        assert_eq!(MenuItem::Quit.label(), "Quit Clipit");
     }
 }

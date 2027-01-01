@@ -492,11 +492,7 @@ mod imp {
             if self.canvas.width() == 0 || self.choice.is_some() {
                 return None;
             }
-            if self.out.dimensions() != self.canvas.dimensions() {
-                self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-            }
-            self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-            Some(&mut self.out)
+            Some(wind::cached_frame(&mut self.canvas, &mut self.out))
         }
 
         fn cursor(&self) -> Cursor {
@@ -519,16 +515,16 @@ mod imp {
         let th = crate::theme::resolve(&cfg);
         let os = std::fs::read_to_string("/etc/os-release").or_else(|_| std::fs::read_to_string("/usr/lib/os-release")).unwrap_or_default();
         let mut d = Dialog::new(install_command(&os), th);
-        let spec = WindowSpec { title: "Rustshot".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::Close };
+        let spec = WindowSpec { title: "Clipit".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::Close };
         if let Err(e) = wind::run_window(spec, &mut d) {
-            eprintln!("rustshot: encoder dialog: {e:#}");
+            eprintln!("clipit: encoder dialog: {e:#}");
         }
         d.cancel.store(true, Ordering::SeqCst);
         let choice = d.choice.unwrap_or(Choice::Cancel);
         if let Some(v) = choice.config_value() {
             let path = crate::config::config_path();
             if let Err(e) = crate::config::save_top_key_at(&path, "rec_linux_encoder", v) {
-                eprintln!("rustshot: cannot save rec_linux_encoder to {}: {e}", path.display());
+                eprintln!("clipit: cannot save rec_linux_encoder to {}: {e}", path.display());
             }
         }
         choice
@@ -550,7 +546,7 @@ mod imp {
             let _guard = wind::test_window_lock();
             let mut dlg = Dialog::new(Some("sudo apt install ffmpeg"), crate::theme::resolve(&crate::config::Config::default()));
             let mut d = wind::AutoClose::new(&mut dlg, 1000);
-            let spec = WindowSpec { title: "Rustshot".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::Close };
+            let spec = WindowSpec { title: "Clipit".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::Close };
             wind::run_window(spec, &mut d).expect("encoder dialog");
             assert!(d.frames > 0, "drew a frame");
         }

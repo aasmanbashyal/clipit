@@ -93,7 +93,7 @@ impl TempDir {
     fn new(tag: &str) -> Self {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let d = std::env::temp_dir().join(format!("rustshot-state-{}-{tag}-{n}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-state-{}-{tag}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         TempDir(d)
@@ -1840,7 +1840,7 @@ fn record_hotkey_refused_while_busy() {
     assert!(a.rec_opts.is_none());
 }
 
-/// A one-shot run (`rustshot gui`, no tasks) records too and exits once
+/// A one-shot run (`clipit gui`, no tasks) records too and exits once
 /// the recording is over, like a capture: 0 saved ("saved: <path>"),
 /// 1 failed, 2 cancelled; a recording that cannot start exits 1.
 #[cfg(windows)]
@@ -2051,11 +2051,11 @@ fn mac_selection_draws_numbered_steps_and_saves_with_copy() {
         assert_eq!(ed(&mut a).tool, Some(Tool::NumberedRect));
     }
     assert!(matches!(ed(&mut a).objects[..], [Obj::NumberedRect { n: 1, .. }, Obj::NumberedRect { n: 2, .. }]));
-    if let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") {
+    if let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") {
         ed(&mut a).cfg.contrast_opacity = 44;
         mv(&mut a, 200, 800);
         let frame = super::tests::settled_frame(&mut a);
-        std::fs::write(std::path::PathBuf::from(dir).join("rustshot-preview.png"), frame.to_png().unwrap()).unwrap();
+        std::fs::write(std::path::PathBuf::from(dir).join("clipit-preview.png"), frame.to_png().unwrap()).unwrap();
     }
     let State::Edit(mut e) = std::mem::replace(&mut a.st, State::Hidden) else { panic!() };
     a.apply_act(&mut e, Act::Save);

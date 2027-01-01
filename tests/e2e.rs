@@ -5,7 +5,7 @@
 //!     cargo test --test e2e -- --ignored
 //!
 //! The child gets its own config dir (APPDATA) so the user's config is
-//! never read or written; `RUSTSHOT_E2E_RENDERER=gdi|software` picks the
+//! never read or written; `CLIPIT_E2E_RENDERER=gdi|software` picks the
 //! overlay renderer (default gdi).
 #![cfg(windows)]
 
@@ -20,11 +20,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_KEYUP, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE,
 };
 
-const BIN_BUILT: &str = env!("CARGO_BIN_EXE_rustshot");
+const BIN_BUILT: &str = env!("CARGO_BIN_EXE_clipit");
 
-/// The binary under test (`RUSTSHOT_E2E_BIN` overrides, e.g. an older build).
+/// The binary under test (`CLIPIT_E2E_BIN` overrides, e.g. an older build).
 fn bin() -> String {
-    std::env::var("RUSTSHOT_E2E_BIN").unwrap_or_else(|_| BIN_BUILT.into())
+    std::env::var("CLIPIT_E2E_BIN").unwrap_or_else(|_| BIN_BUILT.into())
 }
 
 #[repr(C)]
@@ -101,9 +101,9 @@ impl Drop for TempRoot {
     }
 }
 
-const ROOT_PREFIX: &str = "rustshot-e2e-";
+const ROOT_PREFIX: &str = "clipit-e2e-";
 
-/// Remove `rustshot-e2e-<pid>-*` dirs earlier runs left in %TEMP% (only
+/// Remove `clipit-e2e-<pid>-*` dirs earlier runs left in %TEMP% (only
 /// that prefix, and not this process' own).
 fn sweep_old_roots() {
     static ONCE: std::sync::Once = std::sync::Once::new();
@@ -119,11 +119,11 @@ fn sweep_old_roots() {
     });
 }
 
-/// A fresh APPDATA root whose `rustshot/config.toml` selects `renderer`.
+/// A fresh APPDATA root whose `clipit/config.toml` selects `renderer`.
 fn config_root(tag: &str, renderer: &str) -> TempRoot {
     sweep_old_roots();
     let root = std::env::temp_dir().join(format!("{ROOT_PREFIX}{}-{tag}", std::process::id()));
-    let dir = root.join("rustshot");
+    let dir = root.join("clipit");
     std::fs::create_dir_all(&dir).expect("config dir");
     std::fs::write(dir.join("config.toml"), format!("renderer = \"{renderer}\"\n"))
         .expect("config");
@@ -131,10 +131,10 @@ fn config_root(tag: &str, renderer: &str) -> TempRoot {
 }
 
 fn renderer() -> String {
-    std::env::var("RUSTSHOT_E2E_RENDERER").unwrap_or_else(|_| "gdi".into())
+    std::env::var("CLIPIT_E2E_RENDERER").unwrap_or_else(|_| "gdi".into())
 }
 
-fn rustshot(appdata: &Path) -> Command {
+fn clipit(appdata: &Path) -> Command {
     let mut c = Command::new(bin());
     c.env("APPDATA", appdata);
     c
@@ -143,12 +143,12 @@ fn rustshot(appdata: &Path) -> Command {
 /// The editor on an 800x600 region; keep the root until the child exits.
 fn launch_editor(tag: &str) -> (Child, HWND, TempRoot) {
     let root = config_root(tag, &renderer());
-    let child = rustshot(&root)
+    let child = clipit(&root)
         .args(["gui", "--region", "800x600+20+20", "--clip"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn rustshot");
+        .expect("spawn clipit");
     let hwnd = wait_window(&child, 8000).expect("editor window");
     (child, hwnd, root)
 }
@@ -240,14 +240,14 @@ fn copy_text_key_recognizes_the_area() {
     let root = config_root("ocr", &renderer());
     // All at once (the default lets you select words: `text_mode_*`).
     append_config(&root, "copy_text_mode = \"all\"\n");
-    let mut child = rustshot(&root)
-        .env("RUSTSHOT_INSTANCE", format!("e2e-ocr-{}", std::process::id()))
+    let mut child = clipit(&root)
+        .env("CLIPIT_INSTANCE", format!("e2e-ocr-{}", std::process::id()))
         .env("LOCALAPPDATA", &*root)
         .args(["gui", "--region", "800x600+20+20"])
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn rustshot");
+        .expect("spawn clipit");
     let hwnd = wait_window(&child, 8000).expect("editor window");
     key(hwnd, 'O' as u32);
     let code = wait_exit(&mut child, 20000);
@@ -265,7 +265,7 @@ fn copy_text_key_recognizes_the_area() {
 
 fn append_config(root: &Path, text: &str) {
     use std::io::Write;
-    let mut f = std::fs::OpenOptions::new().append(true).open(root.join("rustshot").join("config.toml")).expect("config");
+    let mut f = std::fs::OpenOptions::new().append(true).open(root.join("clipit").join("config.toml")).expect("config");
     f.write_all(text.as_bytes()).expect("config");
 }
 
@@ -274,14 +274,14 @@ fn append_config(root: &Path, text: &str) {
 fn isolated(tag: &str, extra: &str, args: &[&str]) -> (Child, HWND, TempRoot) {
     let root = config_root(tag, &renderer());
     append_config(&root, extra);
-    let child = rustshot(&root)
-        .env("RUSTSHOT_INSTANCE", format!("e2e-{tag}-{}", std::process::id()))
+    let child = clipit(&root)
+        .env("CLIPIT_INSTANCE", format!("e2e-{tag}-{}", std::process::id()))
         .env("LOCALAPPDATA", &*root)
         .args(args)
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .expect("spawn rustshot");
+        .expect("spawn clipit");
     let hwnd = wait_window(&child, 8000).expect("editor window");
     (child, hwnd, root)
 }
@@ -421,20 +421,20 @@ fn window_classes(pid: u32) -> Vec<String> {
 #[ignore = "manual: opens a system sheet; press Esc"]
 fn manual_share_keeps_a_one_shot_capture_alive_until_esc() {
     let root = config_root("share", &renderer());
-    let cfg = root.join("rustshot").join("config.toml");
+    let cfg = root.join("clipit").join("config.toml");
     let mut text = std::fs::read_to_string(&cfg).unwrap();
     text.push_str("\n[shortcuts]\nshare = \"F9\"\n");
     std::fs::write(&cfg, text).unwrap();
-    let mut child = rustshot(&root)
-        .env("RUSTSHOT_INSTANCE", format!("e2e-share-{}", std::process::id()))
+    let mut child = clipit(&root)
+        .env("CLIPIT_INSTANCE", format!("e2e-share-{}", std::process::id()))
         .env("LOCALAPPDATA", &*root)
-        .env("RUSTSHOT_SHARE_TRACE", "1")
-        .env("RUSTSHOT_SHARE_MAX_SECS", "120")
+        .env("CLIPIT_SHARE_TRACE", "1")
+        .env("CLIPIT_SHARE_MAX_SECS", "120")
         .args(["gui", "--region", "400x300+40+40"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
-        .expect("spawn rustshot");
+        .expect("spawn clipit");
     let hwnd = wait_window(&child, 8000).expect("editor window");
     key(hwnd, 0x78); // VK_F9
     let t0 = Instant::now();
@@ -442,7 +442,7 @@ fn manual_share_keeps_a_one_shot_capture_alive_until_esc() {
     std::thread::sleep(Duration::from_millis(2500));
     // Left: only the invisible owner window of the sheet.
     let classes = window_classes(child.id());
-    assert_eq!(classes, ["RustshotShareOwner"], "the overlay closed, the owner stays");
+    assert_eq!(classes, ["ClipitShareOwner"], "the overlay closed, the owner stays");
     assert!(child.try_wait().unwrap().is_none(), "still running while the sheet is up");
     eprintln!("Press Esc on the share sheet now.");
     let code = wait_exit(&mut child, 130_000);
@@ -465,14 +465,14 @@ fn manual_share_keeps_a_one_shot_capture_alive_until_esc() {
 fn daemon_stays_alive() {
     if daemon_running() {
         // Belt and braces: never start a daemon beside the user's.
-        println!("skipped: another Rustshot daemon is running in this session");
+        println!("skipped: another Clipit daemon is running in this session");
         return;
     }
     let root = config_root("daemon", &renderer());
     // Its own instance and unusual hotkeys: nothing it does can reach
     // another daemon (or take the user's hotkeys) even if one starts meanwhile.
     std::fs::write(
-        root.join("rustshot").join("config.toml"),
+        root.join("clipit").join("config.toml"),
         format!(
             "renderer = \"{}\"\ncapture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}",
             renderer()
@@ -480,8 +480,8 @@ fn daemon_stays_alive() {
     )
     .unwrap();
     let instance = format!("e2e-dmn-{}", std::process::id());
-    let mut child = rustshot(&root)
-        .env("RUSTSHOT_INSTANCE", &instance)
+    let mut child = clipit(&root)
+        .env("CLIPIT_INSTANCE", &instance)
         .arg("daemon")
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -516,8 +516,8 @@ fn mutex_held(instance: Option<&str>) -> bool {
     use windows::Win32::Foundation::CloseHandle;
     use windows::Win32::System::Threading::{OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
     let name = match instance {
-        Some(n) => format!("Local\\rustshot-daemon-{n}"),
-        None => "Local\\rustshot-daemon".to_string(),
+        Some(n) => format!("Local\\clipit-daemon-{n}"),
+        None => "Local\\clipit-daemon".to_string(),
     };
     let wide: Vec<u16> = name.encode_utf16().chain(Some(0)).collect();
     match unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, PCWSTR(wide.as_ptr())) } {
@@ -530,7 +530,7 @@ fn mutex_held(instance: Option<&str>) -> bool {
 }
 
 /// Peak private bytes of a one-shot full-desktop capture saved as PNG,
-/// per renderer (and with one rectangle drawn), from `RUSTSHOT_MEMLOG`.
+/// per renderer (and with one rectangle drawn), from `CLIPIT_MEMLOG`.
 ///
 ///     cargo test --release --test e2e memory_one_shot -- --ignored --nocapture
 #[test]
@@ -551,14 +551,14 @@ fn memory_one_shot() {
         std::fs::create_dir_all(&out).unwrap();
         let log = root.join("mem.log");
         let _ = std::fs::remove_file(&log);
-        let mut child = rustshot(&root)
-            .env("RUSTSHOT_MEMLOG", &log)
+        let mut child = clipit(&root)
+            .env("CLIPIT_MEMLOG", &log)
             .args(["gui", "--region", "all", "--path"])
             .arg(&out)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .expect("spawn rustshot");
+            .expect("spawn clipit");
         let hwnd = wait_window(&child, 8000).expect("editor window");
         std::thread::sleep(Duration::from_millis(500));
         if let Some((tool, (x0, y0), (x1, y1))) = draw {
@@ -646,7 +646,7 @@ impl Backdrop {
             let wc = WNDCLASSW {
                 lpfnWndProc: Some(backdrop_proc),
                 hInstance: inst.into(),
-                lpszClassName: w!("rustshot_e2e_backdrop"),
+                lpszClassName: w!("clipit_e2e_backdrop"),
                 hbrBackground: CreateSolidBrush(windows::Win32::Foundation::COLORREF(rgb)),
                 ..Default::default()
             };
@@ -654,8 +654,8 @@ impl Backdrop {
             let (sw, sh) = (GetSystemMetrics(SM_CXSCREEN), GetSystemMetrics(SM_CYSCREEN));
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-                w!("rustshot_e2e_backdrop"),
-                w!("rustshot e2e backdrop"),
+                w!("clipit_e2e_backdrop"),
+                w!("clipit e2e backdrop"),
                 WS_POPUP | WS_VISIBLE,
                 0,
                 0,
@@ -724,8 +724,8 @@ fn settled_pixels(x: i32, y: i32, w: i32, h: i32, before: &[u8], ms: u64) -> Vec
 /// backdrop of one color (so each run's screenshot is the same), and each
 /// read waits for the screen to settle (no fade-in frame), so the two
 /// differ only where the renderers do. Run against a release build
-/// (`RUSTSHOT_E2E_BIN`) for speed. Writes both captures as PNGs to
-/// `RUSTSHOT_E2E_OUT` when set.
+/// (`CLIPIT_E2E_BIN`) for speed. Writes both captures as PNGs to
+/// `CLIPIT_E2E_OUT` when set.
 #[test]
 #[ignore = "live display access"]
 fn renderers_show_the_same_overlay() {
@@ -739,12 +739,12 @@ fn renderers_show_the_same_overlay() {
     for renderer in ["software", "gdi"] {
         let before = screen_pixels(x, y, w, h);
         let root = config_root(&format!("same-{renderer}"), renderer);
-        let mut child = rustshot(&root)
+        let mut child = clipit(&root)
             .args(["gui", "--region", "800x600+200+150", "--clip"])
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .expect("spawn rustshot");
+            .expect("spawn clipit");
         let hwnd = wait_window(&child, 8000).expect("editor window");
         mouse_move(hwnd, 600, 450);
         let shot = settled_pixels(x, y, w, h, &before, 10_000);
@@ -756,7 +756,7 @@ fn renderers_show_the_same_overlay() {
         std::thread::sleep(Duration::from_millis(300));
     }
     drop(backdrop);
-    if let Some(dir) = std::env::var_os("RUSTSHOT_E2E_OUT") {
+    if let Some(dir) = std::env::var_os("CLIPIT_E2E_OUT") {
         for (name, px) in ["software", "gdi"].iter().zip(&shots) {
             let mut rgba = px.clone();
             for p in rgba.as_chunks_mut::<4>().0 {
@@ -837,7 +837,7 @@ fn ui_id(name: &str) -> u64 {
 }
 
 /// The focused control the Settings window last reported
-/// (`RUSTSHOT_TEST_FOCUS_FILE`): its id, `none`, or nothing yet.
+/// (`CLIPIT_TEST_FOCUS_FILE`): its id, `none`, or nothing yet.
 fn reported_focus(file: &Path) -> Option<String> {
     std::fs::read_to_string(file).ok()
 }
@@ -902,7 +902,7 @@ fn settings_window_saves_and_the_daemon_reloads() {
     const F9: u32 = 0x78;
     const F11: u32 = 0x7A;
     let root = config_root("settings", &renderer());
-    let cfg = root.join("rustshot").join("config.toml");
+    let cfg = root.join("clipit").join("config.toml");
     let shots = root.join("shots");
     let base = format!("capture_hotkey = \"Ctrl+Alt+Shift+F11\"\nquit_hotkey = \"Ctrl+Alt+Shift+F10\"\n{NO_OTHER_HOTKEYS}");
     std::fs::write(&cfg, format!("# e2e\n{base}")).unwrap();
@@ -910,8 +910,8 @@ fn settings_window_saves_and_the_daemon_reloads() {
     // The Settings window reports its focused control here (by id).
     let focus = root.join("focus.txt");
     let run = |args: &[&str]| {
-        let mut c = rustshot(&root);
-        c.env("RUSTSHOT_INSTANCE", &instance).env("RUSTSHOT_TEST_FOCUS_FILE", &focus).args(args).stdout(Stdio::null()).stderr(Stdio::null());
+        let mut c = clipit(&root);
+        c.env("CLIPIT_INSTANCE", &instance).env("CLIPIT_TEST_FOCUS_FILE", &focus).args(args).stdout(Stdio::null()).stderr(Stdio::null());
         c
     };
     let mut daemon = run(&["daemon"]).spawn().expect("spawn daemon");
@@ -923,7 +923,7 @@ fn settings_window_saves_and_the_daemon_reloads() {
         // Session 1: Saving tab.
         let mut c = run(&["settings"]).spawn().unwrap();
         println!("settings pid {}", c.id());
-        assert_eq!(wait_exit(&mut c, 5000), Some(0), "`rustshot settings` hands over to the daemon");
+        assert_eq!(wait_exit(&mut c, 5000), Some(0), "`clipit settings` hands over to the daemon");
         let w = wait_pid_window(pid, 5000).expect("settings window in the daemon");
         std::thread::sleep(Duration::from_millis(500));
         // The rail → Saving (Capture, Overlay, Saving), then its Save to
@@ -1010,7 +1010,7 @@ fn settings_window_saves_and_the_daemon_reloads() {
 #[ignore = "live display access"]
 fn tool_size_is_remembered_in_the_config() {
     let (mut child, hwnd, root) = launch_editor("toolmem");
-    let cfg = root.join("rustshot").join("config.toml");
+    let cfg = root.join("clipit").join("config.toml");
     let before = std::fs::read_to_string(&cfg).unwrap();
     key(hwnd, 'L' as u32); // Line
     // WM_MOUSEWHEEL: one notch up (the delta in the high word), past the
@@ -1028,7 +1028,7 @@ fn tool_size_is_remembered_in_the_config() {
 
 /// A window of this test process that hides itself from capture
 /// (`WDA_EXCLUDEFROMCAPTURE`, as a password manager's picker does): a
-/// direct `rustshot full --region` of it, in its own instance with its own
+/// direct `clipit full --region` of it, in its own instance with its own
 /// config and data, saves the placeholder (the dark theme's flat panel,
 /// the label in the middle); with `mark_hidden_windows = false` it saves
 /// what is behind the window.
@@ -1069,15 +1069,15 @@ fn a_window_hidden_from_capture_is_marked_in_the_saved_file() {
         let root = config_root(tag, &renderer());
         append_config(&root, &format!("theme = \"dark\"\n{extra}"));
         let out = root.join("shot.png");
-        let mut child = rustshot(&root)
-            .env("RUSTSHOT_INSTANCE", format!("e2e-{tag}-{}", std::process::id()))
+        let mut child = clipit(&root)
+            .env("CLIPIT_INSTANCE", format!("e2e-{tag}-{}", std::process::id()))
             .env("LOCALAPPDATA", &*root)
             .args(["full", "--region", &format!("{w}x{h}+{x}+{y}"), "--path"])
             .arg(&out)
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn()
-            .expect("spawn rustshot");
+            .expect("spawn clipit");
         // Our window keeps answering while it runs (a hung one is ghosted).
         let deadline = Instant::now() + Duration::from_secs(20);
         let code = loop {
@@ -1085,7 +1085,7 @@ fn a_window_hidden_from_capture_is_marked_in_the_saved_file() {
             if let Ok(Some(st)) = child.try_wait() {
                 break st.code();
             }
-            assert!(Instant::now() < deadline, "{tag}: rustshot did not finish");
+            assert!(Instant::now() < deadline, "{tag}: clipit did not finish");
             std::thread::sleep(Duration::from_millis(20));
         };
         assert_eq!(code, Some(0), "{tag}: saved");

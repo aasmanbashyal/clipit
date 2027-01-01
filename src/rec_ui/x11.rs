@@ -770,7 +770,7 @@ fn prepare(spec: &RecSpec, mic: MicFlags, enc: Pick, cast: Option<(Arc<CancelFla
                 open_sound(spec, &mic, Ok(()), &mut audio, &mut warnings, &mut late);
             }
             let e = NativeEncoder::create(&part, w, h, spec.capture_fps(), spec.quality, lib, opus.filter(|_| !audio.is_empty()))?;
-            eprintln!("rustshot: recording {w}x{h} with OpenH264, {} sound source(s)", audio.len());
+            eprintln!("clipit: recording {w}x{h} with OpenH264, {} sound source(s)", audio.len());
             Box::new(e)
         }
         (RecFormat::Mp4, _) => {
@@ -779,13 +779,13 @@ fn prepare(spec: &RecSpec, mic: MicFlags, enc: Pick, cast: Option<(Arc<CancelFla
             let ok = if caps.aac { Ok(()) } else { Err(format!("{} has no AAC encoder", exe.display())) };
             open_sound(spec, &mic, ok, &mut audio, &mut warnings, &mut late);
             let e = FfmpegEncoder::create(&part, w, h, spec.capture_fps(), spec.quality, !audio.is_empty())?;
-            eprintln!("rustshot: recording {w}x{h} with ffmpeg ({}), {} sound source(s)", e.codec().name(), audio.len());
+            eprintln!("clipit: recording {w}x{h} with ffmpeg ({}), {} sound source(s)", e.codec().name(), audio.len());
             Box::new(e)
         }
         (RecFormat::Gif, _) => Box::new(GifEncoder::create(&part, w, h, spec.capture_fps())?),
     };
     for w in &warnings {
-        eprintln!("rustshot: {w}");
+        eprintln!("clipit: {w}");
     }
     Ok(Parts { src, audio, enc, warnings, late })
 }
@@ -810,7 +810,7 @@ fn open_sound(
     let open = |name: Result<String, String>| {
         usable.clone()?;
         let s = Sound::open(&name?).map_err(|e| format!("{e:#}"))?;
-        eprintln!("rustshot: sound through {}", s.via());
+        eprintln!("clipit: sound through {}", s.via());
         Ok::<_, String>(s)
     };
     if spec.system_audio {
@@ -902,7 +902,7 @@ impl Recorder {
             win.place(x, y, w, h);
             border.push(win);
         }
-        let kind = if wayland { Kind::Managed("Rustshot recording") } else { Kind::Overlay };
+        let kind = if wayland { Kind::Managed("Clipit recording") } else { Kind::Overlay };
         let bar = BarWin {
             win: Win::with_kind(&disp, true, None, kind)?,
             spot: None,

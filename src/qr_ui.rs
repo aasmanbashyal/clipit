@@ -180,9 +180,7 @@ pub fn spawn(img: PixBuf, at: (i32, i32), th: Theme) {
 pub fn poll() -> Vec<Done> {
     let me = std::thread::current().id();
     let mut all = DONE.lock().unwrap_or_else(|e| e.into_inner());
-    let (mine, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut *all).into_iter().partition(|(t, _)| *t == me);
-    *all = rest;
-    mine.into_iter().map(|(_, d)| d).collect()
+    all.extract_if(.., |(t, _)| *t == me).map(|(_, d)| d).collect()
 }
 
 /// Show what [`poll`] returned (the notice, else a tray balloon).

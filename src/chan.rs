@@ -335,6 +335,24 @@ mod tests {
     use super::*;
     use std::thread;
 
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn one_appkit_wakeup_per_burst_across_sender_clones() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        static WAKES: AtomicUsize = AtomicUsize::new(0);
+        let (tx, rx) = channel();
+        let tx = tx.with_wake(|| { WAKES.fetch_add(1, Ordering::Relaxed); });
+        let worker = tx.clone();
+        tx.send(1).unwrap();
+        worker.send(2).unwrap();
+        assert_eq!(WAKES.load(Ordering::Relaxed), 1);
+        assert_eq!(rx.try_iter().collect::<Vec<_>>(), [1, 2]);
+        worker.send(3).unwrap();
+        drop(rx);
+        assert!(tx.send(4).is_err());
+        assert_eq!(WAKES.load(Ordering::Relaxed), 2);
+    }
+
     #[test]
     fn messages_arrive_in_order_across_threads() {
         let (tx, rx) = channel();

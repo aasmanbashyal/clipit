@@ -314,7 +314,7 @@ fn camera_thread(open: Opener, sh: Arc<Shared>, done: mpsc::Sender<()>) {
         && !sh.stop.load(Ordering::SeqCst)
     {
         let msg = format!("{e:#}");
-        eprintln!("rustshot: camera: {msg}");
+        eprintln!("clipit: camera: {msg}");
         *lock(&sh.error) = Some(msg);
         ask(&sh);
     }

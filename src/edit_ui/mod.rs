@@ -241,7 +241,7 @@ pub fn record_save(store: &Store, id: &str, doc: &crate::objects::Doc, path: &Pa
             true
         }
         Err(e) => {
-            eprintln!("rustshot: history: {e:#}");
+            eprintln!("clipit: history: {e:#}");
             false
         }
     }
@@ -385,11 +385,11 @@ pub fn open(id: &str) {
         open.push(Slot { id: id.to_string(), tx, unsaved: unsaved.clone() });
         drop(open);
         let id = id.to_string();
-        std::thread::Builder::new().name("rustshot-edit".into()).spawn(move || run(&id, rx, unsaved)).ok();
+        std::thread::Builder::new().name("clipit-edit".into()).spawn(move || run(&id, rx, unsaved)).ok();
     }
 }
 
-/// Wait until every Edit window is closed (`rustshot history` before it
+/// Wait until every Edit window is closed (`clipit history` before it
 /// exits).
 pub fn wait_all() {
     while OPEN.count() > 0 {
@@ -408,7 +408,7 @@ pub fn doc_name(meta: &crate::history::Meta) -> String {
 }
 
 /// The window's title, the file name first ("2026-10-05_14-32.png —
-/// Rustshot") so the unsaved marker attaches to it (`Driver::edited`).
+/// Clipit") so the unsaved marker attaches to it (`Driver::edited`).
 pub fn window_title(meta: &crate::history::Meta) -> String {
     tr!("edit.window_title", name = doc_name(meta))
 }
@@ -466,7 +466,7 @@ fn run(id: &str, rx: crate::chan::Receiver<Msg>, unsaved: Arc<AtomicBool>) {
     w.unsaved = unsaved;
     let spec = crate::wind::WindowSpec { title, w: W, h: H, resizable: true, min: min_size(crate::wind::Overlap::native()), controls: crate::wind::Controls::MinMaxClose };
     if let Err(err) = crate::wind::run_window(spec, &mut w) {
-        eprintln!("rustshot: edit window: {err:#}");
+        eprintln!("clipit: edit window: {err:#}");
     }
     w.finish();
     // Out of the list before the window goes: an Edit pressed from now

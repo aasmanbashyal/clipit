@@ -1,5 +1,5 @@
 //! Windows GDI overlay backend (`renderer = "gdi"`). The capture lives in
-//! two device-dependent bitmaps owned by the kernel, not in rustshot's
+//! two device-dependent bitmaps owned by the kernel, not in clipit's
 //! memory: `plain` (the screen as captured) and `dimmed` (the capture with
 //! the theme dim applied, built band by band). Committed objects live in
 //! an annotation layer ([`AnnotLayer`]) covering only their bounds. A

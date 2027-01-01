@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Clipit
+GenericName=Screenshot Tool
+Comment=Screenshots, editing and video capture
+Exec=clipit daemon
+Icon=io.github.aasmanbashyal.clipit
+Terminal=false
+Categories=Utility;Graphics;
+Keywords=screenshot;capture;annotate;share;
+StartupNotify=false
+StartupWMClass=clipit

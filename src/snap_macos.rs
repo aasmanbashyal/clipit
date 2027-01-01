@@ -92,16 +92,16 @@ pub fn windows(own_pid: Option<u32>, within: R) -> Option<Vec<Node>> {
 const SHARING_NONE: i64 = 0;
 const UTF8: u32 = 0x0800_0100;
 
-/// The owning app's name is Rustshot (another Rustshot process: its
+/// The owning app's name is Clipit (another Clipit process: its
 /// notices are left out of captures on purpose).
-unsafe fn rustshot_owner(d: *const c_void) -> bool {
+unsafe fn clipit_owner(d: *const c_void) -> bool {
     let s = unsafe { CFDictionaryGetValue(d, kCGWindowOwnerName) };
     let mut buf = [0u8; 64];
     if s.is_null() || !unsafe { CFStringGetCString(s, buf.as_mut_ptr(), buf.len() as isize, UTF8) } {
         return false;
     }
     let n = buf.iter().position(|b| *b == 0).unwrap_or(buf.len());
-    buf[..n].eq_ignore_ascii_case(b"rustshot")
+    buf[..n].eq_ignore_ascii_case(b"clipit")
 }
 
 /// Every window that counts, front to back, those that asked not to be
@@ -137,7 +137,7 @@ pub fn hidden_tops(own_pid: Option<u32>, within: R) -> Option<Vec<crate::hidden:
             let hidden = int_of(d, kCGWindowSharingState) == Some(SHARING_NONE);
             if hidden {
                 let own = own_pid.is_some_and(|p| int_of(d, kCGWindowOwnerPID) == Some(i64::from(p)));
-                if own || rustshot_owner(d) {
+                if own || clipit_owner(d) {
                     continue;
                 }
             }

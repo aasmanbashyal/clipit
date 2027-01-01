@@ -6,37 +6,10 @@
 //! at the bottom left), the line's box where that fails.
 
 use super::{Line, OcrError, Word};
-use crate::macos_objc::{Id, Pool, array, dict, error_text, has_method, items, load, msg_big0, string_of};
+use crate::macos_objc::{Pool, array, error_text, has_method, items, load, msg_big0, string_of};
 use crate::pixbuf::PixBuf;
 use crate::wind::{msg0, msg1, msg2, objc_cls, objc_sel};
 use core::ffi::c_void;
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGDataProviderCreateWithData(
-        info: *mut c_void,
-        data: *const c_void,
-        size: usize,
-        release: unsafe extern "C" fn(*mut c_void, *const c_void, usize),
-    ) -> *mut c_void;
-    fn CGDataProviderRelease(provider: *mut c_void);
-    fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
-    fn CGColorSpaceRelease(space: *mut c_void);
-    fn CGImageCreate(
-        width: usize,
-        height: usize,
-        bits_per_component: usize,
-        bits_per_pixel: usize,
-        bytes_per_row: usize,
-        space: *mut c_void,
-        bitmap_info: u32,
-        provider: *mut c_void,
-        decode: *const f64,
-        interpolate: bool,
-        intent: i32,
-    ) -> *mut c_void;
-    fn CGImageRelease(image: *mut c_void);
-}
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -45,38 +18,6 @@ struct CGRect {
     y: f64,
     w: f64,
     h: f64,
-}
-
-/// The pixels handed to CoreGraphics: freed when it lets go of them.
-unsafe extern "C" fn release_pixels(info: *mut c_void, _data: *const c_void, _size: usize) {
-    unsafe { drop(Box::from_raw(info as *mut Vec<u8>)) }
-}
-
-/// An opaque RGBA `CGImage` of `img` (+1; release with `CGImageRelease`).
-unsafe fn cg_image(img: &PixBuf) -> *mut c_void {
-    let (w, h) = img.dimensions();
-    let mut rgba = img.as_raw().clone();
-    for px in rgba.as_chunks_mut::<4>().0 {
-        px[3] = 255;
-    }
-    let pixels = Box::new(rgba);
-    let (data, len) = (pixels.as_ptr(), pixels.len());
-    let info = Box::into_raw(pixels) as *mut c_void;
-    unsafe {
-        let provider = CGDataProviderCreateWithData(info, data.cast(), len, release_pixels);
-        if provider.is_null() {
-            release_pixels(info, data.cast(), len);
-            return core::ptr::null_mut();
-        }
-        let space = CGColorSpaceCreateDeviceRGB();
-        // premultipliedLast | byteOrder32Big: RGBA bytes (alpha is 255).
-        let image = CGImageCreate(w as usize, h as usize, 8, 32, w as usize * 4, space, crate::capture::RGBA8_BITMAP_INFO, provider, core::ptr::null(), true, 0);
-        CGDataProviderRelease(provider);
-        if !space.is_null() {
-            CGColorSpaceRelease(space);
-        }
-        image
-    }
 }
 
 pub fn recognize_lines(img: &PixBuf) -> Result<Vec<Line>, OcrError> {
@@ -96,17 +37,8 @@ pub fn recognize_lines(img: &PixBuf) -> Result<Vec<Line>, OcrError> {
         if has_method(req_cls, c"setAutomaticallyDetectsLanguage:") {
             let _: () = msg1(req.ptr(), objc_sel(c"setAutomaticallyDetectsLanguage:"), 1i8);
         }
-        let image = cg_image(&img);
-        if image.is_null() {
-            return Err(OcrError::Failed("cannot make an image".into()));
-        }
-        let alloc: *mut c_void = msg0(handler_cls, objc_sel(c"alloc"));
-        // A failed `init…` releases the allocation itself (Cocoa's
-        // initializer contract), so a nil result leaks nothing; releasing
-        // `alloc` here would be a double release.
-        let handler = if alloc.is_null() { None } else { Id::owned(msg2(alloc, objc_sel(c"initWithCGImage:options:"), image, dict(&[]))) };
-        CGImageRelease(image);
-        let handler = handler.ok_or_else(|| OcrError::Failed("no Vision handler".into()))?;
+        let handler = crate::macos_image::vision_handler(img.width() as usize, img.shared_pixels())
+            .ok_or_else(|| OcrError::Failed("no Vision handler".into()))?;
         let mut err: *mut c_void = core::ptr::null_mut();
         let ok: i8 = msg2(handler.ptr(), objc_sel(c"performRequests:error:"), array(&[req.ptr()]), &mut err as *mut *mut c_void);
         if ok == 0 {
@@ -172,6 +104,16 @@ pub(super) fn word_ranges(s: &str) -> Vec<(String, NsRange)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "runs the system Vision engine on a synthetic image"]
+    fn vision_reads_synthetic_text() {
+        let mut img = PixBuf::from_pixel(600, 112, [255; 4]);
+        let mut fb = crate::uifb::Fb::new(img.as_raw_mut(), 600);
+        fb.draw_text(crate::fonts::ui_font(), 40., "Sample text 123", 24., 28., crate::uifb::C4::rgb(0, 0, 0));
+        let text = crate::ocr::recognize(&img).expect("Vision OCR");
+        assert_eq!(text.trim(), "Sample text 123");
+    }
 
     #[test]
     fn words_get_utf16_ranges() {

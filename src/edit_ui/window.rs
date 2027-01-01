@@ -732,11 +732,7 @@ impl Driver for Window {
         if self.canvas.width() == 0 {
             return None;
         }
-        if self.out.dimensions() != self.canvas.dimensions() {
-            self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-        }
-        self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-        Some(&mut self.out)
+        Some(wind::cached_frame(&mut self.canvas, &mut self.out))
     }
 
     fn cursor(&self) -> Cursor {

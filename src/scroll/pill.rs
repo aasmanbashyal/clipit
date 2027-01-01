@@ -201,7 +201,7 @@ mod imp {
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::*;
 
-    const CLASS: PCWSTR = w!("rustshot_scroll_pill");
+    const CLASS: PCWSTR = w!("clipit_scroll_pill");
     static DOWN: AtomicBool = AtomicBool::new(false);
     static UP: AtomicBool = AtomicBool::new(false);
     static MX: AtomicI32 = AtomicI32::new(-1);
@@ -256,7 +256,7 @@ mod imp {
             let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
             let hwnd = unsafe {
                 let inst = GetModuleHandleW(None)?;
-                CreateWindowExW(ex, CLASS, w!("Rustshot scrolling capture"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)?
+                CreateWindowExW(ex, CLASS, w!("Clipit scrolling capture"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)?
             };
             // Never in the frames it stitches (Windows 10 2004+).
             let _ = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) };
@@ -313,7 +313,7 @@ mod imp {
         pub fn new() -> anyhow::Result<PillWin> {
             let disp = xw::Disp::open()?;
             let mut win = xw::Win::with_kind(&disp, true, None, xw::Kind::Overlay)?;
-            win.set_name("Rustshot scrolling capture", "NOTIFICATION");
+            win.set_name("Clipit scrolling capture", "NOTIFICATION");
             Ok(PillWin { disp, win, mouse: Pt::new(-1.0, -1.0), pressed: false, clicked: false })
         }
 
@@ -386,8 +386,8 @@ mod tests {
             let p = &px[(stop.1 as usize * w + stop.0 as usize) * 4..][..4];
             assert_eq!((p[2], p[1], p[0], p[3]), (REC.r, REC.g, REC.b, 255), "{name}: Stop is red");
             assert_eq!(px[3], 0, "{name}: the shadow margin's corner is clear");
-            // `RUSTSHOT_PREVIEW_DIR=<dir>`: the PNG to look at.
-            if let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") {
+            // `CLIPIT_PREVIEW_DIR=<dir>`: the PNG to look at.
+            if let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") {
                 let rgba = crate::rec_ui::layer_over(&px, if th.dark { [30, 30, 34] } else { [235, 235, 238] });
                 let png = crate::pixbuf::PixBuf::from_raw(w as u32, h as u32, rgba).expect("size").to_png().expect("png");
                 std::fs::create_dir_all(&dir).expect("dir");

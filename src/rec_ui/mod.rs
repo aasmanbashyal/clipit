@@ -179,7 +179,7 @@ fn linux_encoder(spec: &mut RecSpec) -> anyhow::Result<crate::rec::linux::native
     let ff = ffmpeg::find().is_some_and(|e| ffmpeg::caps(&e).h264.is_some());
     let lib = openh264::check();
     if let Installed::Bad(why) = &lib {
-        eprintln!("rustshot: {why}; it was deleted");
+        eprintln!("clipit: {why}; it was deleted");
     }
     match pick(&cfg.rec_linux_encoder, ff, &lib) {
         Pick::Ask => {}
@@ -435,7 +435,7 @@ pub fn cameras_async() -> crate::chan::Receiver<Vec<CamDevice>> {
             let _ = tx.send(cameras());
         });
         if let Err(e) = spawned {
-            eprintln!("rustshot: cannot list cameras: {e}");
+            eprintln!("clipit: cannot list cameras: {e}");
         }
     }
     rx
@@ -1426,7 +1426,7 @@ impl Run {
         match end {
             End::Saved { path, .. } if self.discard => {
                 if let Err(e) = std::fs::remove_file(&path) {
-                    eprintln!("rustshot: could not delete the discarded {}: {e}", path.display());
+                    eprintln!("clipit: could not delete the discarded {}: {e}", path.display());
                 }
                 End::Cancelled
             }

@@ -1173,7 +1173,7 @@ mod conn {
             self.sock.write_all(b"NEGOTIATE_UNIX_FD\r\n")?;
             let l = self.line()?;
             if !l.starts_with("AGREE_UNIX_FD") {
-                eprintln!("rustshot: the session bus does not pass file descriptors ({l})");
+                eprintln!("clipit: the session bus does not pass file descriptors ({l})");
             }
             self.sock.write_all(b"BEGIN\r\n")?;
             Ok(())
@@ -1362,7 +1362,7 @@ mod conn {
         fn next_msg(&mut self, until: Instant) -> Result<Option<Message>> {
             loop {
                 match self.read(until) {
-                    Err(e) if self.broken.is_none() => eprintln!("rustshot: {e:#}"),
+                    Err(e) if self.broken.is_none() => eprintln!("clipit: {e:#}"),
                     r => return r,
                 }
             }

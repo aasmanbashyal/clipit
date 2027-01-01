@@ -326,21 +326,21 @@ fn live_dbus_session_bus() {
     assert!(err.downcast_ref::<DbusError>().is_some(), "{err:#}");
 
     // A signal to ourselves.
-    add_match(&mut c, &signal_rule("", "/io/github/nappsllc/test", "io.github.nappsllc.Test", "Ping")).unwrap();
-    c.send(Message::signal("/io/github/nappsllc/test", "io.github.nappsllc.Test", "Ping", vec![Value::U32(77)])).unwrap();
-    let got = c.wait_signal(&|m| m.is("io.github.nappsllc.Test", "Ping"), Duration::from_secs(5)).unwrap().expect("our signal");
+    add_match(&mut c, &signal_rule("", "/io/github/aasmanbashyal/test", "io.github.aasmanbashyal.Test", "Ping")).unwrap();
+    c.send(Message::signal("/io/github/aasmanbashyal/test", "io.github.aasmanbashyal.Test", "Ping", vec![Value::U32(77)])).unwrap();
+    let got = c.wait_signal(&|m| m.is("io.github.aasmanbashyal.Test", "Ping"), Duration::from_secs(5)).unwrap().expect("our signal");
     assert_eq!(got.body, [Value::U32(77)]);
     assert_eq!(got.sender.as_deref(), Some(me.as_str()));
     println!("DBUS signal round trip ok as {me}");
 
     // A descriptor to ourselves: write into the pipe through the received copy.
     let (r, w) = crate::rec::linux::child::pipe().unwrap();
-    let mut m = Message::call(&me, "/io/github/nappsllc/test", "io.github.nappsllc.Test", "TakeFd", vec![Value::Fd(0)]);
+    let mut m = Message::call(&me, "/io/github/aasmanbashyal/test", "io.github.aasmanbashyal.Test", "TakeFd", vec![Value::Fd(0)]);
     m.flags = NO_REPLY;
     m.push_fd(w);
     c.send(m).unwrap();
     let mut call = c.wait_call(Duration::from_secs(5)).unwrap().expect("our call");
-    assert!(call.is("io.github.nappsllc.Test", "TakeFd"));
+    assert!(call.is("io.github.aasmanbashyal.Test", "TakeFd"));
     let v = call.body[0].clone();
     let fd = call.take_fd(&v).unwrap();
     let mut f = std::fs::File::from(fd);

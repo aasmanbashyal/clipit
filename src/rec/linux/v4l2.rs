@@ -370,7 +370,7 @@ mod dev {
             let fmt = if fourcc == NV12 { Fmt::Nv12 } else { Fmt::Yuy2 };
             let mut cam = V4l2Cam { fd, maps: Vec::new(), pix, fmt, yuv: yuv_of(&pix) };
             cam.start().with_context(|| format!("start {path}"))?;
-            eprintln!("rustshot: camera {path} ({}) {}x{} {:?}", cstr(&cap.card), pix.width, pix.height, fmt);
+            eprintln!("clipit: camera {path} ({}) {}x{} {:?}", cstr(&cap.card), pix.width, pix.height, fmt);
             Ok(cam)
         }
 

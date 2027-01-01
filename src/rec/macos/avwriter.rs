@@ -331,11 +331,11 @@ impl VideoEncoder for AvWriterEncoder {
             }
         }
         if self.dropped > 0 {
-            eprintln!("rustshot: {} frames dropped (the encoder was busy)", self.dropped);
+            eprintln!("clipit: {} frames dropped (the encoder was busy)", self.dropped);
         }
         let lost = self.sound.dropped + self.sound.frames() as u64;
         if lost > 0 {
-            eprintln!("rustshot: {:.2} s of sound dropped (the writer was busy)", lost as f64 / f64::from(super::RATE));
+            eprintln!("clipit: {:.2} s of sound dropped (the writer was busy)", lost as f64 / f64::from(super::RATE));
         }
         if let Some(e) = self.failed.take() {
             unsafe {
@@ -395,12 +395,12 @@ mod tests {
     /// an unbundled test binary has no Info.plist, and TCC kills a process
     /// that opens the microphone or the camera without
     /// `NSMicrophoneUsageDescription` / `NSCameraUsageDescription` — try
-    /// those from the bundled Rustshot.app (packaging/macos/bundle.sh).
+    /// those from the bundled Clipit.app (packaging/macos/bundle.sh).
     #[test]
     #[ignore = "needs a Mac with Screen Recording permission"]
     fn live_rec_macos_records_two_seconds() {
         use crate::rec::{FrameSource, RecFormat, RecSpec, Session};
-        let dir = std::env::temp_dir().join(format!("rustshot-live-mac-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-live-mac-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("live.mp4");
         let mons = crate::capture::monitors().unwrap();

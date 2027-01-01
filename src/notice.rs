@@ -54,7 +54,7 @@ pub enum NoteAct {
     Card,
     /// The delayed capture's pill: call the capture off.
     CancelDelay,
-    /// "Rustshot is now in …": back to English (`language = "en"`).
+    /// "Clipit is now in …": back to English (`language = "en"`).
     UseEnglish,
     /// Read QR code's toast: copy the codes' text; open the http(s) link
     /// it shows ([`crate::qr_ui`]).
@@ -373,7 +373,7 @@ pub fn render_note(note: &Note, th: &Theme, s: f32, k: f32, hover: Option<NoteAc
 }
 
 /// The first run's note when the system's language has just been
-/// downloaded and shown: "Rustshot is now in Deutsch" with Use English.
+/// downloaded and shown: "Clipit is now in Deutsch" with Use English.
 pub fn language_note(name: &str) -> Note {
     let mut n = Note::plain(tr!("notice.language", name), ToastKind::Info);
     n.actions = vec![NoteAct::UseEnglish, NoteAct::Dismiss];
@@ -386,7 +386,7 @@ pub fn language_note(name: &str) -> Note {
 fn use_english() {
     let path = crate::config::config_path();
     if let Err(e) = crate::config::edit_top_keys_at(&path, &[("language".to_string(), Some("\"en\"".to_string()))]) {
-        eprintln!("rustshot: could not save the language: {e}");
+        eprintln!("clipit: could not save the language: {e}");
     }
     crate::i18n::set_language("en");
 }
@@ -877,7 +877,7 @@ pub fn drag_file(note: &Note) -> Option<std::path::PathBuf> {
         return Some(f.clone());
     }
     let t = note.thumb.as_ref()?;
-    let dir = std::env::temp_dir().join("rustshot-drag");
+    let dir = std::env::temp_dir().join("clipit-drag");
     std::fs::create_dir_all(&dir).ok()?;
     if let Ok(rd) = std::fs::read_dir(&dir) {
         for e in rd.flatten() {
@@ -891,7 +891,7 @@ pub fn drag_file(note: &Note) -> Option<std::path::PathBuf> {
     static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     let ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis());
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    let name = format!("rustshot-{}-{ms:03}-{n}.png", crate::export::format_filename("%Y-%m-%d_%H-%M-%S"));
+    let name = format!("clipit-{}-{ms:03}-{n}.png", crate::export::format_filename("%Y-%m-%d_%H-%M-%S"));
     let path = dir.join(name);
     std::fs::write(&path, t.img.to_png().ok()?).ok()?;
     Some(path)
@@ -1085,31 +1085,6 @@ mod tests {
         assert_eq!(opacity(TTL + FADE_OUT, TTL), None);
     }
 
-    /// Preview PNGs of each notice (dark and light, 1x and 2x) under
-    /// `RUSTSHOT_PREVIEW_DIR`.
-    #[test]
-    #[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-    fn render_notice_previews() {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-        let dir = PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let notes = [
-            ("copied", compose(&[Done::Copied])),
-            ("saved", compose(&[saved("2026-10-10_19-48.jpg")])),
-            ("copied-saved", compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")])),
-            ("save-failed", compose(&[Done::Failed("Save", "access denied (os error 5)".into())])),
-            ("saved-desktop", compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))])),
-        ];
-        for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
-            for s in [1.0f32, 2.0] {
-                for (name, note) in &notes {
-                    let (w, h, px) = render_note(note.as_ref().unwrap(), th, s, 1.0, None);
-                    let img = crate::pixbuf::PixBuf::from_raw(w, h, crate::rec_ui::layer_over(&px, bg)).unwrap();
-                    std::fs::write(dir.join(format!("{tn}-notice-{name}@{s}x.png")), img.to_png().unwrap()).unwrap();
-                }
-            }
-        }
-    }
 
     /// Every notice fits a small monitor (1280 px at 100 %, 1920 at
     /// 150 %) in English and the long pseudo-languages: they grow with
@@ -1123,7 +1098,7 @@ mod tests {
                     compose(&[Done::Copied, saved("2026-10-10_19-48.jpg")]),
                     compose(&[Done::Failed("Save", "access denied (os error 5)".into())]),
                     compose(&[Done::SavedDesktop(PathBuf::from("/home/me/Desktop/2026-10-11_14-02.png"))]),
-                    Some(recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[])),
+                    Some(recording_saved(&PathBuf::from("clipit-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[])),
                     Some(language_note("Deutsch")),
                     Some(crate::qr_ui::note(vec!["https://example.com/some/long/path?q=1".into(), "hello".into()])),
                     Some(crate::qr_ui::note(Vec::new())),
@@ -1142,9 +1117,9 @@ mod tests {
     /// Both recordings have local file actions. A GIF also offers Copy.
     #[test]
     fn the_toast_after_a_recording_has_buttons() {
-        let mp4 = PathBuf::from("shots").join("rustshot-2026-10-10-2131.mp4");
+        let mp4 = PathBuf::from("shots").join("clipit-2026-10-10-2131.mp4");
         let n = recording_saved(&mp4, Duration::from_secs(42), 1_400_000, &[]);
-        assert_eq!(n.text, "Saved rustshot-2026-10-10-2131.mp4 \u{b7} 00:42 \u{b7} 1.4 MB");
+        assert_eq!(n.text, "Saved clipit-2026-10-10-2131.mp4 \u{b7} 00:42 \u{b7} 1.4 MB");
         assert_eq!((n.kind, n.ttl), (ToastKind::Success, ACTION_TTL));
         assert_eq!(n.actions, [NoteAct::Open, NoteAct::ShowInFolder]);
         assert_eq!(n.file.as_deref(), Some(mp4.as_path()));
@@ -1391,7 +1366,7 @@ mod tests {
         assert_eq!(PixBuf::from_png(&png).unwrap().dimensions(), (64, 48));
         let _ = std::fs::remove_file(&f);
         // Saved: that file.
-        let dir = std::env::temp_dir().join(format!("rustshot-drag-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-drag-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let saved_at = dir.join("shot.png");
         std::fs::write(&saved_at, b"x").unwrap();
@@ -1400,52 +1375,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// Preview PNGs of the thumbnail card (dark and light, 1x and 2x, a
-    /// wide and a tall capture, with and without the pointer on it).
-    #[test]
-    #[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-    fn render_thumbnail_previews() {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-        let dir = PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let cards = [
-            ("copied", thumbnail(&[Done::Copied], shot(1280, 720), (0, 0), None).unwrap(), None),
-            ("saved-hover", thumbnail(&[saved("2026-10-12_09-41-07.png")], shot(1280, 720), (0, 0), None).unwrap(), Some(NoteAct::Pin)),
-            ("tall-hover", thumbnail(&[Done::Copied, saved("a-rather-long-file-name-2026-10-12.png")], shot(400, 900), (0, 0), None).unwrap(), Some(NoteAct::Card)),
-        ];
-        for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
-            for s in [1.0f32, 2.0] {
-                for (name, note, hover) in &cards {
-                    let (w, h, px) = render_note(note, th, s, 1.0, *hover);
-                    let img = PixBuf::from_raw(w, h, crate::rec_ui::layer_over(&px, bg)).unwrap();
-                    std::fs::write(dir.join(format!("{tn}-thumb-{name}@{s}x.png")), img.to_png().unwrap()).unwrap();
-                }
-            }
-        }
-    }
 
-    /// The after-stop toast and "No mic input", dark and light, 1x and 2x.
-    #[test]
-    #[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-    fn render_recording_notice_previews() {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-        let dir = PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let notes = [
-            ("saved-mp4", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.mp4"), Duration::from_secs(42), 1_400_000, &[]), Some(NoteAct::Open)),
-            ("saved-gif", recording_saved(&PathBuf::from("rustshot-2026-10-10-2131.gif"), Duration::from_secs(12), 3_100_000, &[]), None),
-            ("no-mic-input", Note::plain(crate::rec_ui::NO_MIC_INPUT, ToastKind::Error), None),
-        ];
-        for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
-            for s in [1.0f32, 2.0] {
-                for (name, note, hover) in &notes {
-                    let (w, h, px) = render_note(note, th, s, 1.0, *hover);
-                    let img = crate::pixbuf::PixBuf::from_raw(w, h, crate::rec_ui::layer_over(&px, bg)).unwrap();
-                    std::fs::write(dir.join(format!("{tn}-notice-{name}@{s}x.png")), img.to_png().unwrap()).unwrap();
-                }
-            }
-        }
-    }
 
     #[test]
     fn the_window_fits_the_panel_and_its_shadow() {

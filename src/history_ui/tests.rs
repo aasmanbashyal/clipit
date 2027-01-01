@@ -1,7 +1,7 @@
 //! The History window without a window: its state (selection, search,
 //! groups, Esc, the panel), the layout's numbers from the boards, and
 //! preview PNGs of every board state, dark and light
-//! (`RUSTSHOT_PREVIEW_DIR`).
+//! (`CLIPIT_PREVIEW_DIR`).
 
 use super::draw::{self, Target};
 use super::window::{self, Press};
@@ -37,7 +37,7 @@ type Spec = (&'static str, &'static str, (i32, u32, u32, u32, u32, u32), Kind, b
 
 const SPECS: [Spec; 10] = [
     ("Landing page", "Figma", (2026, 10, 12, 14, 32, 0), Kind::Shot, false, (1440, 900), [0xF4, 0xF5, 0xF8], [0xE8, 0xEA, 0xF1]),
-    ("rustshot/src/overlay.rs", "VS Code", (2026, 10, 12, 13, 5, 0), Kind::Mp4, false, (1920, 1080), [0x1E, 0x22, 0x30], [0x3A, 0x40, 0x52]),
+    ("clipit/src/overlay.rs", "VS Code", (2026, 10, 12, 13, 5, 0), Kind::Mp4, false, (1920, 1080), [0x1E, 0x22, 0x30], [0x3A, 0x40, 0x52]),
     ("Stripe Dashboard", "Chrome", (2026, 10, 12, 11, 48, 0), Kind::Shot, true, (1280, 720), [0xF4, 0xF5, 0xF8], [0xDC, 0xE6, 0xF5]),
     ("#design-review", "Slack", (2026, 10, 12, 9, 14, 7), Kind::Shot, true, (1180, 760), [0xF6, 0xF7, 0xF9], [0xFF, 0xFF, 0xFF]),
     ("invoice-0042.pdf", "Preview", (2026, 10, 11, 19, 50, 0), Kind::Shot, false, (820, 540), [0xFF, 0xFF, 0xFF], [0xDA, 0xDE, 0xE6]),
@@ -64,7 +64,7 @@ pub(crate) fn fixture(tag: &str) -> (TempRoot, Store) {
             scale: 2.0,
             edited,
             duration_ms: if kind == Kind::Shot { 0 } else { 42_000 },
-            saved: Some(PathBuf::from(format!("/home/u/Pictures/rustshot/{:04}-{:02}-{:02}_{:02}-{:02}.png", t.0, t.1, t.2, t.3, t.4))),
+            saved: Some(PathBuf::from(format!("/home/u/Pictures/clipit/{:04}-{:02}-{:02}_{:02}-{:02}.png", t.0, t.1, t.2, t.3, t.4))),
             ..Meta::default()
         };
         if kind == Kind::Shot {
@@ -579,7 +579,7 @@ fn the_header_clears_the_macos_traffic_lights() {
 #[test]
 fn open_with_picks_the_file() {
     let (_r, st) = fixture("openwith");
-    let dir = std::env::temp_dir().join(format!("rustshot-hist-ow-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-hist-ow-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let saved = dir.join("kept.png");
     std::fs::write(&saved, b"png").unwrap();
@@ -610,7 +610,7 @@ fn open_with_picks_the_file() {
 #[test]
 fn share_hands_the_file() {
     let (_r, st) = fixture("share");
-    let dir = std::env::temp_dir().join(format!("rustshot-hist-share-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-hist-share-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let saved = dir.join("kept.png");
     std::fs::write(&saved, b"png").unwrap();
@@ -669,7 +669,7 @@ fn history_window_smoke() {
     let (_tx, rx) = crate::chan::channel();
     let mut w = window::Window::new(history(&st), rx);
     let mut d = crate::wind::AutoClose::new(&mut w, 1000);
-    let spec = crate::wind::WindowSpec { title: "Rustshot History".into(), w: W, h: H, resizable: true, min: MIN, controls: crate::wind::Controls::MinMaxClose };
+    let spec = crate::wind::WindowSpec { title: "Clipit History".into(), w: W, h: H, resizable: true, min: MIN, controls: crate::wind::Controls::MinMaxClose };
     crate::wind::run_window(spec, &mut d).expect("history window");
     assert!(d.frames > 0, "drew a frame");
 }
@@ -760,34 +760,6 @@ fn details_panel_fits_in_long_languages() {
             let mut focus = FocusState::default();
             render_with(&mut h, &DARK, 1280, 720, 1.0, &Input::default(), &mut focus);
             crate::ui::preview::assert_fits(&focus, 1280, 720, 1.0, &format!("history details {lang}"));
-        });
-    }
-}
-
-/// The Microsoft Store screenshot (docs/store/screenshots): the grid at
-/// 125 %, a capture selected and another hovered, with Windows paths;
-/// in each of [`crate::ui::preview::store_langs`] (`<lang>/`).
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn store_screenshot_history() {
-    let k = 1.25;
-    for lang in crate::ui::preview::store_langs() {
-        crate::i18n::with_lang(lang, || {
-            let (_r, st) = fixture(&format!("store-{lang}"));
-            for e in st.list() {
-                st.update(&e.id, |m| {
-                    m.monitor = "Display 1".into();
-                    m.saved = m.saved.as_ref().and_then(|p| p.file_name()).map(|n| PathBuf::from(format!("C:\\Users\\you\\Pictures\\rustshot\\{}", n.to_string_lossy())));
-                    m.file = m.file.as_ref().map(|_| PathBuf::from("C:\\Users\\you\\Videos\\rustshot\\rec.mp4"));
-                })
-                .unwrap();
-            }
-            let mut h = history(&st);
-            h.sel = vec![h.entries[3].id.clone()];
-            let l = layout_of(&h, 1280.0, 720.0);
-            let (hx, hy) = centre(l.on_screen(l.items[2].thumb, 0.0));
-            let (img, _) = render(&mut h, &DARK, 1280, 720, k, &at(hx, hy + 50.0, k));
-            crate::ui::preview::save_lang(lang, "store-history-dark.png", &img);
         });
     }
 }

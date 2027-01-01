@@ -7,9 +7,9 @@
 //! is not there). macOS: `open` (the default app).
 //!
 //! A capture that was saved opens as that file; one that was not is
-//! written to a private folder first: `%TEMP%\rustshot-open` (Windows,
-//! per user), `$XDG_RUNTIME_DIR/rustshot-open` (Linux; else under the
-//! cache folder), `$TMPDIR/rustshot-open` (macOS, per user). On Unix the
+//! written to a private folder first: `%TEMP%\clipit-open` (Windows,
+//! per user), `$XDG_RUNTIME_DIR/clipit-open` (Linux; else under the
+//! cache folder), `$TMPDIR/clipit-open` (macOS, per user). On Unix the
 //! folder is 0700 and must be ours (a pre-made one that is not is
 //! refused) and the files 0600. They are removed once a day old, when the
 //! daemon starts ([`cleanup`]).
@@ -29,13 +29,13 @@ pub fn temp_dir() -> PathBuf {
     {
         let abs = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
         if let Some(r) = abs("XDG_RUNTIME_DIR").filter(|p| p.is_dir()) {
-            return r.join("rustshot-open");
+            return r.join("clipit-open");
         }
         if let Some(c) = abs("XDG_CACHE_HOME").or_else(|| abs("HOME").map(|h| h.join(".cache"))) {
-            return c.join("rustshot").join("open");
+            return c.join("clipit").join("open");
         }
     }
-    std::env::temp_dir().join("rustshot-open")
+    std::env::temp_dir().join("clipit-open")
 }
 
 /// Whether a folder with these facts may hold captures: a real folder
@@ -158,9 +158,9 @@ pub fn open(file: &Path) {
     #[cfg(not(test))]
     {
         let f = file.to_path_buf();
-        let _ = std::thread::Builder::new().name("rustshot-open-with".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("clipit-open-with".into()).spawn(move || {
             if let Err(e) = open_now(&f, None) {
-                eprintln!("rustshot: {e}");
+                eprintln!("clipit: {e}");
                 crate::tray::notify(&e);
             }
         });
@@ -237,7 +237,7 @@ mod imp {
     fn portal(file: &std::path::Path) -> Result<(), Missing> {
         let mut c = Conn::session_within(Duration::from_secs(2)).map_err(|_| Missing::No)?;
         let f = std::fs::File::open(file).map_err(|e| Missing::Failed(e.to_string()))?;
-        let token = format!("rustshot_open_{}", std::process::id());
+        let token = format!("clipit_open_{}", std::process::id());
         let rule = crate::dbus::signal_rule("", "", "org.freedesktop.portal.Request", "Response");
         crate::dbus::add_match(&mut c, &rule).map_err(|_| Missing::No)?;
         let mut m = super::portal_open_file(&token);
@@ -277,7 +277,7 @@ mod tests {
     use super::*;
 
     fn scratch(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rustshot-openwith-{tag}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-openwith-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

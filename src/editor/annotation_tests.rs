@@ -136,7 +136,7 @@ fn compact_zoom_is_display_only_and_white_margins_are_explicit() {
 fn padding_survives_select_and_keeps_repeat_at_the_original_region() {
     let _mods = hold(NONE);
     let mut a = app();
-    a.history_root = Some(std::env::temp_dir().join("rustshot-compact-history-unused"));
+    a.history_root = Some(std::env::temp_dir().join("clipit-compact-history-unused"));
     small(&mut a, r(300., 200., 64., 32.));
     tap(&mut a, Step::Padding);
     let e = ed(&mut a);
@@ -327,64 +327,4 @@ fn drawing_aligns_box_edges_and_alt_bypasses() {
     let _alt = hold(Mods { alt: true, ..NONE });
     drag(&mut a, (323, 540), (512, 610));
     assert!(matches!(ed(&mut a).objects[2],Obj::Rect{r:q,..} if q == r(323.,540.,189.,70.)));
-}
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_compact_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |img: PixBuf, name: &str| std::fs::write(dir.join(name), img.to_png().unwrap()).unwrap();
-    let _mods = hold(NONE);
-    let input = std::fs::read(dir.join("launcher_light_1x.png")).ok().and_then(|raw| PixBuf::from_png(&raw).ok());
-    for (name, x, y, w, h, scale) in [
-        ("center", 600, 380, 64, 32, 1.),
-        ("edge", 0, 0, 64, 32, 1.),
-        ("large", 1040, 700, 159, 95, 1.),
-        ("high", 1360, 850, 64, 32, 2.),
-        ("tiny", 600, 380, 16, 16, 1.),
-        ("wide", 380, 10, 520, 60, 1.),
-        ("normal", 420, 230, 600, 400, 1.),
-        ("tall", 630, 0, 80, 900, 1.),
-    ] {
-        let mut a = preview_app(theme::LIGHT, None);
-        a.focus_tries = u8::MAX;
-        let e = ed(&mut a);
-        e.cfg.contrast_opacity = 0;
-        e.shot.scale = scale;
-        e.mem.set_color(Tool::NumberedRect, C4::rgb(139, 92, 246));
-        e.mem.set_size(Tool::NumberedRect, 1.);
-        if let Some(input) = &input {
-            let (dx, dy) = (x - 18, y - 35);
-            for sy in 0..input.height() as i32 {
-                for sx in 0..input.width() as i32 {
-                    if !(0..1440).contains(&(sx + dx)) || !(0..900).contains(&(sy + dy)) {
-                        continue;
-                    }
-                    let si = (sy as usize * input.width() as usize + sx as usize) * 4;
-                    let di = ((sy + dy) as usize * 1440 + (sx + dx) as usize) * 4;
-                    e.base.as_raw_mut()[di..di + 4].copy_from_slice(&input.as_raw()[si..si + 4]);
-                }
-            }
-        }
-        let sel = r(x as f32, y as f32, w as f32, h as f32);
-        e.sel = Some(sel);
-        e.tool = Some(Tool::NumberedRect);
-        save(settled_frame(&mut a), &format!("small-{name}.png"));
-        if name == "center" || name == "normal" {
-            let v = ed(&mut a).view();
-            let start = v.to_win(Pt::new(sel.x + if name == "normal" { 12. } else { 4. }, sel.y + 2.));
-            let end = v.to_win(Pt::new(sel.x + 56., sel.y + 27.));
-            drag(&mut a, (start.x as i32, start.y as i32), (end.x as i32, end.y as i32));
-            save(settled_frame(&mut a), &format!("small-{name}-drawn.png"));
-            if name == "center" {
-                tap(&mut a, Step::Padding);
-                save(settled_frame(&mut a), "small-padded.png");
-            }
-            let e = ed(&mut a);
-            e.obj.sel = vec![0];
-            save(settled_frame(&mut a), &format!("small-{name}-selected.png"));
-        }
-    }
 }

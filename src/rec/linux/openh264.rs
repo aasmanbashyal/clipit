@@ -1,7 +1,7 @@
 //! Cisco's OpenH264, for MP4 on Linux without ffmpeg: downloaded on the
 //! user's request ([`download`]) from Cisco (the only URLs allowed are the
 //! ones pinned in [`crate::rec::openh264_pins`]), verified, unpacked and
-//! kept in `$XDG_DATA_HOME/rustshot/openh264/` (mode 0700), then loaded
+//! kept in `$XDG_DATA_HOME/clipit/openh264/` (mode 0700), then loaded
 //! with `dlopen` by that absolute path only ([`OpenH264::load`]).
 //!
 //! Download and verification: the `.bz2` is fetched with curl (plain HTTP,
@@ -42,14 +42,14 @@ pub fn bzip2_in(snap: Option<OsString>, is_file: impl Fn(&Path) -> bool) -> Opti
     (snap.is_absolute() && is_file(&p)).then_some(p)
 }
 
-/// Where the library is kept: `$XDG_DATA_HOME/rustshot/openh264` (when
-/// that is absolute), else `~/.local/share/rustshot/openh264`.
+/// Where the library is kept: `$XDG_DATA_HOME/clipit/openh264` (when
+/// that is absolute), else `~/.local/share/clipit/openh264`.
 pub fn dir_from(xdg_data_home: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
     let base = match xdg_data_home.map(PathBuf::from).filter(|p| p.is_absolute()) {
         Some(p) => p,
         None => PathBuf::from(home?).join(".local/share"),
     };
-    base.is_absolute().then(|| base.join("rustshot").join("openh264"))
+    base.is_absolute().then(|| base.join("clipit").join("openh264"))
 }
 
 /// [`dir_from`] for this user.
@@ -143,7 +143,7 @@ pub fn sweep_in(dir: &Path, me: u32, alive: impl Fn(u32) -> bool) -> Vec<PathBuf
 pub fn sweep() {
     if let Some(d) = dir() {
         for p in sweep_in(&d, std::process::id(), |pid| Path::new(&format!("/proc/{pid}")).exists()) {
-            eprintln!("rustshot: removed an unfinished OpenH264 download: {}", p.display());
+            eprintln!("clipit: removed an unfinished OpenH264 download: {}", p.display());
         }
     }
 }
@@ -855,16 +855,16 @@ mod tests {
         // Absolute paths on the machine running the test.
         let (data, home) = if cfg!(windows) { (r"C:\data", r"C:\home\u") } else { ("/data", "/home/u") };
         let d = dir_from(Some(data.into()), Some(home.into())).unwrap();
-        assert_eq!(d, Path::new(data).join("rustshot").join("openh264"));
+        assert_eq!(d, Path::new(data).join("clipit").join("openh264"));
         let d = dir_from(Some("relative".into()), Some(home.into())).unwrap();
-        assert_eq!(d, Path::new(home).join(".local/share").join("rustshot").join("openh264"));
+        assert_eq!(d, Path::new(home).join(".local/share").join("clipit").join("openh264"));
         assert!(dir_from(None, None).is_none());
         assert!(dir_from(None, Some("rel".into())).is_none(), "a relative home is not used");
         assert!(lib_path(Path::new("/x"), &PINS[0]).ends_with("libopenh264-2.6.0-linux64.8.so"));
     }
 
     fn scratch(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("rustshot-oh264-{name}-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-oh264-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -904,7 +904,7 @@ mod tests {
 
     #[test]
     fn bzip2_is_the_systems_else_the_snaps() {
-        let root = if cfg!(windows) { "C:/snap/rustshot/7" } else { "/snap/rustshot/7" };
+        let root = if cfg!(windows) { "C:/snap/clipit/7" } else { "/snap/clipit/7" };
         let sys = |q: &Path| q == Path::new(BZIP2);
         assert_eq!(bzip2_in(None, sys), Some(PathBuf::from(BZIP2)));
         assert_eq!(bzip2_in(Some(root.into()), sys), Some(PathBuf::from(BZIP2)));
@@ -913,7 +913,7 @@ mod tests {
         assert_eq!(bzip2_in(Some(root.into()), has), Some(snapped.clone()));
         assert_eq!(bzip2_in(None, has), None);
         // A relative $SNAP is not trusted.
-        assert_eq!(bzip2_in(Some("rustshot".into()), |q: &Path| q.ends_with("usr/bin/bzip2") && q != Path::new(BZIP2)), None);
+        assert_eq!(bzip2_in(Some("clipit".into()), |q: &Path| q.ends_with("usr/bin/bzip2") && q != Path::new(BZIP2)), None);
     }
 
     #[test]
@@ -1000,7 +1000,7 @@ mod tests {
         for keep in ["libopenh264-2.6.0-linux64.8.so", "x.download", "a.b.download", "a.x-1.download", "a.1-.download", "notes.txt"] {
             assert!(!stale_download(keep, 9, alive), "{keep}");
         }
-        let d = std::env::temp_dir().join(format!("rustshot-oh264-sweep-{}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-oh264-sweep-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let names = ["lib.so.bz2.42-1.download", "lib.so.bz2.42-2.download.part", "lib.so.bz2.77-1.download", "lib.so"];

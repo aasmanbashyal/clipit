@@ -5,11 +5,11 @@ use crate::chan::{self as mpsc, Receiver, Sender};
 #[derive(Debug, Clone)]
 pub enum HotEvent {
     Capture,
-    /// Rustshot was started again while this daemon runs (no command: the
-    /// Start menu, the exe, `rustshot`): a capture, or Settings when the
+    /// Clipit was started again while this daemon runs (no command: the
+    /// Start menu, the exe, `clipit`): a capture, or Settings when the
     /// tray icon is hidden (or no capture can start now).
     Relaunch,
-    /// `rustshot daemon --force` found this run: an on-demand run becomes
+    /// `clipit daemon --force` found this run: an on-demand run becomes
     /// the daemon (all its hotkeys, it stays); a stopping one stays.
     #[cfg_attr(not(windows), allow(dead_code))] // sent on Windows only
     BecomeDaemon,
@@ -191,7 +191,7 @@ pub struct Hotkeys {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 #[cfg_attr(target_os = "macos", allow(dead_code))] // macOS: hotkeys apply after a restart
 pub enum Cause {
-    /// Not a chord Rustshot can register (or a key this keyboard lacks).
+    /// Not a chord Clipit can register (or a key this keyboard lacks).
     Invalid,
     /// No X display to grab keys on (Linux).
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
@@ -360,7 +360,7 @@ impl Failure {
     }
 
     /// The failure as one short line of a [`summary`]: "Capture region:
-    /// Shift+Win+X → now Shift+Win+Q", "Quit Rustshot: Ctrl+Alt+Shift+Q —
+    /// Shift+Win+X → now Shift+Win+Q", "Quit Clipit: Ctrl+Alt+Shift+Q —
     /// not set".
     pub fn line(&self) -> String {
         let chord = chord_label(&self.wanted);
@@ -769,7 +769,7 @@ impl Hotkeys {
         #[cfg(target_os = "macos")]
         {
             if want != self.specs {
-                eprintln!("rustshot: new global hotkeys take effect after a restart");
+                eprintln!("clipit: new global hotkeys take effect after a restart");
             }
             Vec::new()
         }
@@ -809,8 +809,6 @@ mod imp;
 #[cfg(target_os = "macos")]
 #[path = "hotkey_macos.rs"]
 mod imp;
-#[cfg(target_os = "macos")]
-pub(crate) use imp::pump;
 
 /// Parse things like `Shift+Meta+X`, `Ctrl+Alt+Shift+Q`, `PrintScreen`.
 /// Returns `(modifier flags, virtual-key code)` for `RegisterHotKey`.
@@ -1090,7 +1088,7 @@ mod tests {
     fn failure_causes_have_their_own_words() {
         let m = |c| fail(1, "Ctrl+Alt+F9", c, Some("Ctrl+Alt+Shift+Q")).message();
         assert_eq!(m(Cause::InUse), "Couldn't register Ctrl+Alt+F9 — it's in use by another app; kept Ctrl+Alt+Shift+Q.");
-        assert_eq!(m(Cause::Invalid), "Couldn't register Ctrl+Alt+F9 — it's not a hotkey Rustshot can register; kept Ctrl+Alt+Shift+Q.");
+        assert_eq!(m(Cause::Invalid), "Couldn't register Ctrl+Alt+F9 — it's not a hotkey Clipit can register; kept Ctrl+Alt+Shift+Q.");
         assert_eq!(m(Cause::NoDisplay), "Couldn't register Ctrl+Alt+F9 — no X display is available; kept Ctrl+Alt+Shift+Q.");
         assert_eq!(m(Cause::Unknown), "Couldn't confirm Ctrl+Alt+F9 was registered.");
         // An invalid chord is reported as such, left as written.
@@ -1099,7 +1097,7 @@ mod tests {
         });
         assert_eq!(
             f[0].message(),
-            "Couldn't register Hyper+X \u{2014} it's not a hotkey Rustshot can register. Pick another key: click Change shortcuts\u{2026}, click the Capture region key and press a new one."
+            "Couldn't register Hyper+X \u{2014} it's not a hotkey Clipit can register. Pick another key: click Change shortcuts\u{2026}, click the Capture region key and press a new one."
         );
     }
 

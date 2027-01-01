@@ -271,7 +271,7 @@ impl Warm {
             Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return self.last.is_some(),
             Err(e) => {
                 if e.code() == DXGI_ERROR_ACCESS_LOST {
-                    eprintln!("rustshot: HDR display duplication lost; re-created at the next capture");
+                    eprintln!("clipit: HDR display duplication lost; re-created at the next capture");
                 }
                 self.dup = None;
                 self.last = None;
@@ -423,7 +423,7 @@ pub fn grab(area: IRect) -> Vec<(IRect, PixBuf)> {
             }
             None if !w.logged => {
                 w.logged = true;
-                eprintln!("rustshot: the HDR display has no image yet; captured as is (washed out)");
+                eprintln!("clipit: the HDR display has no image yet; captured as is (washed out)");
             }
             None => {}
         }

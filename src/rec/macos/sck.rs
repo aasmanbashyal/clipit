@@ -226,7 +226,7 @@ pub fn open(area: IRect, fps: u32, mp4: bool, sound: bool, keep: &[u32]) -> Resu
         let st: *mut c_void = msg0(objc_cls(c"SCStream"), objc_sel(c"alloc"));
         let st: *mut c_void = msg3(st, objc_sel(c"initWithFilter:configuration:delegate:"), flt.ptr(), c, sink.ptr());
         let stream = Id::owned(st).ok_or_else(|| anyhow!("create the screen stream"))?;
-        let video_q = Queue::serial(c"rustshot.sck.video");
+        let video_q = Queue::serial(c"clipit.sck.video");
         let mut err: *mut c_void = core::ptr::null_mut();
         let ok: i8 = msg4(
             stream.ptr(),
@@ -245,7 +245,7 @@ pub fn open(area: IRect, fps: u32, mp4: bool, sound: bool, keep: &[u32]) -> Resu
             sound_res = Some(Err("system sound needs macOS 13 or later".into()));
         }
         if let Some(feed) = &audio {
-            let q = Queue::serial(c"rustshot.sck.audio");
+            let q = Queue::serial(c"clipit.sck.audio");
             let mut err: *mut c_void = core::ptr::null_mut();
             let ok: i8 = msg4(
                 stream.ptr(),
@@ -271,7 +271,7 @@ pub fn open(area: IRect, fps: u32, mp4: bool, sound: bool, keep: &[u32]) -> Resu
             Err(_) => bail!("the screen stream did not start"),
         }
         eprintln!(
-            "rustshot: recording {}x{} from display {} ({}x{} pt at {}, {})",
+            "clipit: recording {}x{} from display {} ({}x{} pt at {}, {})",
             g.w, g.h, ids[i], g.src.w, g.src.h, g.src.x, g.src.y
         );
         Ok(Opened { video: src, audio: sound_res })
@@ -322,7 +322,7 @@ impl Drop for SckSource {
             // delegate after this. Its context (and the closures, which
             // hold `Shared`) is leaked rather than freed under it — a
             // small, one-off leak against a use-after-free.
-            eprintln!("rustshot: the screen stream did not stop in time; its delegate is leaked");
+            eprintln!("clipit: the screen stream did not stop in time; its delegate is leaked");
             std::mem::forget(self.sink.take());
         }
     }

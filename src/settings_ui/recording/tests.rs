@@ -6,7 +6,7 @@ use crate::ui::{preview, FocusState, Input};
 use std::path::Path;
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rustshot-setrec-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-setrec-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -385,8 +385,8 @@ fn preview_background_row_pngs() {
     use crate::cam::bg::Blur;
     let off = Blur::Off {
         asset: crate::fetch::MODEL.asset,
-        url: crate::fetch::MODEL.url(env!("CARGO_PKG_VERSION")),
-        path: r"C:\Users\you\AppData\Local\rustshot-data\models\selfie.bin".into(),
+        url: crate::fetch::MODEL.url(crate::fetch::DATA_VERSION),
+        path: r"C:\Users\you\AppData\Local\clipit-data\models\selfie.bin".into(),
     };
     let states = [
         ("blur", Blur::Ready),
@@ -394,7 +394,7 @@ fn preview_background_row_pngs() {
         ("downloading", Blur::Downloading(40)),
         ("failed", Blur::Failed("HTTP 404".into())),
         ("noblur", off),
-        ("damaged", Blur::Damaged(r"C:\Users\you\AppData\Local\rustshot-data\models\selfie.bin".into())),
+        ("damaged", Blur::Damaged(r"C:\Users\you\AppData\Local\clipit-data\models\selfie.bin".into())),
     ];
     for (tname, th) in [("dark", &DARK), ("light", &LIGHT)] {
         for (name, state) in &states {

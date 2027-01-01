@@ -37,7 +37,7 @@ fn hidden(a: &App) -> bool {
 struct TempDir(std::path::PathBuf);
 impl TempDir {
     fn new(tag: &str) -> Self {
-        let d = std::env::temp_dir().join(format!("rustshot-pin-{}-{tag}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-pin-{}-{tag}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         TempDir(d)
@@ -77,7 +77,7 @@ fn the_pin_button_pins() {
     assert_eq!(crate::pin::take_opened(), [((900, 500), (40, 30))]);
 }
 
-/// A one-shot run (`rustshot gui`) that pinned stays up, hidden, until its
+/// A one-shot run (`clipit gui`) that pinned stays up, hidden, until its
 /// last pin is closed; then it ends like a capture (code 0).
 #[test]
 fn a_one_shot_run_waits_for_its_pins() {

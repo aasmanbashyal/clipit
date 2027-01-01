@@ -6,7 +6,7 @@ use crate::ui::preview;
 const NOW: export::Tm = (2026, 10, 10, 14, 30, 5);
 
 fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("rustshot-set-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-set-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -223,7 +223,7 @@ fn conflicts_and_global_notes() {
     f.repeat = Chord::parse("PrintScreen");
     assert_eq!(f.global_note(5), None);
     f.rec.hotkey = f.quit;
-    assert!(f.global_note(2).unwrap().contains("Quit Rustshot"));
+    assert!(f.global_note(2).unwrap().contains("Quit Clipit"));
 }
 
 /// Reset to defaults puts every overlay key and global hotkey back.
@@ -317,7 +317,7 @@ fn download_switch_applies_on_save() {
 }
 
 /// The fake handler the guide tests read: 0 none, 1 the Snipping Tool,
-/// 2 a missing app, 3 Rustshot. One test at a time sets it.
+/// 2 a missing app, 3 Clipit. One test at a time sets it.
 static FAKE_HANDLER: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 static GUIDE_LOCK: Mutex<()> = Mutex::new(());
 
@@ -343,7 +343,7 @@ fn guide_settings(p: &Path) -> Settings {
 
 /// Turning the toggle on while Windows opens something else shows the
 /// guide (and OK leaves the window open for it); Open Default apps keeps
-/// it; back in the window with Rustshot chosen, it closes with a toast
+/// it; back in the window with Clipit chosen, it closes with a toast
 /// and a ticked "Don't show again" is written.
 #[test]
 fn screenclip_guide_flow() {
@@ -371,15 +371,15 @@ fn screenclip_guide_flow() {
     assert_eq!(s.modal, Some(Modal::Guide { broken: false, dont_show: false }));
     assert_eq!(s.on(Click::DontShow), vec![]);
     assert_eq!(s.modal, Some(Modal::Guide { broken: false, dont_show: true }));
-    // Back with Rustshot chosen: closed, the toast, the hint off on disk.
+    // Back with Clipit chosen: closed, the toast, the hint off on disk.
     set_fake(3);
     assert!(s.refocused());
     assert!(s.modal.is_none() && !s.guide_away);
-    assert_eq!(s.toast.as_ref().map(|t| t.0.as_str()), Some("Win+Shift+S now opens Rustshot"));
+    assert_eq!(s.toast.as_ref().map(|t| t.0.as_str()), Some("Win+Shift+S now opens Clipit"));
     assert!(s.toast_live());
     assert!(!config::read_at(&p).unwrap().unwrap().screenclip_hint);
     assert!(!s.dirty(), "the hint is not a form change");
-    // Rustshot already chosen: the guide does not show.
+    // Clipit already chosen: the guide does not show.
     s.open_guide();
     assert!(s.modal.is_none());
     let _ = std::fs::remove_dir_all(&dir);
@@ -898,7 +898,7 @@ fn save_at_round_trips() {
     one.save_at = 1;
     assert_eq!(one.apply(&c, &c).save_scale, "logical");
     // In the window: the segment's "1×", then Custom with its slider.
-    let dir = std::env::temp_dir().join(format!("rustshot-saveat-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-saveat-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("config.toml");
     config::save_at(&p, &Config::default()).unwrap();
@@ -998,7 +998,7 @@ fn folder_notes() {
         assert_eq!(folder_note(r"\\server\share\x"), None, "shares are not probed");
     }
     #[cfg(unix)]
-    assert_eq!(folder_note("/no-such-root-rustshot/x"), Some("/no-such-root-rustshot does not exist.".into()));
+    assert_eq!(folder_note("/no-such-root-clipit/x"), Some("/no-such-root-clipit does not exist.".into()));
 }
 
 /// The drive is probed once per root: typing within it reads the cache.
@@ -1169,7 +1169,7 @@ fn hotkey_notes_route_to_dialog_or_balloon() {
 }
 
 /// The tray-icon-off question: one more line (and "Set up…") while
-/// Win+Shift+S does not open Rustshot; "Set up…" keeps the icon and goes
+/// Win+Shift+S does not open Clipit; "Set up…" keeps the icon and goes
 /// to the Win+Shift+S row. Saving the icon on again starts the daemon.
 /// Windows only: elsewhere tray off keeps a hidden daemon.
 #[cfg(windows)]
@@ -1191,7 +1191,7 @@ fn tray_off_question_variants() {
         s.set_screenclip = |_| Ok(()); // never the real registry
         assert_eq!(s.screenclip_ready(), Some(false));
         assert_eq!(s.hide_tray_text(), format!("{HIDE_TRAY}\n{HIDE_TRAY_SETUP}"));
-        assert_eq!(HIDE_TRAY_SETUP, "Rustshot isn't set as your screenshot app yet \u{2014} Set up\u{2026}");
+        assert_eq!(HIDE_TRAY_SETUP, "Clipit isn't set as your screenshot app yet \u{2014} Set up\u{2026}");
         s.form.show_tray = false;
         s.ask_hide_tray();
         let mut focus = FocusState::default();
@@ -1230,7 +1230,7 @@ fn tray_off_question_variants() {
 /// The Store build keeps a hidden daemon: its question and help say so.
 #[test]
 fn tray_off_notice_and_store_build() {
-    assert_eq!(TRAY_OFF_NOTICE, "Rustshot no longer runs in the background while the tray icon is off. Win+Shift+S and Print Screen can still open it.");
+    assert_eq!(TRAY_OFF_NOTICE, "Clipit no longer runs in the background while the tray icon is off. Win+Shift+S and Print Screen can still open it.");
     let dir = scratch("traynotice");
     let p = dir.join("config.toml");
     config::save_at(&p, &Config { show_tray: false, ..Config::default() }).unwrap();
@@ -1332,7 +1332,7 @@ fn first_save_over_comments_asks_once() {
     std::fs::write(&p, format!("# again\n{text}")).unwrap();
     s.form.ask = false;
     assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(_)]));
-    // A file rustshot wrote itself is never asked about.
+    // A file clipit wrote itself is never asked about.
     let mut s = settings_at(&p);
     s.form.theme = 2;
     assert!(matches!(&s.on(Click::Apply)[..], [Act::Saved(_)]));
@@ -1474,7 +1474,7 @@ fn press(vk: u32, mods: wind::Mods) -> Input {
 
 fn preview_cfg() -> Config {
     // An absolute path on every platform, so no folder note shifts the layout.
-    let save_path = if cfg!(windows) { r"C:\Users\denis\Pictures\rustshot" } else { "/home/denis/Pictures/rustshot" };
+    let save_path = if cfg!(windows) { r"C:\Users\denis\Pictures\clipit" } else { "/home/denis/Pictures/clipit" };
     Config { save_path: save_path.into(), copy_after_capture: true, ..Config::default() }
 }
 
@@ -1607,11 +1607,11 @@ fn conflicts(n: usize) -> Vec<crate::hotkey::Failure> {
 
 /// The hotkey dialog over Shortcuts › Global with 1, 4 and every hotkey
 /// taken by other apps (the most that fail at once) fits the window in
-/// English, the long pseudo-languages and the RUSTSHOT_FIT_LANGS
+/// English, the long pseudo-languages and the CLIPIT_FIT_LANGS
 /// catalogs: no line cut, its buttons inside the window. One failure
 /// keeps its sentence; several are a heading, a short line each (past
 /// [`hotkey::DIALOG_LINES`], "and N more") and how to pick a key once
-/// (RUSTSHOT_PREVIEW_DIR: `after/conflicts-<n>-<lang>.png`).
+/// (CLIPIT_PREVIEW_DIR: `after/conflicts-<n>-<lang>.png`).
 #[test]
 fn hotkey_conflicts_fit() {
     use crate::editor::{HotkeyNote, hotkey_note};
@@ -1689,13 +1689,13 @@ fn joined_notes_fit_in_whole_lines() {
 
 /// Every question and message of the window fits it in English and the
 /// long pseudo-languages: its buttons and checkbox inside the window,
-/// none over another (RUSTSHOT_PREVIEW_DIR: each, in each language).
+/// none over another (CLIPIT_PREVIEW_DIR: each, in each language).
 #[test]
 fn dialogs_fit_in_long_languages() {
     let modals = || {
         [
             Modal::Rewrite { close: false },
-            Modal::Error("Could not save C:\\Users\\someone\\AppData\\Roaming\\rustshot\\config.toml: access is denied".into()),
+            Modal::Error("Could not save C:\\Users\\someone\\AppData\\Roaming\\clipit\\config.toml: access is denied".into()),
             Modal::Hotkeys { text: "Win+Shift+S is used by another app.".into(), field: None },
             Modal::HideTray,
             Modal::TrayOffNotice,
@@ -1751,21 +1751,6 @@ fn language_frame_cost() {
     }
 }
 
-/// The Microsoft Store screenshot: Shortcuts › Global, dark, at 150 %, in
-/// each of [`preview::store_langs`] (`<lang>/`, RUSTSHOT_PREVIEW_DIR).
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn store_screenshot_settings() {
-    for lang in preview::store_langs() {
-        crate::i18n::with_lang(lang, || {
-            let mut s = sample();
-            s.section = KEYS_GLOBAL;
-            let (img, _) = render(&mut s, &DARK, 1.5, &Input::default(), &mut FocusState::default());
-            preview::save_lang(lang, "settings-shortcuts-global-dark-150.png", &img);
-        });
-    }
-}
-
 /// macOS (board 12): Settings' surface runs to the top edge under the
 /// transparent title bar. The layout starts below its 28 px strip (the
 /// rail's mark and the header's title drop clear of the traffic lights)
@@ -1807,8 +1792,8 @@ fn settings_under_the_macos_title_bar() {
     assert_eq!(super::win_h(), H + crate::wind::Overlap::native().top as u32);
 }
 
-/// Every section in the pseudo-languages and the RUSTSHOT_FIT_LANGS
-/// catalogs (RUSTSHOT_PREVIEW_DIR).
+/// Every section in the pseudo-languages and the CLIPIT_FIT_LANGS
+/// catalogs (CLIPIT_PREVIEW_DIR).
 #[test]
 fn preview_settings_pseudo_pngs() {
     for lang in ["qps", "qps-rtl"].into_iter().chain(crate::i18n::fit_langs()) {
@@ -1905,7 +1890,7 @@ fn preview_settings_pngs() {
             s.section = CAPTURE;
             let (img, _) = render(&mut s, th, k, &Input::default(), &mut FocusState::default());
             preview::save(&png("capture-screenclip-no-tray-off", tname, k), &img);
-            // The guide, and the toast once Rustshot is chosen.
+            // The guide, and the toast once Clipit is chosen.
             for (name, broken, dont_show) in [("screenclip-guide", false, false), ("screenclip-guide-broken", true, true)] {
                 let mut s = sample();
                 s.section = CAPTURE;
@@ -1943,7 +1928,7 @@ fn preview_settings_pngs() {
             // The questions.
             for (name, m) in [
                 ("rewrite", Modal::Rewrite { close: true }),
-                ("error", Modal::Error(r"Could not save C:\Users\denis\AppData\Roaming\rustshot\config.toml: Access is denied. (os error 5)".into())),
+                ("error", Modal::Error(r"Could not save C:\Users\denis\AppData\Roaming\clipit\config.toml: Access is denied. (os error 5)".into())),
                 ("hotkey-failed", Modal::Hotkeys { text: HOTKEY_TEXT.into(), field: Some("global3".into()) }),
                 ("hide-tray", Modal::HideTray),
             ] {
@@ -2018,7 +2003,7 @@ fn sections_fit(lang: &str) {
 
 /// The shortcut pages' labels (a long translation wrapped beside its
 /// cap) never run into their key caps, at every UI scale, in English, the
-/// pseudo-languages and the `RUSTSHOT_FIT_LANGS` catalogs; in English and
+/// pseudo-languages and the `CLIPIT_FIT_LANGS` catalogs; in English and
 /// the real languages every row's label fits on one line beside its cap
 /// in its column (the pages' two columns are slim enough), and every row
 /// sits in its column.
@@ -2104,7 +2089,7 @@ fn rail_fits() {
 }
 
 /// The rail's names end inside its items (10 px clear of the rail's
-/// edge) in English, the pseudo-languages and the `RUSTSHOT_FIT_LANGS`
+/// edge) in English, the pseudo-languages and the `CLIPIT_FIT_LANGS`
 /// catalogs, at 100 % and 150 %.
 #[test]
 fn rail_names_fit_in_every_language() {
@@ -2207,7 +2192,7 @@ fn e2e_rail_keys() {
     assert!(reached, "OK reached by Tab from Accept's cap");
 }
 
-/// The client points tools/sandbox-test/v030.ps1 clicks at 100 %: the
+/// The client points tests/windows/v030.ps1 clicks at 100 %: the
 /// rail's Capture (60, 93), then Capture › Play shutter sound (641, 304)
 /// (Win+Shift+S offered and off, as in a fresh sandbox).
 #[test]
@@ -2286,7 +2271,7 @@ fn general_controls_click() {
     #[cfg(windows)]
     assert_eq!(
         HIDE_TRAY,
-        "Rustshot won't run in the background. Win+Shift+S and Print Screen still open it if Rustshot is set as your screenshot app (Settings > Capture); other global shortcuts stop working. To open Settings, start Rustshot from the Start menu."
+        "Clipit won't run in the background. Win+Shift+S and Print Screen still open it if Clipit is set as your screenshot app (Settings > Capture); other global shortcuts stop working. To open Settings, start Clipit from the Start menu."
     );
     let mut qfocus = FocusState::default();
     assert_eq!(click(&mut s, &mut qfocus, "q_cancel", 1.0), Some(Click::KeepTray));
@@ -2560,7 +2545,7 @@ fn settings_window_smoke() {
     let (_tx, rx) = crate::chan::channel();
     let mut w = Window::new(s, crate::theme::resolve(&Config::default()), rx);
     let mut d = crate::wind::AutoClose::new(&mut w, 1000);
-    let spec = WindowSpec { title: "Rustshot Settings".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::MinClose };
+    let spec = WindowSpec { title: "Clipit Settings".into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::MinClose };
     wind::run_window(spec, &mut d).expect("settings window");
     assert!(d.frames > 0, "drew a frame");
     let _ = std::fs::remove_dir_all(&dir);

@@ -344,14 +344,14 @@ fn countdown_ticks_into_go() {
 }
 
 /// Preview PNGs of the control bar, the countdown and the tray while
-/// recording (dark and light) under `RUSTSHOT_PREVIEW_DIR`.
+/// recording (dark and light) under `CLIPIT_PREVIEW_DIR`.
 #[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
+#[ignore = "writes preview PNGs; set CLIPIT_PREVIEW_DIR"]
 fn render_recording_previews() {
     use crate::editor::style::Ui;
     use crate::pixbuf::PixBuf;
     use crate::theme::{DARK, LIGHT};
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
+    let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") else { return };
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let save = |name: &str, w: usize, h: usize, bgra: &[u8], bg: [u8; 3]| {
@@ -387,7 +387,7 @@ fn render_recording_previews() {
         let items = crate::tray::menu(Some(false), Some(rec));
         let (w, h) = (360usize, 80 + 56 * items.len());
         let px = render_layer(w, h, |f| {
-            let g = crate::tray::tray_icon_rgba(32, true);
+            let g = crate::app_icon::rgba(32, true);
             for y in 0..64usize {
                 for x in 0..64usize {
                     let p = &g[((y / 2) * 32 + x / 2) * 4..][..4];
@@ -638,7 +638,7 @@ fn pill_states_follow_the_buttons() {
 /// Discard stops the recording and deletes the file: it ends cancelled.
 #[test]
 fn discard_deletes_the_file() {
-    let dir = std::env::temp_dir().join(format!("rustshot-discard-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-discard-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let file = dir.join("a.mp4");
     std::fs::write(&file, b"x").unwrap();

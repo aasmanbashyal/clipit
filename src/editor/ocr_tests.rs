@@ -74,11 +74,11 @@ fn copy_text_key_recognizes_and_copies_the_selection() {
     let (a, copied, shown) = daemon_ocr(
         |img| {
             assert_eq!(img.dimensions(), (300, 200), "the selection");
-            Ok("Hello Rustshot 123\nsecond line".into())
+            Ok("Hello Clipit 123\nsecond line".into())
         },
         |a| key_m(a, 'O' as u32, NONE),
     );
-    assert_eq!(copied, ["Hello Rustshot 123\nsecond line"]);
+    assert_eq!(copied, ["Hello Clipit 123\nsecond line"]);
     assert_eq!(texts(&shown), ["Copied text \u{b7} 2 lines"]);
     assert_eq!(shown[0].kind, ToastKind::Success);
     assert_eq!(a.last_region, Some((100, 80, 300, 200)));
@@ -190,37 +190,4 @@ fn two_copy_texts_in_flight_both_deliver() {
     assert!(a.ocr.is_empty());
     assert_eq!(copied, ["300x180", "300x200"], "the quick second one first, then the first");
     assert_eq!(texts(&shown), ["Copied text \u{b7} 1 line", "Copied text \u{b7} 1 line"]);
-}
-
-/// Preview PNGs under `RUSTSHOT_PREVIEW_DIR`: the toolbar with Copy text
-/// hovered (its tooltip), and the notices it ends with (dark and light).
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_copy_text_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let big = r(100.0, 80.0, 1240.0, 700.0);
-    for (tn, th, bg) in [("dark", theme::DARK, [38u8, 44, 58]), ("light", theme::LIGHT, [214, 222, 232])] {
-        let mut a = super::tests::preview_app_with(th, Some(big), synthetic_shot());
-        a.focus_tries = u8::MAX;
-        super::tests::settled_frame(&mut a);
-        let e = edit_of(&mut a);
-        e.hover = e.toolbar.as_ref().unwrap().items.iter().position(|it| it.kind == toolbar::Kind::Btn(Act::CopyText));
-        e.hover_at = Instant::now() - Duration::from_secs(2);
-        let img = super::tests::settled_frame(&mut a);
-        std::fs::write(dir.join(format!("{tn}-toolbar-copy-text-tip.png")), img.to_png().unwrap()).unwrap();
-        let notes = [
-            ("copied-text", crate::ocr::note(&Ok("a\nb\nc".into()), Ok(()))),
-            ("no-text", crate::ocr::note(&Ok(String::new()), Ok(()))),
-            ("no-tesseract", crate::ocr::note(&Err(crate::ocr::OcrError::NoTesseract), Ok(()))),
-        ];
-        for s in [1.0f32, 2.0] {
-            for (name, note) in &notes {
-                let (w, h, px) = crate::notice::render(note, &th, s, 1.0);
-                let img = PixBuf::from_raw(w, h, crate::rec_ui::layer_over(&px, bg)).unwrap();
-                std::fs::write(dir.join(format!("{tn}-notice-{name}@{s}x.png")), img.to_png().unwrap()).unwrap();
-            }
-        }
-    }
 }

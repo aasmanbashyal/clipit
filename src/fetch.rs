@@ -1,4 +1,4 @@
-//! Data files downloaded on demand from this version's GitHub release:
+//! Data files downloaded on demand from the pinned Rustshot release:
 //! the camera blur's model (when the blur is first turned on) and the
 //! language files (when a language is chosen). Nothing is sent but the
 //! request for the file.
@@ -7,7 +7,7 @@
 //! from build.rs) with its release asset name, size and SHA-256. A
 //! download ([`ensure`]) takes `SHA256SUMS` and the asset from
 //! `https://github.com/nappsllc/rustshot/releases/download/v<version>/`
-//! through the updater's guarded transport (that URL prefix only,
+//! through the guarded download transport (that URL prefix only,
 //! redirects only to GitHub's asset hosts), refuses a `SHA256SUMS` whose
 //! entry is not the manifest's, caps the size, checks the SHA-256, and
 //! renames the file into the cache ([`crate::datadir::cache_dir`]) only
@@ -29,6 +29,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
+/// These checksums correspond to the original project's data release.
+/// A Clipit version change must not silently change the asset source.
+pub(crate) const DATA_VERSION: &str = "0.6.7";
+
 /// A data file of this version.
 #[derive(Debug, PartialEq, Eq)]
 pub struct DataFile {
@@ -46,7 +50,7 @@ pub struct DataFile {
 
 include!(concat!(env!("OUT_DIR"), "/lang_manifest.rs"));
 
-/// The person-segmentation model (`models/selfie.bin` in the source tree;
+/// The person-segmentation model (`assets/models/selfie.bin` in the source tree;
 /// the release asset is named after its hash). The test
 /// `model_manifest_matches_the_file` says when it changes.
 pub static MODEL: DataFile = DataFile {
@@ -338,10 +342,10 @@ impl Fetcher {
         let run = move || {
             let r = me.download(f).map_err(|e| friendly(&e));
             if let Err(e) = &r {
-                eprintln!("rustshot: couldn't download {}: {e}", f.asset);
+                eprintln!("clipit: couldn't download {}: {e}", f.asset);
                 lock(&me.failed).insert(f.asset, e.clone());
             } else {
-                eprintln!("rustshot: downloaded {} (SHA-256 verified)", f.asset);
+                eprintln!("clipit: downloaded {} (SHA-256 verified)", f.asset);
             }
             let waiters = lock(&me.jobs).remove(f.asset).map(|j| j.waiters).unwrap_or_default();
             me.bump();
@@ -349,7 +353,7 @@ impl Fetcher {
                 w(r.clone());
             }
         };
-        if let Err(e) = std::thread::Builder::new().name("rustshot-fetch".into()).spawn(run) {
+        if let Err(e) = std::thread::Builder::new().name("clipit-fetch".into()).spawn(run) {
             let waiters = lock(&self.jobs).remove(f.asset).map(|j| j.waiters).unwrap_or_default();
             let e = format!("start the download: {e}");
             lock(&self.failed).insert(f.asset, e.clone());
@@ -376,7 +380,7 @@ impl Fetcher {
                     Ok(v) if v != self.version && crate::release_data::parse_version(&v).is_some() => v,
                     _ => return Err(why),
                 };
-                eprintln!("rustshot: {}: {why}; trying release v{v}", f.asset);
+                eprintln!("clipit: {}: {why}; trying release v{v}", f.asset);
                 self.download_from(f, &v, &dest, dir).map_err(|e| match e {
                     Fetch::NotThere(_) => why,
                     Fetch::Err(e) => e,
@@ -501,10 +505,10 @@ pub fn global() -> &'static Arc<Fetcher> {
     static G: OnceLock<Arc<Fetcher>> = OnceLock::new();
     G.get_or_init(|| {
         #[cfg(test)]
-        return Arc::new(Fetcher::new(None, None, env!("CARGO_PKG_VERSION"), Box::new(Web)));
+        return Arc::new(Fetcher::new(None, None, DATA_VERSION, Box::new(Web)));
         #[cfg(not(test))]
         {
-            let f = Fetcher::new(datadir::cache_dir(), datadir::override_dir(), env!("CARGO_PKG_VERSION"), Box::new(Web)).with_fallback(crate::release_data::latest_version);
+            let f = Fetcher::new(datadir::cache_dir(), datadir::override_dir(), DATA_VERSION, Box::new(Web)).with_fallback(crate::release_data::latest_version);
             f.allowed.store(initial_allowed(crate::config::read_at(&crate::config::config_path())), Ordering::Relaxed);
             Arc::new(f)
         }
@@ -561,13 +565,13 @@ pub fn generation() -> u64 {
     global().generation()
 }
 
-/// `rustshot data [--fetch]`: each data file of this version, where it
+/// `clipit data [--fetch]`: each data file of this version, where it
 /// is, or what to download from where and where to save it; `fetch`
 /// downloads the missing ones (waiting for them). 0 when every file is
 /// here (or, without `fetch`, always), 1 otherwise.
 pub fn cli(fetch: bool) -> i32 {
     let g = global();
-    let ver = env!("CARGO_PKG_VERSION");
+    let ver = DATA_VERSION;
     let mut missing = 0;
     for f in manifest() {
         let mut st = g.state(f);
@@ -582,7 +586,7 @@ pub fn cli(fetch: bool) -> i32 {
                 eprintln!("{}: not downloaded: {DISABLED} (download_data = false)", f.asset);
             }
         }
-        let to = g.cache_path(f).map_or_else(|| format!("{} in the folder RUSTSHOT_DATA_DIR names", f.rel), |p| p.display().to_string());
+        let to = g.cache_path(f).map_or_else(|| format!("{} in the folder CLIPIT_DATA_DIR names", f.rel), |p| p.display().to_string());
         match st {
             State::Ready(p) => println!("{}: {} (SHA-256 verified)", f.asset, p.display()),
             State::Failed(e) => {

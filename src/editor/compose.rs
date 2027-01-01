@@ -628,6 +628,88 @@ fn cell_align(r: PxRect, g: &CellGrid, size: (u32, u32)) -> PxRect {
 }
 
 impl Edit {
+    /// Most pointer moves have no toolbar or open menu. Resolve device
+    /// labels, file availability, colors and shortcuts only when visible.
+    fn layout_bar(&self, display: Option<FRect>, area: FRect, s: f32, compact: bool) -> Option<Toolbar> {
+        let recents = self.pick.as_ref().map(|_| self.recents());
+        let pv = self.pick.as_ref().zip(recents.as_deref()).map(|(p, recents)| toolbar::PickView {
+            ring: p.target == super::pick::Target::Ring,
+            alpha: p.has_alpha(),
+            recents,
+        });
+        // While selecting, only a standalone picker can be visible.
+        let Some(sel) = display.filter(|_| !matches!(self.interact, Interact::NewSel { .. })) else {
+            return match (self.sel, self.assist.pick_at, pv.as_ref()) {
+                (None, Some(at), Some(pv)) => Some(toolbar::layout_picker(pv, at, area, s)),
+                _ => None,
+            };
+        };
+        let busy = !self.tasks.is_empty();
+        let record = crate::rec_ui::supported() && !busy;
+        let rp = &self.rec;
+        let video = record && rp.open;
+        let colors = if self.palette_open || video && rp.ring_pal { palette_colors(&self.cfg) } else { Vec::new() };
+        let names = rp.dev_open.filter(|_| video).map(|d| (d, rp.dev_names(d)));
+        let rec = video.then(|| {
+            let blur = crate::cam::bg::state();
+            toolbar::RecView {
+                format: rp.opts.format,
+                mp4: rp.mp4,
+                fps: rp.opts.fps(),
+                fps_choices: rp.opts.fps_choices(),
+                system: rp.opts.system,
+                mic: rp.opts.mic,
+                camera: rp.opts.camera,
+                cams: rp.has_cams(),
+                cams_looking: rp.cams_looking(),
+                shape: rp.opts.cam_shape,
+                bg: rp.opts.cam_bg,
+                blur: matches!(blur, crate::cam::bg::Blur::Ready | crate::cam::bg::Blur::Fetchable),
+                blur_note: blur.panel_note(),
+                blur_retry: matches!(blur, crate::cam::bg::Blur::Failed(_)),
+                blur_ask: rp.blur_ask,
+                source: rp.source,
+                countdown: rp.opts.countdown,
+                gif_max: rp.opts.gif_max,
+                meter: rp.meter.as_ref().map(|_| rp.bars),
+                mic_label: rp.mic_label(),
+                cam_label: rp.cam_label(),
+                devs: names.as_ref().map(|(d, n)| (*d, n.as_slice())),
+                dev_sel: rp.dev_open.map_or(0, |d| rp.dev_sel(d)),
+                ring: rp.opts.cam_ring,
+                ring_w: rp.opts.cam_ring_w,
+                ring_pal: rp.ring_pal,
+                ring_colors: &colors,
+                accent: self.th.accent,
+            }
+        });
+        let cur = self.cur_tool();
+        let slot_keys = self.slot_menu.then(|| toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &self.keys).1.join("+")));
+        let copy_menu = self.copy_menu_view();
+        Some(toolbar::layout_capture(&toolbar::Input {
+            sel,
+            area,
+            s,
+            busy,
+            can_undo: self.hi > 0,
+            can_redo: self.hi + 1 < self.hist.len(),
+            palette: self.palette_open.then_some(colors.as_slice()),
+            record,
+            rec: rec.as_ref(),
+            grip: rp.grip.filter(|_| rp.open),
+            // Not while the selection is dragged (it would repaint every move).
+            top: !matches!(self.interact, Interact::MoveSel { .. } | Interact::Resize { .. } | Interact::NewSel { .. }),
+            sizes: tools::has_size(cur),
+            colors: tools::has_color(cur),
+            fills: tools::has_fill(cur),
+            pick: pv.as_ref(),
+            save_menu: None,
+            slot_menu: slot_keys.as_ref(),
+            copy_menu: copy_menu.as_ref(),
+            freeform: (!busy && self.host.is_none()).then_some(self.snip.freeform),
+        }, compact))
+    }
+
     /// Resolve this frame: toolbar layout, tweens, area, toast, caret,
     /// draft; the result is `self.scene`. Also records what is drawn for
     /// `stale()` and rebuilds `composed` when objects changed.
@@ -647,86 +729,11 @@ impl Edit {
         let compact = self.compact_selection();
         let draw_only = self.compact_drawing();
         let display = work.map(|w| w.screen()).or(self.sel);
-        let colors = palette_colors(&self.cfg);
-        let rp = &self.rec;
-        let names = rp.dev_open.map(|d| (d, rp.dev_names(d)));
-        let mic_label = rp.mic_label();
-        let cam_label = rp.cam_label();
-        let blur = crate::cam::bg::state();
-        let rv = toolbar::RecView {
-            format: rp.opts.format,
-            mp4: rp.mp4,
-            fps: rp.opts.fps(),
-            fps_choices: rp.opts.fps_choices(),
-            system: rp.opts.system,
-            mic: rp.opts.mic,
-            camera: rp.opts.camera,
-            cams: rp.has_cams(),
-            cams_looking: rp.cams_looking(),
-            shape: rp.opts.cam_shape,
-            bg: rp.opts.cam_bg,
-            blur: matches!(blur, crate::cam::bg::Blur::Ready | crate::cam::bg::Blur::Fetchable),
-            blur_note: blur.panel_note(),
-            blur_retry: matches!(blur, crate::cam::bg::Blur::Failed(_)),
-            blur_ask: rp.blur_ask,
-            source: rp.source,
-            countdown: rp.opts.countdown,
-            gif_max: rp.opts.gif_max,
-            meter: rp.meter.as_ref().map(|_| rp.bars),
-            mic_label: &mic_label,
-            cam_label: &cam_label,
-            devs: names.as_ref().map(|(d, n)| (*d, n.as_slice())),
-            dev_sel: rp.dev_open.map_or(0, |d| rp.dev_sel(d)),
-            ring: rp.opts.cam_ring,
-            ring_w: rp.opts.cam_ring_w,
-            ring_pal: rp.ring_pal,
-            ring_colors: &colors,
-            accent: self.th.accent,
-        };
-        let cur = self.cur_tool();
-        let recents = self.recents();
-        let pv = self.pick.as_ref().map(|p| toolbar::PickView {
-            ring: p.target == super::pick::Target::Ring,
-            alpha: p.has_alpha(),
-            recents: &recents,
-        });
-        let busy = !self.tasks.is_empty();
-        let slot_keys = toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &self.keys).1.join("+"));
-        let copy_menu = self.copy_menu_view();
         if self.pick.is_none() {
             self.assist.pick_at = None;
         }
-        // Hidden while a new selection is drawn (it fades in on release):
-        // following the drag it would be redrawn on every move.
-        let bar_sel = display.filter(|_| !matches!(self.interact, Interact::NewSel { .. }));
-        let standalone = match (self.sel, self.assist.pick_at, pv.as_ref()) {
-            (None, Some(at), Some(pv)) => Some(toolbar::layout_picker(pv, at, area, s)),
-            _ => None,
-        };
-        self.toolbar = bar_sel.map(|sel| {
-            toolbar::layout_capture(&toolbar::Input {
-                sel,
-                area,
-                s,
-                busy,
-                can_undo: self.hi > 0,
-                can_redo: self.hi + 1 < self.hist.len(),
-                palette: self.palette_open.then_some(colors.as_slice()),
-                record: crate::rec_ui::supported() && !busy,
-                rec: (rp.open && crate::rec_ui::supported() && !busy).then_some(&rv),
-                grip: rp.grip.filter(|_| rp.open),
-                // Not while the selection is dragged (it would repaint every move).
-                top: !matches!(self.interact, Interact::MoveSel { .. } | Interact::Resize { .. } | Interact::NewSel { .. }),
-                sizes: tools::has_size(cur),
-                colors: tools::has_color(cur),
-                fills: tools::has_fill(cur),
-                pick: pv.as_ref(),
-                save_menu: None,
-                slot_menu: self.slot_menu.then_some(&slot_keys),
-                copy_menu: copy_menu.as_ref(),
-                freeform: (!busy && self.host.is_none()).then_some(self.snip.freeform),
-            }, compact)
-        }).or(standalone);
+        self.toolbar = self.layout_bar(display, area, s, compact);
+        let cur = self.cur_tool();
 
         let interacting = !matches!(self.interact, Interact::None);
         if self.toolbar.is_some() {
@@ -784,9 +791,8 @@ impl Edit {
                     _ => false,
                 };
         }
-        let tfont = self.text_font();
         let text = self.text.as_ref().map(|td| TextUi {
-            boxr: view.rect(text_box_rect(ww, td, self.mem.size(Tool::Text), tfont.as_ref(), s / view.z)),
+            boxr: view.rect(text_box_rect(ww, td, self.mem.size(Tool::Text), self.text_font().as_ref(), s / view.z)),
             pos: view.to_win(td.pos),
             text: td.text.clone(),
             px: self.mem.size(Tool::Text) * view.z,

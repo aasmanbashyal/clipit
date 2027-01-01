@@ -1,4 +1,4 @@
-//! The capture launcher (tray "Capture…", `rustshot launcher`): a small
+//! The capture launcher (tray "Capture…", `clipit launcher`): a small
 //! window choosing what to capture (Region / Screen / Window), after how
 //! long (0 / 3 / 5 / 10 s, or 0–60 s with the stepper) and what follows
 //! (Edit / Copy / Save / Pin), remembered in the config
@@ -395,7 +395,7 @@ pub fn show() {
     }
     #[cfg(not(target_os = "macos"))]
     if let Some(rx) = claim() {
-        std::thread::Builder::new().name("rustshot-launcher".into()).spawn(move || window::run(rx)).ok();
+        std::thread::Builder::new().name("clipit-launcher".into()).spawn(move || window::run(rx)).ok();
     }
 }
 
@@ -417,7 +417,7 @@ fn release() {
     *lock(&OPEN) = None;
 }
 
-/// `rustshot launcher` with no daemon: the window here, then the capture
+/// `clipit launcher` with no daemon: the window here, then the capture
 /// it chose (counted down by the one-shot editor). None: closed.
 pub fn run_here() -> Option<Plan> {
     #[cfg(target_os = "macos")]

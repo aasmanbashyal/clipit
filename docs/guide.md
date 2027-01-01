@@ -1,7 +1,7 @@
-# Rustshot user guide
+# Clipit user guide
 
 The [README](../README.md) has the overview and the main keys. This page
-goes through each part of Rustshot in detail. Every key named here can be
+goes through each part of Clipit in detail. Every key named here can be
 remapped (see [configuration.md](configuration.md#remapping-editor-shortcuts)).
 
 - [Selecting](#selecting)
@@ -96,7 +96,7 @@ remembered (`selection_mode = "freeform"`); press
 <kbd>Shift</kbd>+<kbd>F</kbd> again for rectangles. History keeps the lasso
 with the capture (`mask` in its `meta.json`), so the Edit window opens it
 the same way; its `original.png` is cut by the lasso too, so nothing
-outside it is kept (an older Rustshot shows it transparent as well). A
+outside it is kept (an older Clipit shows it transparent as well). A
 lasso that cannot be read is not shown at all.
 
 **Crop** (<kbd>C</kbd>) shows a frame with handles inside the selection:
@@ -121,7 +121,7 @@ selection back. *Trim margins automatically* (Settings › Capture,
 
 **Scrolling capture** (<kbd>Shift</kbd>+<kbd>S</kbd>, or *Scrolling
 capture* in the `W × H` readout's menu) takes a page longer than the
-screen: select the part of a window that scrolls, and Rustshot closes the
+screen: select the part of a window that scrolls, and Clipit closes the
 overlay, scrolls that window step by step (it waits for smooth scrolling to
 settle after each), grabs the selection each time and stitches the frames
 by finding how far the content moved. Rows that stay put at the top and
@@ -139,6 +139,8 @@ end). Not on Wayland, where an app cannot scroll
 another's window, nor on macOS yet.
 
 ## Annotating
+
+![Light appearance of the annotation toolbar](screenshots/overlay-light.png)
 
 The tools: select (<kbd>V</kbd>), pencil (<kbd>P</kbd>), line
 (<kbd>L</kbd>), arrow (<kbd>A</kbd>), rectangle (<kbd>R</kbd>), ellipse
@@ -210,7 +212,7 @@ pickers, with Windows' `SetWindowDisplayAffinity` (`WDA_EXCLUDEFROMCAPTURE`
 or `WDA_MONITOR`) or macOS' `NSWindow.sharingType = .none`. The system
 then hands every screenshot tool what is behind such a window (or black),
 so window snapping outlines the window but the capture looks empty there.
-Rustshot paints a placeholder over the part of each such window that was
+Clipit paints a placeholder over the part of each such window that was
 visible when the capture was taken: a plain panel in the theme's colors
 with the window's rounded corners, a lock and *Hidden from screenshots*.
 It is part of the captured picture: the overlay, the saved file, the
@@ -228,7 +230,7 @@ delete it like any annotation; it is never resized. It is there from the
 start, so undo does not take it away. On Windows it is read with
 `GetCursorInfo` and drawn with `DrawIconEx`; on Linux it needs X11 and
 libXfixes (Wayland: no pointer). Not on macOS yet. Captures without an
-editing step (`rustshot full`) get it drawn in. Older builds skip the
+editing step (`clipit full`) get it drawn in. Older builds skip the
 object (it hides nothing). Annotations you add later draw over it, so a
 blur or a box over the pointer covers it.
 
@@ -248,7 +250,7 @@ asked for) saves without a dialog to
 
     <folder>/<subfolder pattern>/<file name pattern>.<png|jpg|bmp>
 
-By default that is `Pictures/rustshot/2026-10-10/2026-10-10_14-30.png`:
+By default that is `Pictures/clipit/2026-10-10/2026-10-10_14-30.png`:
 one folder per day (Pictures is the system's: on Windows the Pictures
 folder also when OneDrive moved it, on Linux `XDG_PICTURES_DIR`). A name
 that is taken gets `_1`, `_2`, ...; the notice shows the full path.
@@ -263,7 +265,7 @@ a save also copies the image.
 save, pin, Open with, and the same from History and the Edit
 window), outside the capture so nothing is covered; the overlay previews it
 as a band around the selection. The History keeps the capture without it
-(the direct captures, `rustshot full` and the others, too: before this
+(the direct captures, `clipit full` and the others, too: before this
 version they recorded the bordered picture).
 
 **Watermark on export** (Settings › Saving, `export_watermark`, off by
@@ -301,7 +303,7 @@ shows where the next capture would go. The tokens are listed in
 
 ## The launcher and delayed captures
 
-The tray's **Capture…** (or `rustshot launcher`) opens a small window:
+The tray's **Capture…** (or `clipit launcher`) opens a small window:
 *Capture* Region / Screen / Window, *Delay* 0 / 3 / 5 / 10 s (− / + for
 any 0-60 s) and *After capture* Edit / Copy / Save / Pin; **Capture** (or
 <kbd>Enter</kbd>) closes it and starts. The choices are remembered. During
@@ -314,11 +316,11 @@ delayed region capture straight away. The pill never shows in the capture.
 
 **Open with…** (<kbd>Ctrl</kbd>+<kbd>O</kbd>) hands the capture to an app
 you pick. You can also use the Edit window's Save menu or a History
-card's ⋯ menu. Rustshot opens the system's *Open with*
+card's ⋯ menu. Clipit opens the system's *Open with*
 dialog on Windows, the desktop portal's app chooser on Linux (else
 `xdg-open`, the default app), the default app on macOS. A capture that was
 saved opens as that file; otherwise it is written to a private
-`rustshot-open` folder first (`%TEMP%` on Windows, `$XDG_RUNTIME_DIR` on
+`clipit-open` folder first (`%TEMP%` on Windows, `$XDG_RUNTIME_DIR` on
 Linux, 0700 with 0600 files), whose files are removed once they are a day
 old, when the daemon starts.
 
@@ -327,12 +329,12 @@ old, when the daemon starts.
 **Share…** (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>E</kbd>) opens the system
 share sheet with the capture. It is also available in the Edit window
 and a History card's ⋯ menu. On Windows this opens
-the Share window (titled "Rustshot capture"; a picture goes as a file and
+the Share window (titled "Clipit capture"; a picture goes as a file and
 as an image, a recording as its MP4 or GIF file), on macOS the share menu
 at the pointer. The file is the same as Open with's: the saved file, else a
-PNG in the private `rustshot-open` folder. One sheet at a time: while one
+PNG in the private `clipit-open` folder. One sheet at a time: while one
 is open, Share says "A share sheet is already open". The overlay closes at
-once; Rustshot keeps running (also for a one-off capture without the tray)
+once; Clipit keeps running (also for a one-off capture without the tray)
 until the share is done: the sheet closed or the target took it, at most
 10 minutes (60 s after a target was chosen, or when Windows cannot tell
 when the share ends). Linux has no standard share sheet, so Share is not
@@ -354,7 +356,7 @@ borderless always-on-top window exactly where it was captured. On a pin:
 | <kbd>Ctrl</kbd>+<kbd>C</kbd> / <kbd>Ctrl</kbd>+<kbd>S</kbd> | copy it / save it |
 
 Pin as many as you like; they belong to the daemon, and the tray menu
-offers **Close all pins** while any are up (a one-shot `rustshot gui` stays
+offers **Close all pins** while any are up (a one-shot `clipit gui` stays
 until its last pin is closed). Pins are not hidden from screenshots. On
 macOS a pin can be dragged and double-clicked closed for now (no zoom or
 menu yet).
@@ -370,9 +372,9 @@ capture* (`show_thumbnail = false`).
 ## History and the Edit window
 
 Every screenshot that is copied, saved or pinned is kept in
-`%LOCALAPPDATA%\rustshot-data\history\<yyyy-mm-dd>\<hhmmss>\` (Linux:
-`~/.local/share/rustshot/history`, macOS: `~/Library/Application
-Support/rustshot/history`): the selection **without** its annotations
+`%LOCALAPPDATA%\clipit-data\history\<yyyy-mm-dd>\<hhmmss>\` (Linux:
+`~/.local/share/clipit/history`, macOS: `~/Library/Application
+Support/clipit/history`): the selection **without** its annotations
 (`original.png`), the annotations (`annotations.json`), a thumbnail and
 what is known about it (when, the size, the file it was saved to, the
 monitor, the window and app it came from). Recordings
@@ -563,7 +565,7 @@ Nothing is bundled or downloaded, and the image never leaves your machine:
 same key in the Edit window, or the *Read QR code from area* hotkey: no
 default, `read_qr_hotkey`) reads every QR code in the selection (all of the
 capture when there is none) and closes the overlay; nothing is kept in
-History. The decoder is Rustshot's own: it finds the three finder patterns
+History. The decoder is Clipit's own: it finds the three finder patterns
 of each code (at any rotation, also skewed in perspective or noisy),
 corrects errors with the code's Reed-Solomon bytes, and reads numeric,
 alphanumeric and byte segments (UTF-8, or ISO-8859-1 by ECI or when the
@@ -591,6 +593,8 @@ yet.
 
 ## Recording
 
+![Recording controls on a selected region](screenshots/video-mode.png)
+
 Press the record hotkey (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>), or
 switch the overlay to **Video** (the mode switch above the selection, or
 <kbd>2</kbd>; <kbd>1</kbd> goes back to Screenshot). Its panel, centered
@@ -609,7 +613,7 @@ under the selection, offers:
   Blur strong. The person is found in each picture on your computer (the
   MediaPipe Selfie Segmentation model, or Vision on macOS 12 and later)
   and what is behind them is blurred; no picture leaves the machine. The
-  model (215 KB) is downloaded from this version's GitHub release the
+  model (215 KB) is downloaded from the Rustshot v0.6.7 release the
   first time you choose a blur (the row shows the progress; *Couldn't
   download the model · Retry* if it fails). With *Download language and
   blur files* off (Settings › General), Settings › Recording says which
@@ -637,7 +641,7 @@ registered only while a recording runs:
 | Hide / show the pill | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> |
 
 (On macOS these chords are not registered yet; use the menu.) A
-`rustshot gui` run with no tasks can record too and exits when the
+`clipit gui` run with no tasks can record too and exits when the
 recording ends (`saved: <path>`, exit 0; 1 on failure, 2 when it is
 cancelled during the countdown).
 
@@ -649,7 +653,7 @@ Per platform:
 - **Linux, X11:** the screen through XShm. MP4 uses `ffmpeg` when it is
   installed. Without ffmpeg (and in the Flatpak and Snap) the first MP4
   recording asks: **Download OpenH264** (Cisco's library, about 1 MB,
-  checked against a SHA-256 built into Rustshot), **Install ffmpeg**,
+  checked against a SHA-256 built into Clipit), **Install ffmpeg**,
   **Record GIF instead** or **Cancel**; the choice is kept
   (`rec_linux_encoder`). Sound is read with `libpulse-simple` (or `parec`),
   which works on PipeWire too; the camera with V4L2. X11 cannot keep a
@@ -678,7 +682,7 @@ All keys can still show passwords typed into terminals, remote desktops,
 games and some apps, and Linux has no password detection: Settings and
 the start of a recording say so. Nothing shows while the recording is
 paused or the lock screen is up, and AltGr characters (@, €, ą) are never
-shown as Ctrl + Alt chords. Rustshot
+shown as Ctrl + Alt chords. Clipit
 listens to the input only while the recording runs and keeps nothing (see
 [PRIVACY.md](../PRIVACY.md)). Windows and X11; on Wayland no app sees
 another's input, and macOS needs the Input Monitoring permission.
@@ -718,7 +722,7 @@ shared screen.
 | Read QR code from an area | none | `read_qr_hotkey` |
 | Open History | <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd> | `history_hotkey` |
 | Repeat last capture (same region, saved at once) | none | `repeat_hotkey` |
-| Quit Rustshot | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Q</kbd> | `quit_hotkey` |
+| Quit Clipit | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>Q</kbd> | `quit_hotkey` |
 
 <kbd>Win</kbd> is <kbd>⌘</kbd> on macOS and <kbd>Super</kbd> on Linux
 (`Meta` in `config.toml`). While the overlay is open, a global hotkey without
@@ -730,7 +734,7 @@ Repeat last capture remembers the region for as long as the daemon runs.
 - **A default falls back.** A hotkey still on its default that another app
   holds moves to a spare key: Capture full screen Win+Shift+F, then
   Win+Shift+Y, then Win+Shift+J; the others from Q, J and Y, never a key
-  another Rustshot hotkey uses. A tray notification (or, without the icon,
+  another Clipit hotkey uses. A tray notification (or, without the icon,
   a note near the pointer) says e.g. *Shift+Win+F is in use by another
   app — Capture full screen is on Shift+Win+Y instead.* `config.toml`
   keeps the default, so it comes back once the other app lets go.
@@ -755,78 +759,78 @@ Repeat last capture remembers the region for as long as the daemon runs.
 Windows opens the Snipping Tool for <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>
 (and for <kbd>Print Screen</kbd> when *Use the Print screen key to open
 screen capture* is on) by launching the `ms-screenclip:` link. **Settings ›
-Capture › Use Win+Shift+S and Print Screen** (or `rustshot
-register-screenclip on`) offers Rustshot as that link's handler, so these
-keys open Rustshot's capture even when Rustshot is not running. The link's
+Capture › Use Win+Shift+S and Print Screen** (or `clipit
+register-screenclip on`) offers Clipit as that link's handler, so these
+keys open Clipit's capture even when Clipit is not running. The link's
 mode is followed: window mode picks a window, full screen saves the whole
 screen, a recording starts video mode, and a delay waits that long.
 
 - No administrator rights: everything is written for your user only
-  (`HKCU\Software\Classes\Rustshot.ScreenClip`,
-  `HKCU\Software\Rustshot\Capabilities` and a `Rustshot` value under
+  (`HKCU\Software\Classes\Clipit.ScreenClip`,
+  `HKCU\Software\Clipit\Capabilities` and a `Clipit` value under
   `HKCU\Software\RegisteredApplications`).
 - Windows lets no app make itself the default; you pick it under
   *Settings › Apps › Default apps › Choose defaults by link type ›
   MS-SCREENCLIP*. (If Windows instead asks which app to use at the next
-  <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, choose **Rustshot** and
+  <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd>, choose **Clipit** and
   **Always**.)
-- When Windows does not open Rustshot yet, turning the option on shows
+- When Windows does not open Clipit yet, turning the option on shows
   **One more step to use Win+Shift+S** with the steps and an **Open
   Default apps** button (*Settings › Apps › Default apps*, where *Choose
   defaults by link type* is; if that page cannot be opened, the message
-  says so). Back in the window, once Rustshot is the chosen app, a toast
-  says *Win+Shift+S now opens Rustshot*. While the option is on but another
+  says so). Back in the window, once Clipit is the chosen app, a toast
+  says *Win+Shift+S now opens Clipit*. While the option is on but another
   app is chosen, the daemon shows the same message when it starts. Tick
   **Don't show again** and the message, however it closes (Remind me later,
-  Esc, the close button, or Rustshot chosen), turns that off
+  Esc, the close button, or Clipit chosen), turns that off
   (`screenclip_hint = false`).
 - Under the option, Settings shows which app Win+Shift+S opens: *Opens
-  Rustshot*, *Opens Snipping Tool* (or another app), *Not set*, or *Set to
+  Clipit*, *Opens Snipping Tool* (or another app), *Not set*, or *Set to
   a missing app — click to fix*. The last one is the uninstalled Snipping
   Tool: Windows still remembers the removed app, so it shows "This file does
   not have an app associated with it" instead of asking. With the tray icon
-  off and Rustshot not the chosen app, the line reads *Set up Win+Shift+S —
-  otherwise Rustshot can't be opened by a shortcut*, even while the option
+  off and Clipit not the chosen app, the line reads *Set up Win+Shift+S —
+  otherwise Clipit can't be opened by a shortcut*, even while the option
   is off; clicking it turns the option on and opens the message.
-- To undo it, turn the option off (or run `rustshot register-screenclip
+- To undo it, turn the option off (or run `clipit register-screenclip
   off`); uninstalling does the same.
 
 ### In the Microsoft Store build
 
 The Store (MSIX) package declares `ms-screenclip` in its manifest, so
 installing it is all the "registering" there is: nothing is written to the
-registry, and Rustshot never changes the default itself. Windows lists
-Rustshot under *Settings › Apps › Default apps › Rustshot › MS-SCREENCLIP*,
+registry, and Clipit never changes the default itself. Windows lists
+Clipit under *Settings › Apps › Default apps › Clipit › MS-SCREENCLIP*,
 and after the install it may ask which app to use at the next
 <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>S</kbd> (pick Snipping Tool to keep it,
-or Rustshot and **Always**).
+or Clipit and **Always**).
 
-- **Use Win+Shift+S and Print Screen** is on while Windows opens Rustshot.
+- **Use Win+Shift+S and Print Screen** is on while Windows opens Clipit.
   Turning it on shows the same **One more step** message, whose **Open
-  Default apps** opens Rustshot's own page there (MS-SCREENCLIP, *Choose a
-  default*, Rustshot, *Set default*); back in the window, the message
-  closes and the toast shows once Rustshot is the chosen app. The daemon
+  Default apps** opens Clipit's own page there (MS-SCREENCLIP, *Choose a
+  default*, Clipit, *Set default*); back in the window, the message
+  closes and the toast shows once Clipit is the chosen app. The daemon
   does not remind you at start (the package offers itself to everyone).
-- Turning it off while Windows opens Rustshot opens that page too: only you
+- Turning it off while Windows opens Clipit opens that page too: only you
   can pick another app (the message says so).
-- `rustshot register-screenclip on|off` writes nothing there; it prints
+- `clipit register-screenclip on|off` writes nothing there; it prints
   where to choose.
 
 ## The tray icon off (Windows)
 
-With *Show icon in tray* off, nothing of Rustshot runs in the background
+With *Show icon in tray* off, nothing of Clipit runs in the background
 (0 MB): Win+Shift+S and Print Screen start it for the capture when it is
 set up above.
 
-- Turning it off asks first (*Rustshot won't run in the background. …*;
-  **Turn off** / **Cancel**, and **Set up…** while Rustshot is not yet the
+- Turning it off asks first (*Clipit won't run in the background. …*;
+  **Turn off** / **Cancel**, and **Set up…** while Clipit is not yet the
   Win+Shift+S app: it turns the option on and opens the message above).
   The running daemon quits as soon as nothing it opened is left.
-- `rustshot daemon` (Launch at login) then exits at once (a line on
-  stderr); `rustshot daemon --force` runs it anyway, also over an
-  on-demand capture. The Store build's startup task ("Rustshot hotkeys")
+- `clipit daemon` (Launch at login) then exits at once (a line on
+  stderr); `clipit daemon --force` runs it anyway, also over an
+  on-demand capture. The Store build's startup task ("Clipit hotkeys")
   exits immediately at sign-in when the tray icon is off.
-- Launching Rustshot, or **Rustshot Settings** in the Start menu, opens
+- Launching Clipit, or **Clipit Settings** in the Start menu, opens
   Settings.
 - A capture started by Win+Shift+S has no other global hotkeys (the
   *While recording* keys and the recording pill work). Its process stays
@@ -835,17 +839,17 @@ set up above.
   minutes more), then exits.
 - Turning the icon on again starts the daemon.
 - A `config.toml` from before this (where the icon off meant a hidden
-  daemon) gets one message at the next start: *Rustshot no longer runs in
+  daemon) gets one message at the next start: *Clipit no longer runs in
   the background while the tray icon is off. …* with **Set up
   Win+Shift+S**, **Show tray icon again** and **OK**
   (`tray_off_mode_seen = true` afterwards).
 - The Microsoft Store build works the same way since 0.6.7 (its package
   declares Win+Shift+S, above). On Linux and macOS the icon off keeps
-  Rustshot running without it, its hotkeys working.
+  Clipit running without it, its hotkeys working.
 
 ## Settings
 
-Open **Settings…** from the tray menu or run `rustshot settings`. On
+Open **Settings…** from the tray menu or run `clipit settings`. On
 Windows and Linux, the gear immediately after **Pin to screen** on the
 capture toolbar also opens Settings. Closing Settings restores your
 selection and annotations. Changes apply to the next capture.
@@ -856,7 +860,7 @@ selection and annotations. Changes apply to the next capture.
   Blue and Green. Each preset adjusts to the light or dark theme.
   Choose **+** to enter a custom hex color.
   In the Microsoft Store build *Launch at login* (and
-  the tray's *Start at login*) is the package's startup task, "Rustshot
+  the tray's *Start at login*) is the package's startup task, "Clipit
   hotkeys": turned off in Windows (*Settings › Apps › Startup* or Task
   Manager) it can only be turned on there again, so the switch stays off
   and a message says where; set by your organization's policy it is shown
@@ -894,7 +898,7 @@ Every section fits the window; nothing scrolls.
 **Cancel** (or <kbd>Esc</kbd>) discards. The running daemon picks the new
 settings up at once. On Linux, *Browse…* needs `zenity` or `kdialog`, and
 pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
-`xsel`. On macOS the window is not available yet; `rustshot settings` opens
+`xsel`. On macOS the window is not available yet; `clipit settings` opens
 `config.toml` in your editor instead.
 
 ## Platform notes
@@ -908,7 +912,7 @@ pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
   pages included) comes out exactly as on an SDR monitor, with no seam
   where a capture spans both kinds; highlights brighter than that go to
   white, keeping their hue where they can; then the sRGB curve. Very
-  saturated wide-gamut colors are clipped to sRGB. Rustshot keeps a
+  saturated wide-gamut colors are clipped to sRGB. Clipit keeps a
   duplication of each HDR display open, so a capture of a still desktop
   takes at most about 60 ms more per HDR display. Recordings do the same
   on the CPU for what changed in each frame, on up to four threads (MP4s
@@ -923,7 +927,7 @@ pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
   xdg-desktop-portal (Screenshot and ScreenCast); window snapping is off
   there. The global hotkeys are X11 key grabs, which a Wayland compositor
   may not pass on while a native Wayland app has the focus; a desktop
-  shortcut that runs `rustshot` always works (launching it again while the
+  shortcut that runs `clipit` always works (launching it again while the
   daemon runs starts a capture). The notice after a capture is a small window on X11;
   on Wayland it is printed on stdout. The tray icon is a
   StatusNotifierItem (KDE Plasma, Xfce, LXQt, Cinnamon, Budgie, waybar, and
@@ -938,8 +942,8 @@ pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
   Set `capture_active_monitor = true` to limit capture to the display
   under the pointer. On Windows, displays with different scaling factors
   automatically use this single-display mode.
-- **macOS 11+.** Choose **Allow Screen Recording…** from Rustshot’s menu
-  bar icon and enable Rustshot in System Settings › Privacy & Security.
+- **macOS 11+.** Choose **Allow Screen Recording…** from Clipit’s menu
+  bar icon and enable Clipit in System Settings › Privacy & Security.
   A locally signed rebuild may need approval again. macOS asks for
   microphone and camera access the first time a recording uses them.
   The launcher, Settings, History and Edit windows are not available yet.

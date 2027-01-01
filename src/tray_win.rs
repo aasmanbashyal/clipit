@@ -1,4 +1,4 @@
-//! Windows notification-area icon. It lives on the hidden top-level `rustshot_tray`
+//! Windows notification-area icon. It lives on the hidden top-level `clipit_tray`
 //! window (never shown; message-only windows get no `TaskbarCreated` broadcast and
 //! cannot become foreground for menu dismissal) owned by `instance.rs`: that window's procedure calls [`handle`], and
 //! its thread calls [`remove`] on shutdown.
@@ -149,7 +149,7 @@ fn build_glyph(hwnd: HWND) -> Option<HICON> {
             dpi = GetDpiForSystem();
         }
         let size = GetSystemMetricsForDpi(SM_CXSMICON, dpi.max(96)).max(16) as u32;
-        let rgba = tray::tray_icon_rgba(size, tray::is_recording());
+        let rgba = crate::app_icon::rgba(size, tray::is_recording());
         let bmi = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -208,7 +208,7 @@ fn icon(hwnd: HWND) -> HICON {
         *g = match build_glyph(hwnd) {
             Some(h) => h.0 as usize,
             None => {
-                eprintln!("Rustshot: could not draw the tray icon; using the exe's icon");
+                eprintln!("Clipit: could not draw the tray icon; using the exe's icon");
                 return unsafe { load_icon() };
             }
         };
@@ -255,7 +255,7 @@ fn add_icon(hwnd: HWND) {
         nid.hIcon = icon(hwnd);
         copy_wide(&mut nid.szTip, &tip());
         if !Shell_NotifyIconW(NIM_ADD, &nid).as_bool() {
-            eprintln!("Rustshot: could not add the notification-area icon");
+            eprintln!("Clipit: could not add the notification-area icon");
         }
     }
 }
@@ -272,7 +272,7 @@ fn balloon(hwnd: HWND, text: &str) {
         let mut nid = base_data(hwnd);
         nid.uFlags = NIF_INFO;
         nid.dwInfoFlags = NIIF_INFO;
-        copy_wide(&mut nid.szInfoTitle, "Rustshot");
+        copy_wide(&mut nid.szInfoTitle, "Clipit");
         copy_wide(&mut nid.szInfo, text);
         let _ = Shell_NotifyIconW(NIM_MODIFY, &nid);
     }
@@ -375,7 +375,7 @@ mod tests {
             let hwnd = FindWindowW(crate::instance::tray_class(), PCWSTR::null()).unwrap();
             let mut nid = base_data(hwnd);
             nid.uFlags = NIF_TIP;
-            copy_wide(&mut nid.szTip, "Rustshot");
+            copy_wide(&mut nid.szTip, "Clipit");
             // NIM_MODIFY only succeeds for an icon that exists.
             Shell_NotifyIconW(NIM_MODIFY, &nid).as_bool()
         }

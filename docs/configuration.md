@@ -1,29 +1,32 @@
 # Configuration reference
 
 Most people never need this page: the **Settings** window (tray menu ›
-*Settings…*, or `rustshot settings`) edits everything below. On macOS,
-where the Settings window is not available yet, `rustshot settings` opens
+*Settings…*, or `clipit settings`) edits everything below. On macOS,
+where the Settings window is not available yet, `clipit settings` opens
 `config.toml` in your editor.
 
 ## Where the file lives
 
 | OS | Path |
 |---|---|
-| Windows | `%APPDATA%\rustshot\config.toml` |
-| macOS / Linux | `$XDG_CONFIG_HOME/rustshot/config.toml` or `~/.config/rustshot/config.toml` |
+| Windows | `%APPDATA%\clipit\config.toml` |
+| macOS / Linux | `$XDG_CONFIG_HOME/clipit/config.toml` or `~/.config/clipit/config.toml` |
 
-`rustshot config` prints the path. `rustshot config --check` validates the
+`clipit config` prints the path. `clipit config --check` validates the
 file and exits non-zero on errors (unknown shortcut actions and chords
 bound twice are reported too).
 
-When Rustshot loads a valid config from an older version, it removes the
+On first use Clipit imports a valid `rustshot/config.toml` beside the new
+`clipit` folder, only when the new configuration is absent. It leaves the
+Rustshot file and history alone. During import and on subsequent loads
+of a valid Clipit configuration, it removes the
 retired S3, upload, update and quick-save settings and their shortcuts.
 It keeps the normal save folder, existing screenshots, other settings,
 comments and formatting intact.
-`rustshot config --check` only validates the file.
+`clipit config --check` only validates the file.
 
 Saving from the Settings window rewrites `config.toml`. If the file has
-comments or keys Rustshot does not know, the first save asks before
+comments or keys Clipit does not know, the first save asks before
 removing them. A `config.toml` with an error is never overwritten
 silently: the window shows the error and offers *Open config file* or
 *Reset to defaults…*, which keeps the old file as `config.toml.bak` (then
@@ -35,7 +38,7 @@ Every key is optional; these are the defaults.
 
 ```toml
 # Saving
-save_path = ""                    # default save folder ("" = Pictures/rustshot)
+save_path = ""                    # default save folder ("" = Pictures/clipit)
 save_subfolder = true             # one subfolder per day inside save_path
 subfolder_pattern = "%F"          # its name (same tokens; "/" nests, e.g. "%Y/%m")
 filename_pattern = "%F_%H-%M"     # strftime-style, see the token table below
@@ -106,7 +109,7 @@ watermark_color = "#ffffff"       #   the text's color
 save_scale = "screen"             # Save at: "screen" (pixels as captured), "logical" (1x) or "custom"
 save_scale_percent = 50           # the custom percent, 10-100
 hdr_screenshots = "tonemap"       # Windows HDR displays (screenshots and recordings): "tonemap" to SDR or "keep" as captured
-screenclip_hint = true            # Windows: remind how to pick Rustshot for Win+Shift+S
+screenclip_hint = true            # Windows: remind how to pick Clipit for Win+Shift+S
 show_thumbnail = true             # the thumbnail card after a copied or saved capture
 shutter_sound = false             # a short click when a capture is taken
 show_tray = true                  # false = no tray icon; Windows (not the Store build): no background process
@@ -130,7 +133,7 @@ history_max_mb = 2048             # then the oldest until it fits
 edit_save = ""                    # the Edit window's Save: "" asks, "overwrite", "new"
 
 # Optional language and camera files
-download_data = true              # fetch the blur model / language files from this version's GitHub release when needed
+download_data = true              # fetch the blur model / language files from Rustshot v0.6.7 on demand
 
 # Recording (video mode's defaults)
 rec_format = "mp4"                # "mp4" or "gif"
@@ -161,13 +164,13 @@ Global hotkey defaults apply to a new `config.toml`; a file that already
 has a key keeps its value. A config saved by 0.1.x may still have
 <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>R</kbd> (Record) and
 <kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> (Copy text), which some
-Windows builds reserve; rebind them in Settings › Shortcuts › Global if Rustshot
+Windows builds reserve; rebind them in Settings › Shortcuts › Global if Clipit
 reports that it could not register one.
 
 ## File-name tokens
 
 `filename_pattern` and `subfolder_pattern` take these tokens. By default a
-capture goes to `Pictures/rustshot/2026-10-10/2026-10-10_14-30.png`; a name
+capture goes to `Pictures/clipit/2026-10-10/2026-10-10_14-30.png`; a name
 that is taken gets `_1`, `_2`, ...
 
 | Token | Meaning | Token | Meaning |

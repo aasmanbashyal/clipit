@@ -6,7 +6,7 @@
 //! it (25–400 %), Ctrl+wheel sets its opacity (20–100 %), a double-click
 //! or Esc closes it, a right-click opens its menu (Copy, Save, Save As…,
 //! Zoom 100 %, Opacity, Close, Close all pins). Any number of pins; they
-//! belong to the daemon (a one-shot `rustshot gui` waits for its last pin),
+//! belong to the daemon (a one-shot `clipit gui` waits for its last pin),
 //! and the tray menu offers "Close all pins" while there are any.
 //!
 //! This module holds what every platform shares (the clamps and steps,
@@ -979,30 +979,6 @@ pub(crate) mod tests {
         assert!(take_opened().is_empty());
     }
 
-    /// Preview PNGs of a pin (dark and light, 1x and 2x, at 100 % and
-    /// zoomed out), and its drawn menu, under `RUSTSHOT_PREVIEW_DIR`.
-    #[test]
-    #[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-    fn render_pin_previews() {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let img = sample_shot(320, 200);
-        for (tn, th, bg) in [("dark", &crate::theme::DARK, [38u8, 44, 58]), ("light", &crate::theme::LIGHT, [214, 222, 232])] {
-            for s in [1.0f32, 2.0] {
-                for zoom in [100u32, 50] {
-                    let (zw, zh) = scaled_size(img.dimensions(), zoom);
-                    let (w, h, px) = render(&resample(&img, zw, zh), th, s);
-                    let png = PixBuf::from_raw(w, h, crate::rec_ui::layer_over(&px, bg)).unwrap().to_png().unwrap();
-                    std::fs::write(dir.join(format!("{tn}-pin-{zoom}@{s}x.png")), png).unwrap();
-                }
-                let l = menu_layout(&menu(View { zoom: 150, opacity: 80 }, 2), s);
-                let px = render_menu(&l, th, s, Some(Cmd::Opacity(60)));
-                let png = PixBuf::from_raw(l.size.0, l.size.1, crate::rec_ui::layer_over(&px, bg)).unwrap().to_png().unwrap();
-                std::fs::write(dir.join(format!("{tn}-pin-menu@{s}x.png")), png).unwrap();
-            }
-        }
-    }
 
     /// A stand-in screenshot: a light page with a few blocks.
     pub(crate) fn sample_shot(w: u32, h: u32) -> PixBuf {

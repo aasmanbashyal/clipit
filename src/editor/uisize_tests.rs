@@ -1,9 +1,9 @@
 //! The UI size setting in the overlay: Ctrl+= / Ctrl+- / Ctrl+0 step it
 //! live (the toolbar laid out again, the frame repainted in full), it is
 //! remembered like the tools' sizes, and the recording's monitors follow
-//! it per monitor; plus its preview PNGs.
+//! it per monitor.
 
-use super::tests::{annotated, assert_dirty_covers, edit_of, preview_app_with, settled_frame, synthetic_shot};
+use super::tests::{annotated, assert_dirty_covers, edit_of, settled_frame};
 use super::*;
 
 fn ed(a: &mut App) -> &mut Edit {
@@ -175,7 +175,7 @@ fn a_new_size_repaints_in_full() {
 /// starts from it.
 #[test]
 fn the_size_is_remembered() {
-    let dir = std::env::temp_dir().join(format!("rustshot-uisize-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-uisize-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("config.toml");
@@ -378,62 +378,4 @@ fn the_recording_border_ignores_the_ui_size() {
     assert_eq!(thick(UiSize::Auto), [2, 4]);
     assert_eq!(thick(UiSize::Pct(75)), [2, 4]);
     assert_eq!(thick(UiSize::Pct(200)), [2, 4]);
-}
-
-// ---- previews ----------------------------------------------------------------
-
-/// Toolbar, palette, picker and Record popover at 75, 100, 150 and 200 %,
-/// dark and light (on a 2560×1440 shot, 100 % OS scale).
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_uisize_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |img: &PixBuf, name: &str| std::fs::write(dir.join(name), img.to_png().unwrap()).unwrap();
-    let shot = || {
-        let s = synthetic_shot();
-        let (w, h) = (2560u32, 1440u32);
-        let mut img = PixBuf::new(w, h);
-        for y in 0..h {
-            for x in 0..w {
-                let p = s.image.get_pixel(x * s.size.0 / w, y * s.size.1 / h);
-                let i = (y as usize * w as usize + x as usize) * 4;
-                img.as_raw_mut()[i..i + 4].copy_from_slice(&p);
-            }
-        }
-        Shot { origin: (0, 0), size: (w, h), scale: 1.0, image: img, monitors: vec![(0, 0, w, h)] }
-    };
-    let sel = r(480.0, 260.0, 1600.0, 760.0);
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        for pct in [75u16, 100, 150, 200] {
-            let name = |what: &str| format!("uisize-{pct}-{tn}-{what}.png");
-            let app = || {
-                let mut a = preview_app_with(th, Some(sel), shot());
-                let e = ed(&mut a);
-                e.cfg.ui_scale = UiSize::Pct(pct);
-                e.tool = Some(Tool::Arrow);
-                e.last_tool = Tool::Arrow;
-                e.objects.push(Obj::Rect { r: r(560.0, 330.0, 500.0, 260.0), color: C4::rgb(240, 68, 56), width: 3.0, radius: None });
-                e.dirty = true;
-                a
-            };
-            let mut a = app();
-            ed(&mut a).notice = Some(Toast::new(UiSize::Pct(pct).describe(), ToastKind::Info));
-            save(&settled_frame(&mut a), &name("toolbar"));
-            let mut a = app();
-            ed(&mut a).palette_open = true;
-            save(&settled_frame(&mut a), &name("palette"));
-            let mut a = app();
-            ed(&mut a).tool = Some(Tool::Line);
-            ed(&mut a).open_picker(pick::Target::Tool);
-            save(&settled_frame(&mut a), &name("picker"));
-            let mut a = app();
-            let e = ed(&mut a);
-            e.rec.open = true;
-            e.rec.load_cams();
-            e.rec.opts.camera = true;
-            save(&settled_frame(&mut a), &name("record"));
-        }
-    }
 }

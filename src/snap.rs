@@ -348,7 +348,7 @@ mod imp;
 
 /// Every top-level window reaching `within` (global px), front to back,
 /// for marking the ones hidden from screenshots ([`crate::hidden`]):
-/// `own_pid`'s and other Rustshot processes' hidden windows (notices,
+/// `own_pid`'s and other Clipit processes' hidden windows (notices,
 /// the recording bar) are left out, their captured ones kept (they cover
 /// what is behind them). `None` where windows cannot be listed or no
 /// window can hide (Linux).
@@ -364,7 +364,7 @@ pub fn warm_up() {
 
 /// The windows on screen now for a shot at `origin` of `size` (`None`
 /// where windows cannot be listed: Wayland, an X error). Timed in the
-/// `RUSTSHOT_PERFLOG`.
+/// `CLIPIT_PERFLOG`.
 #[cfg_attr(test, allow(dead_code))]
 pub fn take(origin: (i32, i32), size: (u32, u32)) -> Option<Snapshot> {
     let t0 = std::time::Instant::now();

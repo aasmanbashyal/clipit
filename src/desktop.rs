@@ -1,5 +1,5 @@
 //! The user's Desktop folder, for "Save to Desktop", and Pictures folder,
-//! where captures go by default (`<Pictures>/rustshot`).
+//! where captures go by default (`<Pictures>/clipit`).
 //!
 //! - Windows: the known folder (`SHGetKnownFolderPath`: `FOLDERID_Desktop`,
 //!   `FOLDERID_Pictures`), which follows a folder moved by OneDrive or by

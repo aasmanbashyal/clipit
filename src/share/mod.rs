@@ -1,7 +1,7 @@
 //! "Share…": the capture (or a recording's file) handed to the system's
 //! share sheet. Windows: `IDataTransferManagerInterop::ShowShareUIForWindow`
 //! through hand-rolled WinRT vtables ([`win`]): the package has the title
-//! "Rustshot capture", the file as a `StorageFile` and, for a picture, the
+//! "Clipit capture", the file as a `StorageFile` and, for a picture, the
 //! bitmap. macOS: `NSSharingServicePicker` at the pointer (the button just
 //! clicked). Linux has no standard share sheet: the action is not offered
 //! ([`supported`]).
@@ -37,10 +37,10 @@ pub const BUSY: crate::i18n::Key = key!("share.busy");
 /// How long a share may keep its caller (and the process) waiting.
 pub const MAX_WAIT: Duration = Duration::from_secs(10 * 60);
 
-/// [`MAX_WAIT`], or `RUSTSHOT_SHARE_MAX_SECS` seconds (live tests; at most
+/// [`MAX_WAIT`], or `CLIPIT_SHARE_MAX_SECS` seconds (live tests; at most
 /// an hour).
 pub fn max_wait() -> Duration {
-    parse_max(std::env::var("RUSTSHOT_SHARE_MAX_SECS").ok().as_deref())
+    parse_max(std::env::var("CLIPIT_SHARE_MAX_SECS").ok().as_deref())
 }
 
 fn parse_max(v: Option<&str>) -> Duration {
@@ -197,7 +197,7 @@ fn imp(file: PathBuf, owner: Option<usize>, sheet: Sheet) -> Result<(), String> 
     let kind = kind_of(&file);
     let max = max_wait();
     std::thread::Builder::new()
-        .name("rustshot-share-sheet".into())
+        .name("clipit-share-sheet".into())
         .spawn(move || win::share(&file, owner, kind, max, win::Release::new(tx, sheet)))
         .map_err(|e| tr!("share.failed", e))?;
     rx.recv().unwrap_or_else(|_| Err(tr!("share.failed_plain").into()))
@@ -231,7 +231,7 @@ pub fn share(file: &Path) {
             let r = share_now(&f, None);
             drop(running);
             if let Err(e) = r {
-                eprintln!("rustshot: {e}");
+                eprintln!("clipit: {e}");
                 crate::tray::notify(&e);
             }
         });
@@ -292,7 +292,7 @@ mod tests {
         if !supported() {
             return;
         }
-        let dir = std::env::temp_dir().join(format!("rustshot-share-exp-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-share-exp-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let img = crate::pixbuf::PixBuf::from_pixel(4, 4, [9, 9, 9, 255]);
         let cfg = crate::config::Config::default();
@@ -314,7 +314,7 @@ mod tests {
     /// nothing); the sheet is free again when its holder goes.
     #[test]
     fn a_second_share_is_refused_while_a_sheet_is_up() {
-        let dir = std::env::temp_dir().join(format!("rustshot-share-busy-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-share-busy-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("b.png");
         std::fs::write(&f, b"x").unwrap();
@@ -360,7 +360,7 @@ mod tests {
     /// A gone file is refused (a nice message); a real one is "shared".
     #[test]
     fn share_now_checks_the_file() {
-        let dir = std::env::temp_dir().join(format!("rustshot-share-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-share-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("s.png");
         std::fs::write(&f, b"x").unwrap();

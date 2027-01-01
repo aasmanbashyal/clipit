@@ -5,7 +5,7 @@
 //! macOS `NSWindow.sharingType = .none`. Password managers do it for their
 //! pickers. A capture then shows an "empty" window where the user saw one
 //! (window snapping still outlines it, the pixels inside are something
-//! else), which reads as a Rustshot bug.
+//! else), which reads as a Clipit bug.
 //!
 //! So right after the pixel grab (`capture::grab_edit` / `grab_monitor`,
 //! and the GDI overlay's `GdiScreen::capture`), [`find`] lists such

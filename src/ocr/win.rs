@@ -153,7 +153,7 @@ impl Drop for Com {
 /// A failure we go on after (Close, Cancel): only told in debug builds.
 fn debug_hr(hr: HRESULT, what: &str) {
     if cfg!(debug_assertions) && hr.is_err() {
-        eprintln!("rustshot: ocr: {what} failed: {}", hr.message().trim());
+        eprintln!("clipit: ocr: {what} failed: {}", hr.message().trim());
     }
 }
 

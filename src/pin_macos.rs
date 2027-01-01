@@ -58,7 +58,7 @@ pub fn open(img: Arc<PixBuf>, at: (i32, i32), th: Theme) -> bool {
     let layer = match Layer::new(false, false) {
         Ok(l) => l,
         Err(e) => {
-            eprintln!("rustshot: no pin window: {e:#}");
+            eprintln!("clipit: no pin window: {e:#}");
             return false;
         }
     };

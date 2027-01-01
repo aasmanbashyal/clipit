@@ -189,7 +189,7 @@ mod tests {
             "/RELAUNCH",
             "ünïcödé ✓",
         ];
-        let exe = Path::new(r"C:\Program Files\rust shot\rustshot.exe");
+        let exe = Path::new(r"C:\Program Files\rust shot\clipit.exe");
         let os: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let cmd = command_line(exe, &os).unwrap();
         let got = parse(&cmd);
@@ -217,20 +217,20 @@ mod tests {
         let cmd = system_exe("cmd.exe").unwrap();
         assert!(cmd.is_file());
         spawn_detached(&cmd, &[OsStr::new("/c"), OsStr::new("exit 0")], &[]).unwrap();
-        spawn_detached(&cmd, &[OsStr::new("/c"), OsStr::new("exit 0")], &[(OsStr::new("RUSTSHOT_X"), OsStr::new("1"))])
+        spawn_detached(&cmd, &[OsStr::new("/c"), OsStr::new("exit 0")], &[(OsStr::new("CLIPIT_X"), OsStr::new("1"))])
             .unwrap();
-        assert!(spawn_detached(&cmd.with_file_name("rustshot-no-such.exe"), &[], &[]).is_err());
+        assert!(spawn_detached(&cmd.with_file_name("clipit-no-such.exe"), &[], &[]).is_err());
     }
 
     #[test]
     fn env_block_is_sorted_double_nul_terminated_and_overrides() {
         let os = |s: &str| OsString::from(s);
-        let base = vec![(os("Path"), os(r"C:\x")), (os("b"), os("2")), (os("rustshot_test"), os("old")), (os("A"), os("1"))];
-        let block = env_block(base, &[(OsStr::new("RUSTSHOT_TEST"), OsStr::new("42"))]).unwrap();
+        let base = vec![(os("Path"), os(r"C:\x")), (os("b"), os("2")), (os("clipit_test"), os("old")), (os("A"), os("1"))];
+        let block = env_block(base, &[(OsStr::new("CLIPIT_TEST"), OsStr::new("42"))]).unwrap();
         assert_eq!(&block[block.len() - 2..], &[0, 0]);
         let text = String::from_utf16(&block[..block.len() - 2]).unwrap();
         let entries: Vec<&str> = text.split('\0').collect();
-        assert_eq!(entries, ["A=1", "b=2", r"Path=C:\x", "RUSTSHOT_TEST=42"]);
+        assert_eq!(entries, ["A=1", "b=2", r"Path=C:\x", "CLIPIT_TEST=42"]);
         // An empty environment is still a valid (double-NUL) block.
         assert_eq!(env_block(Vec::new(), &[]).unwrap(), [0, 0]);
         for (k, v) in [("", "v"), ("A=B", "v"), ("A\0", "v"), ("A", "v\0")] {

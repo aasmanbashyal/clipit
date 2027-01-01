@@ -2,7 +2,7 @@
 //! or part after Tab) under the pointer with its size, a click selects it,
 //! a drag still draws, Tab / Shift+Tab step in and out, the Tab hint until
 //! it is used, the desktop as the monitor, and repaints that cover every
-//! changed pixel; plus the preview PNGs.
+//! changed pixel.
 
 use super::tests::{assert_dirty_covers, edit_of, preview_app, preview_app_with, settled, two_monitor_shot, synthetic_shot};
 use super::*;
@@ -322,51 +322,4 @@ fn hover_frames_tile_exactly() {
     key_m(&mut a, key::TAB, NONE);
     let want = settled(&mut a);
     super::tests::assert_tiles_match(&mut a, &want, "snap part", 0x51ED_270B);
-}
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_snap_preview_pngs() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        let shot = |a: &mut App, name: &str| {
-            let png = settled(a).to_png().unwrap();
-            std::fs::write(dir.join(format!("snap-{tn}-{name}.png")), png).unwrap();
-        };
-        let mut a = app();
-        ed(&mut a).th = th;
-        mv(&mut a, 700, 300);
-        shot(&mut a, "window");
-        mv(&mut a, 1100, 200);
-        shot(&mut a, "popup");
-        mv(&mut a, 200, 205);
-        key_m(&mut a, key::TAB, NONE);
-        shot(&mut a, "part");
-        key_m(&mut a, key::TAB, NONE);
-        shot(&mut a, "part-deeper");
-        mv(&mut a, 30, 30);
-        shot(&mut a, "desktop");
-        // The badge with its Tab hint (first time), and a window at the
-        // top of the screen (badge inside).
-        let mut a = app();
-        ed(&mut a).th = th;
-        ed(&mut a).snap = Some(Snapshot::build(
-            &[n(0, 0, 1440, 860, vec![n(0, 0, 1440, 48, vec![]), n(0, 48, 300, 812, vec![])])],
-            (0, 0),
-            (1440, 900),
-        ));
-        mv(&mut a, 700, 400);
-        shot(&mut a, "maximised-badge-inside");
-        let mut a = app();
-        ed(&mut a).th = th;
-        ed(&mut a).cfg.snap_tab_hint = false;
-        mv(&mut a, 700, 300);
-        shot(&mut a, "window-no-hint");
-        // After the click.
-        down(&mut a, 700, 300);
-        up(&mut a, 700, 300);
-        shot(&mut a, "clicked");
-    }
 }

@@ -44,11 +44,11 @@ fn click(a: &mut App, p: Pt) {
     a.on_event(Ev::Up { x: p.x as i32, y: p.y as i32 });
 }
 
-/// "Hello Rustshot world" and "mail jane@example.com 4111 1111 1111 1111"
+/// "Hello Clipit world" and "mail jane@example.com 4111 1111 1111 1111"
 /// in the crop's pixels (20 px from its top-left, words 70 px apart).
 fn doc(_: &PixBuf) -> Result<Vec<Line>, crate::ocr::OcrError> {
     let l = |y: f32, ws: &[&str]| Line { words: ws.iter().enumerate().map(|(i, t)| Word { text: (*t).into(), x: 20.0 + i as f32 * 70.0, y, w: 60.0, h: 18.0 }).collect() };
-    Ok(vec![l(60.0, &["mail", "jane@example.com", "4111", "1111", "1111", "1111"]), l(20.0, &["Hello", "Rustshot", "world"])])
+    Ok(vec![l(60.0, &["mail", "jane@example.com", "4111", "1111", "1111", "1111"]), l(20.0, &["Hello", "Clipit", "world"])])
 }
 
 /// The middle of word `w` of reading-order line `l` (capture px).
@@ -95,11 +95,11 @@ fn text_mode_selects_words_in_reading_order_and_copies_them() {
     assert_eq!(tm.lines[0].words[0], Word { text: "Hello".into(), x: 120.0, y: 100.0, w: 60.0, h: 18.0 });
     a.mouse = (word(0, 1).x as i32, word(0, 1).y as i32);
     assert_eq!(a.cursor(), Cursor::IBeam);
-    // A drag from "Rustshot" to "jane@…": across the line break.
+    // A drag from "Clipit" to "jane@…": across the line break.
     drag(&mut a, word(0, 1), word(1, 1));
     key(&mut a, 'C' as u32, CTRL);
     assert!(matches!(a.st, State::Edit(_)), "Ctrl+C copies the words, not the picture");
-    assert_eq!(copied(), ["Rustshot world\nmail jane@example.com"]);
+    assert_eq!(copied(), ["Clipit world\nmail jane@example.com"]);
     assert_eq!(notice(&mut a), "Copied text \u{b7} 2 lines");
     // Shift+click extends; a double-click takes a word, a triple its line.
     click(&mut a, word(0, 0));
@@ -107,7 +107,7 @@ fn text_mode_selects_words_in_reading_order_and_copies_them() {
     click(&mut a, word(0, 2));
     FAKE_MODS.with(|m| m.set(Some(NONE)));
     key(&mut a, 'C' as u32, CTRL);
-    assert_eq!(copied(), ["Hello Rustshot world"]);
+    assert_eq!(copied(), ["Hello Clipit world"]);
     std::thread::sleep(Duration::from_millis(500)); // not a third click
     let w = word(1, 1);
     click(&mut a, w);
@@ -120,14 +120,14 @@ fn text_mode_selects_words_in_reading_order_and_copies_them() {
     // Ctrl+A: everything; Enter copies it too.
     key(&mut a, 'A' as u32, CTRL);
     key(&mut a, wind::key::RETURN, NONE);
-    assert_eq!(copied(), ["Hello Rustshot world\nmail jane@example.com 4111 1111 1111 1111"]);
+    assert_eq!(copied(), ["Hello Clipit world\nmail jane@example.com 4111 1111 1111 1111"]);
     // A press in the gap between words, inside the area, keeps the words
     // but clears the selection; Esc leaves Text mode (not the overlay).
     click(&mut a, Pt::new(SEL.x + 300.0, SEL.y + 250.0));
     assert!(edit_of(&mut a).snip.text.as_ref().unwrap().sel.is_none());
     // Ctrl+C with nothing selected copies every word.
     key(&mut a, 'C' as u32, CTRL);
-    assert_eq!(copied(), ["Hello Rustshot world\nmail jane@example.com 4111 1111 1111 1111"]);
+    assert_eq!(copied(), ["Hello Clipit world\nmail jane@example.com 4111 1111 1111 1111"]);
     assert_eq!(notice(&mut a), "Copied all text");
     key(&mut a, wind::key::ESCAPE, NONE);
     assert!(edit_of(&mut a).snip.text.is_none() && matches!(a.st, State::Edit(_)));
@@ -144,13 +144,13 @@ fn text_mode_bar_copies_all_and_the_pill_the_selection() {
     let all = bar.btns.iter().find(|b| b.act == Act::CopyAll).unwrap().r;
     assert!(all.y1() <= SEL.y1() && all.y >= SEL.y, "inside the area, along its bottom: {all:?}");
     click(&mut a, Pt::new(all.x + 5.0, all.y + 5.0));
-    assert_eq!(copied(), ["Hello Rustshot world\nmail jane@example.com 4111 1111 1111 1111"]);
+    assert_eq!(copied(), ["Hello Clipit world\nmail jane@example.com 4111 1111 1111 1111"]);
     drag(&mut a, word(0, 0), word(0, 1));
     settled_frame(&mut a);
     let bar = edit_of(&mut a).scene.as_ref().unwrap().snip.as_ref().unwrap().bar.clone().unwrap();
     let pill = bar.pill.expect("the Copy pill by the selection").r;
     click(&mut a, Pt::new(pill.x + 5.0, pill.y + 5.0));
-    assert_eq!(copied(), ["Hello Rustshot"]);
+    assert_eq!(copied(), ["Hello Clipit"]);
     // The Copy text button again leaves Text mode.
     key(&mut a, 'O' as u32, NONE);
     assert!(edit_of(&mut a).snip.text.is_none());
@@ -314,14 +314,14 @@ fn ocr_reads_only_inside_the_lasso() {
             let w = img.width() as usize;
             assert_eq!(img.as_raw()[(17 * w + 80) * 4 + 3], 255, "inside");
             let l = |y: f32, ws: &[&str]| Line { words: ws.iter().enumerate().map(|(i, t)| Word { text: (*t).into(), x: 10.0 + i as f32 * 70.0, y, w: 60.0, h: 18.0 }).collect() };
-            Ok(vec![l(5.0, &["Hello", "Rustshot", "world"])])
+            Ok(vec![l(5.0, &["Hello", "Clipit", "world"])])
         }))
     });
     key(&mut a, 'O' as u32, NONE);
     settle_ocr(&mut a);
     let tm = edit_of(&mut a).snip.text.as_ref().expect("Text mode");
     let words: Vec<&str> = tm.lines.iter().flat_map(|l| l.words.iter().map(|w| w.text.as_str())).collect();
-    assert_eq!(words, ["Hello", "Rustshot"], "the word outside the lasso is dropped");
+    assert_eq!(words, ["Hello", "Clipit"], "the word outside the lasso is dropped");
     crate::ocr::FAKE_LINES.with(|f| f.set(None));
 }
 
@@ -569,7 +569,7 @@ fn the_edit_window_has_text_mode_and_redact() {
     c.press(win(&c, w));
     c.release(win(&c, w));
     ckey(&mut c, 'C' as u32, CTRL);
-    assert_eq!(copied(), ["Rustshot"]);
+    assert_eq!(copied(), ["Clipit"]);
     ckey(&mut c, 'R' as u32, SHIFT);
     assert_eq!(c.objects().len(), 1, "Redact selected words");
     ckey(&mut c, wind::key::ESCAPE, NONE);
@@ -591,53 +591,4 @@ fn the_edit_window_hides_what_a_lasso_leaves_out() {
     let img = c.export();
     assert_eq!(img.get_pixel(10, 10)[3], 255);
     assert_eq!(img.get_pixel(390, 290)[3], 0);
-}
-
-// ---- previews ----
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_snip_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        let save = |a: &mut App, name: &str| {
-            let img = settled_frame(a);
-            std::fs::write(dir.join(format!("{tn}-{name}.png")), img.to_png().unwrap()).unwrap();
-        };
-        let mk = || {
-            let mut a = preview_app(th, Some(SEL));
-            a.focus_tries = u8::MAX;
-            a
-        };
-        // Text mode: the words, a selection across a line break, its pill.
-        let mut a = mk();
-        with_doc(&mut a);
-        save(&mut a, "text-mode");
-        drag(&mut a, word(0, 1), word(1, 1));
-        save(&mut a, "text-mode-selected");
-        crate::ocr::FAKE_LINES.with(|f| f.set(Some(doc)));
-        // The Copy text menu (a long press).
-        let mut a = mk();
-        settled_frame(&mut a);
-        edit_of(&mut a).snip.copy_menu = true;
-        save(&mut a, "copy-text-menu");
-        // Redacted.
-        let mut a = mk();
-        key(&mut a, 'R' as u32, SHIFT);
-        settle_ocr(&mut a);
-        save(&mut a, "redacted");
-        // A lasso, and its toggle by the mode switch.
-        let mut a = mk();
-        key(&mut a, 'F' as u32, SHIFT);
-        draw_lasso(&mut a, &triangle());
-        save(&mut a, "freeform");
-        // The crop frame.
-        let mut a = mk();
-        key(&mut a, 'C' as u32, NONE);
-        drag(&mut a, Pt::new(SEL.x1(), SEL.y1()), Pt::new(560.0, 320.0));
-        save(&mut a, "crop-frame");
-    }
-    crate::ocr::FAKE_LINES.with(|f| f.set(None));
 }

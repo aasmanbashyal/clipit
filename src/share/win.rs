@@ -617,7 +617,7 @@ mod owner {
         pub fn new(asker: Option<usize>) -> Result<Owner, String> {
             unsafe {
                 let inst = GetModuleHandleW(None).map_err(|e| e.message())?;
-                let class = w!("RustshotShareOwner");
+                let class = w!("ClipitShareOwner");
                 let wc = WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(proc), hInstance: inst.into(), lpszClassName: class, ..Default::default() };
                 // A second share finds the class registered: fine.
                 let _ = RegisterClassExW(&wc);
@@ -625,7 +625,7 @@ mod owner {
                 let h = CreateWindowExW(
                     WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE,
                     class,
-                    w!("Rustshot"),
+                    w!("Clipit"),
                     WS_POPUP,
                     cx - SIDE / 2,
                     cy - SIDE / 2,
@@ -822,10 +822,10 @@ fn fill_package(request: &Com, c: &Content, ev: &Arc<Events>) -> R<()> {
     check(hr, "SetStorageItems")
 }
 
-/// With `RUSTSHOT_SHARE_TRACE` set: say how the share goes (live tests).
+/// With `CLIPIT_SHARE_TRACE` set: say how the share goes (live tests).
 fn trace(what: &str) {
-    if std::env::var_os("RUSTSHOT_SHARE_TRACE").is_some() {
-        eprintln!("rustshot: share: {what}");
+    if std::env::var_os("CLIPIT_SHARE_TRACE").is_some() {
+        eprintln!("clipit: share: {what}");
     }
 }
 
@@ -953,7 +953,7 @@ fn run(file: &Path, asker: Option<usize>, kind: Kind, max: Duration, release: &m
             clock.tracked = ev.tracked.load(Ordering::SeqCst);
             if clock.asked.is_some() && !clock.tracked && !said_untracked {
                 said_untracked = true;
-                eprintln!("rustshot: share: the sheet cannot say when the share ends; waiting at most {} s", SHORT_WAIT.as_secs());
+                eprintln!("clipit: share: the sheet cannot say when the share ends; waiting at most {} s", SHORT_WAIT.as_secs());
             }
             let result = || lock(&ev.failed).clone().map_or(Ok(()), Err);
             if ev.done.load(Ordering::SeqCst) {
@@ -1173,14 +1173,14 @@ mod tests {
     }
 
     /// Manual: the sheet comes up for a PNG; press Esc on it. With
-    /// `RUSTSHOT_SHARE_TRACE=1` the trace says "package filled", then
+    /// `CLIPIT_SHARE_TRACE=1` the trace says "package filled", then
     /// "ended (asked: true, done: true, …)", and the call returns Ok well
     /// before the limit. Run by hand:
     /// `cargo test share::win::tests::manual -- --ignored --nocapture`.
     #[test]
     #[ignore = "manual: opens a system sheet; press Esc"]
     fn manual_sheet_opens_and_esc_cancels() {
-        let dir = std::env::temp_dir().join(format!("rustshot-share-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-share-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("live.png");
         std::fs::write(&f, crate::pixbuf::PixBuf::from_pixel(64, 48, [30, 120, 220, 255]).to_png().unwrap()).unwrap();

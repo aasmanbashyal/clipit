@@ -9,7 +9,7 @@ impl TempRoot {
     pub fn new(tag: &str) -> TempRoot {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let p = std::env::temp_dir().join(format!("rustshot-history-{tag}-{}-{n}", std::process::id()));
+        let p = std::env::temp_dir().join(format!("clipit-history-{tag}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&p);
         TempRoot(p)
     }
@@ -53,7 +53,7 @@ fn meta_round_trips() {
         scale: 1.5,
         title: "Stripe \u{2014} Dashboard\n".into(),
         app: "Chrome".into(),
-        saved: Some(PathBuf::from(r"C:\Users\u\Pictures\rustshot\2026-10-12_09-14.png")),
+        saved: Some(PathBuf::from(r"C:\Users\u\Pictures\clipit\2026-10-12_09-14.png")),
         duration_ms: 42_000,
         file: Some(PathBuf::from("/home/u/Videos/rec.mp4")),
         edited: true,
@@ -309,7 +309,7 @@ fn pruning_sweeps_orphans_and_temporary_files() {
     let (bad, bdir) = st.reserve((2026, 10, 12, 9, 2, 0)).unwrap();
     std::fs::write(bdir.join(META), "{\"version\":1,\"kind\":\"screen").unwrap();
     let gdir = st.get(&good).unwrap().dir;
-    let tmp = gdir.join("meta.json.1-2.rustshot.tmp");
+    let tmp = gdir.join("meta.json.1-2.clipit.tmp");
     std::fs::write(&tmp, b"half").unwrap();
     assert_eq!(st.list().len(), 1, "orphans are not entries");
     let now = std::time::SystemTime::now();
@@ -328,7 +328,7 @@ fn pruning_sweeps_orphans_and_temporary_files() {
     // A temporary file in a live entry goes after the hour; the entry stays.
     let good = add(&st, (2026, 10, 12, 9, 0, 0), 8);
     let gdir = st.get(&good).unwrap().dir;
-    let tmp = gdir.join("annotations.json.1-3.rustshot.tmp");
+    let tmp = gdir.join("annotations.json.1-3.clipit.tmp");
     std::fs::write(&tmp, b"half").unwrap();
     assert!(st.prune_at((2026, 10, 12), 30, u64::MAX, &[], now).is_empty());
     assert!(tmp.exists(), "young");
@@ -458,7 +458,7 @@ fn titles_name_the_app_and_window() {
     let m = |title: &str, app: &str| Meta { title: title.into(), app: app.into(), ..Meta::default() };
     assert_eq!(title(&m("#design-review - Slack", "Slack")), "Slack \u{2014} #design-review");
     assert_eq!(title(&m("Stripe Dashboard - Google Chrome", "Chrome")), "Chrome \u{2014} Stripe Dashboard");
-    assert_eq!(title(&m("overlay.rs - rustshot - Visual Studio Code", "Code")), "Code \u{2014} overlay.rs - rustshot");
+    assert_eq!(title(&m("overlay.rs - clipit - Visual Studio Code", "Code")), "Code \u{2014} overlay.rs - clipit");
     assert_eq!(title(&m("Landing page", "Figma")), "Figma \u{2014} Landing page");
     assert_eq!(title(&m("Figma", "Figma")), "Figma");
     assert_eq!(title(&m("Untitled", "")), "Untitled");
@@ -552,14 +552,14 @@ fn civil_dates_count_leap_days_and_pre_epoch_dates() {
 #[test]
 fn the_root_is_outside_the_program_folder() {
     let base = Path::new(if cfg!(windows) { r"C:\Users\u\AppData\Local" } else { "/home/u/.local/share" });
-    let root = root_in(base);
+    let root = crate::datadir::data_in(base).join("history");
     assert!(root.ends_with("history"));
     if cfg!(windows) {
-        // %LOCALAPPDATA%\rustshot is where the installer puts rustshot.exe.
-        assert_eq!(root, base.join("rustshot-data").join("history"));
-        assert!(!root.starts_with(base.join("rustshot")));
+        // %LOCALAPPDATA%\clipit is where the installer puts clipit.exe.
+        assert_eq!(root, base.join("clipit-data").join("history"));
+        assert!(!root.starts_with(base.join("clipit")));
     } else {
-        assert_eq!(root, base.join("rustshot").join("history"));
+        assert_eq!(root, base.join("clipit").join("history"));
     }
 }
 

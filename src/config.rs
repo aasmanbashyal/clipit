@@ -6,7 +6,7 @@ use crate::uisize::UiSize;
 /// Settings, mirroring Flameshot's key names where they apply.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Config {
-    /// Directory to save captures into. Empty = `<Pictures>/rustshot`.
+    /// Directory to save captures into. Empty = `<Pictures>/clipit`.
     pub save_path: String,
     /// Put each capture in a subfolder of `save_path` named by
     /// `subfolder_pattern` (one folder per day by default).
@@ -69,7 +69,7 @@ pub struct Config {
     /// After a screenshot is copied or saved, a thumbnail card bottom-right
     /// (Copy, Save, Pin; drag it out for the file) instead of the toast.
     pub show_thumbnail: bool,
-    /// Keep a history of captures (`%LOCALAPPDATA%\rustshot-data\history`: the
+    /// Keep a history of captures (`%LOCALAPPDATA%\clipit-data\history`: the
     /// unannotated original, its annotations, a thumbnail and what is
     /// known about it) for the History and Edit windows.
     pub history: bool,
@@ -246,7 +246,7 @@ pub struct Config {
     /// Copy and Save get it; a pin and History keep the original size.
     pub save_scale: String,
     pub save_scale_percent: u32,
-    /// Windows: the daemon reminds how to pick Rustshot for Win+Shift+S
+    /// Windows: the daemon reminds how to pick Clipit for Win+Shift+S
     /// while it is offered but not chosen (false: "Don't show again").
     pub screenclip_hint: bool,
     /// Windows: the user knows that with the tray icon off nothing runs in
@@ -467,29 +467,33 @@ impl Config {
 }
 
 pub fn config_dir() -> PathBuf {
+    let dir = |key| std::env::var_os(key).filter(|v| !v.is_empty()).map(PathBuf::from);
     #[cfg(windows)]
-    if let Ok(v) = std::env::var("APPDATA")
-        && !v.is_empty()
-    {
-        return PathBuf::from(v).join("rustshot");
-    }
+    let base = dir("APPDATA");
     #[cfg(unix)]
-    if let Ok(v) = std::env::var("XDG_CONFIG_HOME")
-        && !v.is_empty()
-    {
-        return PathBuf::from(v).join("rustshot");
-    }
-    #[cfg(unix)]
-    if let Ok(v) = std::env::var("HOME")
-        && !v.is_empty()
-    {
-        return PathBuf::from(v).join(".config").join("rustshot");
-    }
-    PathBuf::from(".")
+    let base = dir("XDG_CONFIG_HOME").or_else(|| dir("HOME").map(|p| p.join(".config")));
+    base.map_or_else(|| PathBuf::from("."), |b| b.join("clipit"))
 }
 
 pub fn config_path() -> PathBuf {
     config_dir().join("config.toml")
+}
+
+/// Import valid settings on the first Clipit launch. Never edit the old
+/// install or copy retired credentials, and let any existing Clipit file win.
+pub fn import_legacy(dir: &std::path::Path) -> std::io::Result<()> {
+    let path = dir.join("config.toml");
+    if dir.file_name().is_none_or(|name| name != "clipit") || path.symlink_metadata().is_ok() {
+        return Ok(());
+    }
+    let old = dir.with_file_name("rustshot").join("config.toml");
+    let text = match std::fs::read_to_string(&old) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        r => r?,
+    };
+    let (_, retired) = parse_document(&text).map_err(std::io::Error::other)?;
+    let clean = without_retired(&text, &retired);
+    with_config_lock(&path, || write_staged(&path, clean.as_bytes(), false))
 }
 
 /// Make sure `config.toml` exists (written with defaults if missing); returns its path.
@@ -607,7 +611,7 @@ pub fn with_config_lock<R>(path: &std::path::Path, f: impl FnOnce() -> R) -> R {
 }
 
 /// Whether rewriting the config file `text` with [`to_toml`] would lose
-/// something: comments, keys rustshot does not know, values written
+/// something: comments, keys clipit does not know, values written
 /// differently, or a file that does not parse. Keys that are merely missing
 /// or in another order do not count.
 #[cfg_attr(target_os = "macos", allow(dead_code))]
@@ -704,6 +708,12 @@ pub fn with_top_raw(text: &str, key: &str, raw: Option<&str>) -> String {
     out
 }
 
+fn without_retired(text: &str, retired: &[usize]) -> String {
+    text.split_inclusive('\n').enumerate()
+        .filter_map(|(i, line)| retired.binary_search(&i).is_err().then_some(line))
+        .collect()
+}
+
 /// Set (`Some(raw TOML value)`) or remove (`None`) top-level keys of the
 /// config file at `path`, editing only their lines ([`with_top_raw`]);
 /// written atomically. Empty edits only remove retired settings from an
@@ -722,9 +732,7 @@ pub fn edit_top_keys_at(path: &std::path::Path, edits: &[(String, Option<String>
             std::io::Error::new(std::io::ErrorKind::InvalidData, format!("config.toml does not parse ({e})"))
         })?;
         if !retired.is_empty() {
-            text = text.split_inclusive('\n').enumerate()
-                .filter_map(|(i, line)| retired.binary_search(&i).is_err().then_some(line))
-                .collect();
+            text = without_retired(&text, &retired);
         } else if edits.is_empty() {
             return Ok(());
         }
@@ -815,7 +823,7 @@ type EditFn = fn(&std::path::Path, &[(String, Option<String>)]);
 /// not worth a dialog).
 fn write_key_edits(p: &std::path::Path, e: &[(String, Option<String>)]) {
     if let Err(err) = edit_top_keys_at(p, e) {
-        eprintln!("rustshot: could not save tool settings to {}: {err}", p.display());
+        eprintln!("clipit: could not save tool settings to {}: {err}", p.display());
     }
 }
 
@@ -897,9 +905,6 @@ impl KeyWriter {
 /// symlinked `path` is written through to its target (the link stays); on
 /// Unix the file keeps its permission bits.
 pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::sync::atomic::{AtomicU32, Ordering};
-    static SEQ: AtomicU32 = AtomicU32::new(0);
     let path = match std::fs::symlink_metadata(path) {
         Ok(m) if m.file_type().is_symlink() => std::fs::canonicalize(path).or_else(|_| {
             // Dangling link: its target, relative to the link's directory.
@@ -908,21 +913,41 @@ pub fn write_atomic(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()>
         })?,
         _ => path.to_path_buf(),
     };
+    write_staged(&path, bytes, true)
+}
+
+/// Publish a complete file. During import a hard link atomically creates
+/// the destination only if another process hasn't already created it.
+fn write_staged(path: &std::path::Path, bytes: &[u8], replace: bool) -> std::io::Result<()> {
+    use std::io::Write;
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static SEQ: AtomicU32 = AtomicU32::new(0);
     let name = path.file_name().map_or_else(|| "file".into(), |n| n.to_string_lossy().into_owned());
     let seq = SEQ.fetch_add(1, Ordering::Relaxed);
     let tmp = path.with_file_name(format!(".{name}.{}.{seq}.tmp", std::process::id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut opts, 0o600);
+    let mut f = opts.open(&tmp)?;
     let r = (|| {
-        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         #[cfg(unix)]
-        if let Ok(m) = std::fs::metadata(&path) {
+        if replace && let Ok(m) = std::fs::metadata(path) {
             f.set_permissions(m.permissions())?;
         }
         f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        std::fs::rename(&tmp, &path)
+        if replace {
+            std::fs::rename(&tmp, path)
+        } else {
+            match std::fs::hard_link(&tmp, path) {
+                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+                r => r,
+            }
+        }
     })();
-    if r.is_err() {
+    if !replace || r.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     r
@@ -933,7 +958,7 @@ pub fn toml_str(s: &str) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// Validate that the config parses; used by `rustshot config --check`.
+/// Validate that the config parses; used by `clipit config --check`.
 pub fn check() -> Result<()> {
     let path = config_path();
     if !path.exists() {
@@ -1055,21 +1080,21 @@ pub fn migrate_at(path: &std::path::Path, cfg: &mut Config) {
     let def = crate::hotkey::defaults();
     for (k, old, new) in &moved {
         let why = if new.is_empty() {
-            " (today's and every spare key are used by other Rustshot hotkeys: unset; pick one in Settings \u{203a} Key bindings)".to_string()
+            " (today's and every spare key are used by other Clipit hotkeys: unset; pick one in Settings \u{203a} Key bindings)".to_string()
         } else if !def.iter().any(|d| crate::hotkey::chord_label(d) == crate::hotkey::chord_label(new)) {
-            " (today's default is another Rustshot hotkey's)".to_string()
+            " (today's default is another Clipit hotkey's)".to_string()
         } else {
             String::new()
         };
         let now = if new.is_empty() { "none".to_string() } else { crate::hotkey::chord_label(new) };
         eprintln!(
-            "rustshot: {k} {} was an old default; it is {now} now{why}{}",
+            "clipit: {k} {} was an old default; it is {now} now{why}{}",
             crate::hotkey::chord_label(old),
             if res.is_ok() { " (config.toml updated)" } else { "" }
         );
     }
     if let Err(e) = res {
-        eprintln!("rustshot: could not update {}: {e}", path.display());
+        eprintln!("clipit: could not update {}: {e}", path.display());
     }
 }
 
@@ -1265,7 +1290,7 @@ fn parse_document(text: &str) -> Result<(Config, Vec<usize>), String> {
                     .map_err(|_| bad("number", "out of range"))?
             }
             "user_colors" => cfg.user_colors = as_array(val).map_err(|e| bad("array", &e))?,
-            "s3_endpoint" | "s3_region" | "s3_bucket" | "s3_access_key_id" | "s3_public_url"
+            "s3_endpoint" | "s3_region" | "s3_bucket" | "s3_access_key_id" | "s3_secret_access_key" | "s3_public_url"
             | "s3_key_prefix" | "s3_path_style" | "upload_client_id" | "upload_destination"
             | "copy_url_after_upload" | "upload_recordings" | "show_upload_button"
             | "check_updates" | "skip_version" => retired.push(idx),
@@ -1749,7 +1774,7 @@ mod tests {
 
     #[test]
     fn read_at_never_falls_back_to_defaults() {
-        let dir = std::env::temp_dir().join(format!("rustshot-readat-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-readat-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("config.toml");
         let _ = std::fs::remove_file(&p);
@@ -1816,7 +1841,7 @@ copy = "Ctrl+C"
     }
 
     fn scratch(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("rustshot-cfg-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-cfg-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
@@ -1830,6 +1855,31 @@ copy = "Ctrl+C"
         v.retain(|n| !n.ends_with(".lock"));
         v.sort();
         v
+    }
+
+    #[test]
+    fn legacy_config_is_imported_once_without_secrets_or_changes_to_the_source() {
+        let root = scratch("import");
+        let old = root.join("rustshot/config.toml");
+        let dir = root.join("clipit");
+        let new = dir.join("config.toml");
+        std::fs::create_dir_all(old.parent().unwrap()).unwrap();
+        std::fs::write(&old, "theme = 1").unwrap();
+        assert!(import_legacy(&dir).is_err());
+        assert!(!new.exists());
+        let kept = "# user preferences\ntheme = \"dark\"\n";
+        let source = format!("{kept}s3_secret_access_key = \"obsolete\"\n");
+        std::fs::write(&old, &source).unwrap();
+        import_legacy(&dir).unwrap();
+        assert_eq!(std::fs::read_to_string(&new).unwrap(), kept);
+        assert_eq!(std::fs::read_to_string(&old).unwrap(), source);
+        std::fs::write(&new, "theme = \"light\"\n").unwrap();
+        import_legacy(&dir).unwrap();
+        // A file created between the first check and publication wins too.
+        write_staged(&new, kept.as_bytes(), false).unwrap();
+        assert_eq!(read_at(&new).unwrap().unwrap().theme, "light");
+        assert_eq!(only(&dir), ["config.toml"]);
+        let _ = std::fs::remove_dir_all(root);
     }
 
     #[test]
@@ -2659,10 +2709,10 @@ record_hotkey = \"Ctrl+Shift+R\"
         assert_eq!(with_top_raw(t, "c", Some("3")), "a = 1\n# about b\nb = 2\nc = 3\n# trailing note\n\n# Table\n[t]\n");
         // No keys: before the table's leading comment block (a file
         // header above it stays first).
-        let t = "# rustshot settings\n\n# Keyboard shortcuts\n# (any order)\n[shortcuts]\n";
+        let t = "# clipit settings\n\n# Keyboard shortcuts\n# (any order)\n[shortcuts]\n";
         assert_eq!(
             with_top_raw(t, "a", Some("1")),
-            "# rustshot settings\n\na = 1\n\n# Keyboard shortcuts\n# (any order)\n[shortcuts]\n"
+            "# clipit settings\n\na = 1\n\n# Keyboard shortcuts\n# (any order)\n[shortcuts]\n"
         );
         let t = "# Keyboard shortcuts\r\n[shortcuts]\r\n";
         assert_eq!(with_top_raw(t, "a", Some("1")), "a = 1\r\n\r\n# Keyboard shortcuts\r\n[shortcuts]\r\n");
@@ -2726,7 +2776,7 @@ record_hotkey = \"Ctrl+Shift+R\"
     }
 
     /// The advisory lock keeps out a writer of another process: while the
-    /// sidecar is locked (as `rustshot settings` would hold it), an edit
+    /// sidecar is locked (as `clipit settings` would hold it), an edit
     /// waits, then goes through.
     #[test]
     fn a_locked_sidecar_holds_writers_back() {

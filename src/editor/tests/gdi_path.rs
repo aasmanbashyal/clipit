@@ -70,7 +70,7 @@ fn live_desktop_colors_match_the_chart() {
     let hwnd = unsafe {
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-            w!("STATIC"), w!("Rustshot test chart"), WS_VISIBLE | WS_POPUP,
+            w!("STATIC"), w!("Clipit test chart"), WS_VISIBLE | WS_POPUP,
             x, y, width, height, None, None, None, None,
         ).unwrap();
         let _ = UpdateWindow(hwnd);
@@ -965,7 +965,7 @@ fn perf_gdi_object_drag() {
             let _ = t.pixels();
             tt.push(t0.elapsed().as_secs_f64() * 1000.0);
             area.push(rects.iter().map(|r| r.w() as f64 * r.h() as f64).sum::<f64>());
-            if k == 50 && std::env::var_os("RUSTSHOT_BENCH_RECTS").is_some() {
+            if k == 50 && std::env::var_os("CLIPIT_BENCH_RECTS").is_some() {
                 println!("  rects at move 50: {rects:?}");
             }
         }

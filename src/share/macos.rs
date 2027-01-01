@@ -92,7 +92,7 @@ fn delegate() -> *mut c_void {
     let shared: extern "C" fn(*mut c_void, usize, *mut c_void, *mut c_void) = did_share;
     let failed: extern "C" fn(*mut c_void, usize, *mut c_void, *mut c_void, *mut c_void) = did_fail;
     let cls = make_class(
-        c"RustshotShareDelegate",
+        c"ClipitShareDelegate",
         &[c"NSSharingServicePickerDelegate", c"NSSharingServiceDelegate"],
         &[
             (c"sharingServicePicker:didChooseSharingService:", choose as *const c_void, c"v@:@@"),

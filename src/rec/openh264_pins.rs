@@ -1,4 +1,4 @@
-//! The OpenH264 build Rustshot downloads on Linux (when ffmpeg is absent
+//! The OpenH264 build Clipit downloads on Linux (when ffmpeg is absent
 //! and the user asks for it): Cisco's own binary, served over plain HTTP
 //! by Cisco's design from [`BASE_URL`], so each file is pinned here by its
 //! SHA-256, both as downloaded (`.bz2`) and unpacked (`.so`). Nothing else

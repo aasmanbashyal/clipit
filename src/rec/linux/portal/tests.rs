@@ -315,7 +315,7 @@ fn the_area_is_cropped_from_the_shared_screen() {
 
 #[test]
 fn the_token_lives_in_the_state_dir() {
-    let p = |b: &str| Some(std::path::PathBuf::from(b).join("rustshot").join("screencast-token"));
+    let p = |b: &str| Some(std::path::PathBuf::from(b).join("clipit").join("screencast-token"));
     assert_eq!(token_path(Some("/st"), Some("/home/u")), p("/st"));
     assert_eq!(token_path(None, Some("/home/u")), p("/home/u/.local/state"));
     assert_eq!(token_path(Some("relative"), Some("/home/u")), p("/home/u/.local/state"));

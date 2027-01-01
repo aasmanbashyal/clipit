@@ -237,12 +237,12 @@ mod live {
         crate::capture::enable_dpi_awareness();
         unsafe {
             let inst = GetModuleHandleW(None).unwrap();
-            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: inst.into(), lpszClassName: w!("rustshot_scroll_test"), ..Default::default() };
+            let wc = WNDCLASSW { lpfnWndProc: Some(proc_), hInstance: inst.into(), lpszClassName: w!("clipit_scroll_test"), ..Default::default() };
             RegisterClassW(&wc);
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST,
-                w!("rustshot_scroll_test"),
-                w!("Rustshot scroll test"),
+                w!("clipit_scroll_test"),
+                w!("Clipit scroll test"),
                 WS_POPUP | WS_VISIBLE,
                 100,
                 100,

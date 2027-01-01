@@ -103,7 +103,7 @@ Rustshot downloads, when the camera blur is first turned on, the weights
 of MediaPipe's Selfie Segmentation model (published with each release as
 `selfie-<hash>.bin`; not in the binary) (landscape, 144×256), converted from
 `selfie_segmentation_landscape.tflite` to Rustshot's own format
-(`models/selfie.bin`, by `tools/convert-selfie`: the same weights stored
+(`assets/models/selfie.bin`, by `tools/convert-selfie`: the same weights stored
 as 16-bit floats, the graph as a list of operators). The camera bubble's
 background blur runs it (Rustshot's own inference code; no MediaPipe or
 TensorFlow code is included).

@@ -791,7 +791,7 @@ fn seg_bench() {
 /// The converted MediaPipe model, `models/selfie.bin` in the source tree
 /// (what the release publishes as [`crate::fetch::MODEL`]).
 fn real_model() -> Option<Vec<u8>> {
-    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/selfie.bin")).ok()
+    std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/models/selfie.bin")).ok()
 }
 
 /// Synthetic 256x144 RGB inputs (0..1): a gradient, a bright head and
@@ -867,12 +867,12 @@ fn real_model_matches_the_reference() {
 }
 
 /// A stand-in `selfie.bin` (random weights, the landscape model's input
-/// and output, about its size) at `RUSTSHOT_SYNTH_SELFIE`: to build and
+/// and output, about its size) at `CLIPIT_SYNTH_SELFIE`: to build and
 /// try the engine without the real model (the blur takes only the real one).
 #[test]
-#[ignore = "writes a synthetic model; set RUSTSHOT_SYNTH_SELFIE"]
+#[ignore = "writes a synthetic model; set CLIPIT_SYNTH_SELFIE"]
 fn write_synthetic_selfie_bin() {
-    let Some(path) = std::env::var_os("RUSTSHOT_SYNTH_SELFIE") else { return };
+    let Some(path) = std::env::var_os("CLIPIT_SYNTH_SELFIE") else { return };
     let bytes = mobile_model(144, 256, 8, 3).to_bytes();
     std::fs::write(&path, &bytes).unwrap();
     println!("wrote {} bytes to {}", bytes.len(), std::path::Path::new(&path).display());
@@ -908,7 +908,7 @@ fn model_manifest_matches_the_file() {
 fn model_file_is_checked_on_load() {
     let f = &crate::fetch::MODEL;
     let good = real_model().expect("models/selfie.bin");
-    let dir = std::env::temp_dir().join(format!("rustshot-model-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-model-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("selfie.bin");
     assert!(super::read_model(&p, f).is_none(), "missing");

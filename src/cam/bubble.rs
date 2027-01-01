@@ -35,7 +35,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("rustshot_cam");
+const CLASS: PCWSTR = w!("clipit_cam");
 /// A picture is waiting in [`Shared::frame`].
 const WM_FRAME: u32 = WM_APP + 1;
 /// The camera failed ([`Shared::error`]).
@@ -367,7 +367,7 @@ fn camera_thread(open: Opener, sh: Arc<Shared>, done: mpsc::Sender<()>) {
         && !sh.stop.load(Ordering::SeqCst)
     {
         let msg = format!("{e:#}");
-        eprintln!("rustshot: camera: {msg}");
+        eprintln!("clipit: camera: {msg}");
         *lock(&sh.error) = Some(msg);
         post(&sh, WM_FAIL);
     }
@@ -411,7 +411,7 @@ impl Bubble {
         let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
         let hwnd = unsafe {
             let inst = GetModuleHandleW(None)?;
-            CreateWindowExW(ex, CLASS, w!("Rustshot camera"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)
+            CreateWindowExW(ex, CLASS, w!("Clipit camera"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)
         }
         .context("create the camera window")?;
         let tpl = super::template(look, scale, th);

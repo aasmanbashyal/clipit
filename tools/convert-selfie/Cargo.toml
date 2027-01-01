@@ -4,9 +4,9 @@ version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
-description = "Converts MediaPipe's Selfie Segmentation .tflite into Rustshot's selfie.bin"
+description = "Converts MediaPipe's Selfie Segmentation .tflite into Clipit's selfie.bin"
 
-# Its own workspace: not part of Rustshot's build.
+# Its own workspace: not part of Clipit's build.
 [workspace]
 
 [dependencies]

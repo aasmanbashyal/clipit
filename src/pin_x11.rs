@@ -26,7 +26,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The windows' name (what `xprop`/`xwininfo` and the Docker harness see).
-pub const TITLE: &str = "Rustshot pin";
+pub const TITLE: &str = "Clipit pin";
 const TICK: Duration = Duration::from_millis(16);
 #[cfg(test)]
 const REPLY: Duration = Duration::from_millis(5000);
@@ -99,7 +99,7 @@ pub fn close_all() {
 static DEAD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 unsafe extern "C" fn io_exit(_dpy: *mut c_void, _data: *mut c_void) {
-    eprintln!("rustshot: the pins' X connection is gone; pins closed");
+    eprintln!("clipit: the pins' X connection is gone; pins closed");
     DEAD.store(true, std::sync::atomic::Ordering::SeqCst);
 }
 
@@ -115,7 +115,7 @@ fn survive_io_errors(dpy: *mut c_void) {
     match set {
         // SAFETY: an open Display; the handler only sets a flag.
         Some(f) => unsafe { f(dpy, io_exit, core::ptr::null_mut()) },
-        None => eprintln!("rustshot: libX11 has no XSetIOErrorExitHandler; a lost pins connection ends the daemon"),
+        None => eprintln!("clipit: libX11 has no XSetIOErrorExitHandler; a lost pins connection ends the daemon"),
     }
 }
 
@@ -183,7 +183,7 @@ impl Pin {
         if v.zoom != old.zoom {
             self.origin = zoom_about(self.origin, about, old.zoom, v.zoom);
             if !self.redraw() {
-                eprintln!("rustshot: a pin at {} % does not fit in memory; kept at {} %", v.zoom, old.zoom);
+                eprintln!("clipit: a pin at {} % does not fit in memory; kept at {} %", v.zoom, old.zoom);
                 self.view = View { zoom: old.zoom, ..v };
                 self.origin = o;
                 self.show();
@@ -228,7 +228,7 @@ fn run(rx: Receiver<Cmd>, ok: Sender<bool>) {
     let d = match Disp::open() {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("rustshot: no pin windows: {e:#}");
+            eprintln!("clipit: no pin windows: {e:#}");
             let _ = ok.send(false);
             return;
         }
@@ -278,7 +278,7 @@ fn run(rx: Receiver<Cmd>, ok: Sender<bool>) {
             })
         };
         if failed {
-            eprintln!("rustshot: an X error on the pins' connection (ignored)");
+            eprintln!("clipit: an X error on the pins' connection (ignored)");
         }
     }
 }
@@ -335,7 +335,7 @@ impl State {
         let win = match Win::with_kind(&self.d, true, None, Kind::Managed(TITLE)) {
             Ok(w) => w,
             Err(e) => {
-                eprintln!("rustshot: no pin window: {e:#}");
+                eprintln!("clipit: no pin window: {e:#}");
                 return false;
             }
         };
@@ -361,7 +361,7 @@ impl State {
             XSetWMProtocols(self.d.dpy, pin.win.win, &mut del, 1);
         }
         if !pin.redraw() {
-            eprintln!("rustshot: the pin's window could not be made");
+            eprintln!("clipit: the pin's window could not be made");
             return false;
         }
         self.pins.push(pin);
@@ -517,7 +517,7 @@ impl State {
         let th = self.pins.iter().find(|p| p.win.win == pin).map_or(crate::theme::DARK, |p| p.th);
         let l = menu_layout(&menu(v, self.pins.len()), s);
         let Ok(mut win) = Win::with_kind(&self.d, true, None, Kind::Overlay) else { return };
-        win.set_name("Rustshot pin menu", "POPUP_MENU");
+        win.set_name("Clipit pin menu", "POPUP_MENU");
         // The panel's top-left at the pointer (its shadow room around it).
         let pos = (at.0 - l.panel.x as i32, at.1 - l.panel.y as i32);
         let px = render_menu(&l, &th, s, None);

@@ -9,6 +9,7 @@ use crate::capture::{CGPoint, CGRect, CGSize, IRect, Shot};
 use core::ffi::{c_char, c_void, CStr};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use crate::macos_image::{Image, RGBX};
 use crate::macos_objc::Pool;
 use crate::editor::PxRect;
 use std::sync::Arc;
@@ -35,29 +36,10 @@ unsafe extern "C" {}
 unsafe extern "C" {
     fn CGWindowLevelForKey(key: i32) -> i32;
     fn CGEventSourceFlagsState(state_id: u32) -> u64;
-    fn CGDataProviderCreateWithData(
-        info: *mut c_void,
-        data: *const c_void,
-        size: usize,
-        release: unsafe extern "C" fn(*mut c_void, *const c_void, usize),
-    ) -> *mut c_void;
-    fn CGDataProviderRelease(provider: *mut c_void);
+    #[cfg(test)]
     fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
+    #[cfg(test)]
     fn CGColorSpaceRelease(space: *mut c_void);
-    fn CGImageCreate(
-        width: usize,
-        height: usize,
-        bits_per_component: usize,
-        bits_per_pixel: usize,
-        bytes_per_row: usize,
-        space: *mut c_void,
-        bitmap_info: u32,
-        provider: *mut c_void,
-        decode: *const f64,
-        interpolate: bool,
-        intent: i32,
-    ) -> *mut c_void;
-    fn CGImageRelease(image: *mut c_void);
 }
 
 #[link(name = "objc")]
@@ -309,8 +291,10 @@ fn is_overlay(hwnd: Hwnd) -> bool {
 /// Ask for a repaint of the window's client area. An unknown or stale
 /// handle is a no-op.
 pub fn invalidate(hwnd: Hwnd) {
-    if !with_slot(hwnd, |s| s.present = true) && is_overlay(hwnd) {
-        PRESENT.store(true, Ordering::SeqCst);
+    if !with_slot(hwnd, |s| s.present = true) && is_overlay(hwnd)
+        && !PRESENT.swap(true, Ordering::SeqCst) && !crate::macos_objc::is_main_thread()
+    {
+        wake();
     }
 }
 
@@ -450,7 +434,6 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
         let mut last_tick = Instant::now();
         while !QUIT.load(Ordering::SeqCst) {
             let _pool = Pool::new();
-            crate::hotkey::pump();
             let tick = driver.needs_timer().then(|| last_tick + Duration::from_millis(tick_ms(me)));
             let deadline = tick.into_iter().chain(crate::notice::deadline(last_tick)).min();
             let mut first = !PRESENT.load(Ordering::SeqCst);
@@ -590,9 +573,9 @@ fn overlay_class() -> *mut c_void {
         if base.is_null() {
             return core::ptr::null_mut();
         }
-        let class = objc_allocateClassPair(base, c"RustshotOverlay".as_ptr(), 0);
+        let class = objc_allocateClassPair(base, c"ClipitOverlay".as_ptr(), 0);
         if class.is_null() {
-            return objc_cls(c"RustshotOverlay"); // another call won the race
+            return objc_cls(c"ClipitOverlay"); // another call won the race
         }
         let imp: unsafe extern "C" fn(*mut c_void, usize) -> i8 = can_become_key;
         if class_addMethod(
@@ -749,9 +732,9 @@ mod window {
             if base.is_null() {
                 return core::ptr::null_mut();
             }
-            let class = objc_allocateClassPair(base, c"RustshotWindow".as_ptr(), 0);
+            let class = objc_allocateClassPair(base, c"ClipitWindow".as_ptr(), 0);
             if class.is_null() {
-                return objc_cls(c"RustshotWindow"); // registered already
+                return objc_cls(c"ClipitWindow"); // registered already
             }
             let imp: unsafe extern "C" fn(*mut c_void, usize, *mut c_void) = perform_close;
             class_addMethod(class, objc_sel(c"performClose:"), imp as *const c_void, c"v@:@".as_ptr());
@@ -1433,10 +1416,6 @@ fn update_tiles(tiles: &mut [Tile], bounds: PxRect, damage: &[PxRect], draw: &im
     }
 }
 
-/// Opaque RGBA. Ignore the fourth byte in CoreGraphics instead of setting
-/// it in a separate pass over every pixel (32Big | alphaNoneSkipLast).
-const RGBX: u32 = (4 << 12) | 5;
-
 pub(crate) fn paint_overlay(damage: &[PxRect], draw: impl Fn(PxRect, &mut [u8])) {
     if damage.is_empty() {
         return;
@@ -1473,35 +1452,11 @@ fn transaction(draw: impl FnOnce()) {
 }
 
 fn set_pixels(layer: *mut c_void, scale: f64, width: usize, info: u32, pixels: Arc<Vec<u8>>) {
-    if layer.is_null() || width == 0 || pixels.is_empty() {
-        return;
-    }
-    let (data, len) = (pixels.as_ptr().cast(), pixels.len());
-    let owner = Arc::into_raw(pixels).cast_mut().cast();
+    let Some(image) = Image::new(width, info, false, pixels) else { return };
     unsafe {
-        let provider = CGDataProviderCreateWithData(owner, data, len, release_pixels);
-        if provider.is_null() {
-            release_pixels(owner, data, len);
-            return;
-        }
-        let space = CGColorSpaceCreateDeviceRGB();
-        if !space.is_null() {
-            let image = CGImageCreate(width, len / (4 * width), 8, 32, width * 4, space, info, provider, core::ptr::null(), false, 0);
-            if !image.is_null() {
-                let _: () = msg1(layer, objc_sel(c"setContentsScale:"), scale);
-                let _: () = msg1(layer, objc_sel(c"setContents:"), image);
-                CGImageRelease(image);
-            }
-            CGColorSpaceRelease(space);
-        }
-        CGDataProviderRelease(provider);
+        let _: () = msg1(layer, objc_sel(c"setContentsScale:"), scale);
+        let _: () = msg1(layer, objc_sel(c"setContents:"), image.ptr());
     }
-}
-
-/// Balance the provider's reference. Arc::make_mut keeps in-flight frames
-/// immutable even when the compositor releases its reference on another thread.
-unsafe extern "C" fn release_pixels(owner: *mut c_void, _: *const c_void, _: usize) {
-    unsafe { drop(Arc::from_raw(owner.cast::<Vec<u8>>())) }
 }
 
 // --- cursor ---------------------------------------------------------------
@@ -1805,6 +1760,24 @@ pub(crate) fn with_test_display(size: (u32, u32), test: impl FnOnce()) {
     }]);
     test();
     OVERLAYS.take();
+}
+
+/// Check the retained pixels, including tiles skipped by this update.
+#[cfg(test)]
+pub(crate) fn assert_display_matches(full: &PixBuf) {
+    OVERLAYS.with_borrow(|windows| {
+        let [display] = windows.as_slice() else { panic!("expected one test display") };
+        assert_eq!(display.viewport.bounds(), PxRect::image(full.dimensions()));
+        for tile in &display.tiles {
+            let r = tile.rect;
+            assert!(!tile.layer.is_null());
+            let expected = full.crop(r.x0 as u32, r.y0 as u32, r.w() as u32, r.h() as u32);
+            assert_eq!(tile.pixels.len(), expected.as_raw().len());
+            if let Some(i) = tile.pixels.iter().zip(expected.as_raw()).position(|(a, b)| a != b) {
+                panic!("stale tile at ({}, {})", r.x0 + i as i32 / 4 % r.w(), r.y0 + i as i32 / 4 / r.w());
+            }
+        }
+    });
 }
 
 #[cfg(test)]

@@ -1,0 +1,16 @@
+cask "clipit" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/aasmanbashyal/clipit/releases/download/v#{version}/clipit-#{version}-macos-universal.dmg"
+  name "Clipit"
+  desc "Screenshot capture with numbered rectangles and global hotkeys"
+  homepage "https://github.com/aasmanbashyal/clipit"
+
+  depends_on macos: ">= :big_sur"
+
+  app "Clipit.app"
+  binary "#{appdir}/Clipit.app/Contents/MacOS/clipit"
+
+  zap trash: "~/.config/clipit"
+end

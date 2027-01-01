@@ -1,0 +1,47 @@
+id: io.github.aasmanbashyal.clipit
+runtime: org.freedesktop.Platform
+runtime-version: "24.08"
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: clipit
+finish-args:
+  # X11-only today (capture + global hotkeys); see metainfo.
+  - --socket=x11
+  - --share=ipc
+  - --share=network
+  - --filesystem=xdg-pictures
+  # Recording: system sound and the microphone (PulseAudio, or PipeWire's
+  # Pulse server). The screen (ScreenCast) and the camera bubble (Camera)
+  # come through xdg-desktop-portal, which asks the user: no --device=all.
+  - --socket=pulseaudio
+  # The tray icon (StatusNotifierItem): registered with the desktop's
+  # watcher. The sandbox cannot own org.kde.StatusNotifierItem-<pid>-1, so
+  # the item goes by its unique bus name, which the watchers accept.
+  - --talk-name=org.kde.StatusNotifierWatcher
+build-options:
+  append-path: /usr/lib/sdk/rust-stable/bin
+  env:
+    CARGO_HOME: /run/build/clipit/cargo
+modules:
+  - name: clipit
+    buildsystem: simple
+    build-commands:
+      - cargo --offline build --release --locked
+      - install -Dm755 target/release/clipit /app/bin/clipit
+      - install -Dm644 packaging/linux/io.github.aasmanbashyal.clipit.desktop /app/share/applications/io.github.aasmanbashyal.clipit.desktop
+      - install -Dm644 packaging/linux/io.github.aasmanbashyal.clipit.metainfo.xml /app/share/metainfo/io.github.aasmanbashyal.clipit.metainfo.xml
+      - for s in 128 256 512; do install -Dm644 packaging/icons/clipit-$s.png /app/share/icons/hicolor/${s}x${s}/apps/io.github.aasmanbashyal.clipit.png; done
+      - install -Dm644 LICENSE /app/share/licenses/io.github.aasmanbashyal.clipit/LICENSE
+      - install -Dm644 THIRD_PARTY_NOTICES.md /app/share/licenses/io.github.aasmanbashyal.clipit/THIRD_PARTY_NOTICES.md
+      - install -Dm644 NOTICE /app/share/licenses/io.github.aasmanbashyal.clipit/NOTICE
+    sources:
+      - type: dir
+        path: ../..
+        skip:
+          - target
+          - dist
+          - .git
+          - .flatpak-builder
+          - flatpak_app
+      - cargo-sources.json

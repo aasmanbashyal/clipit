@@ -1,9 +1,9 @@
 //! UI translations. Every user-visible string goes through [`tr!`] (or
 //! [`trn!`] for a count, [`key!`] where a constant needs to hold one) with
-//! a key of `lang/en.txt`. English is the source and the fallback and the
+//! a key of `assets/lang/en.txt`. English is the source and the fallback and the
 //! only language in the binary: build.rs packs it (DEFLATE-compressed,
 //! inflated on first use). Every other language is a file read at run
-//! time, `lang/<tag>.txt` in the data folders ([`files`],
+//! time, `assets/lang/<tag>.txt` in the data folders ([`files`],
 //! [`crate::datadir`]): plain `key = value` lines that translators can
 //! edit in place; a key a file lacks, or gets wrong, is English. Keys are
 //! checked at compile time: an unknown key, or a named argument the
@@ -71,21 +71,21 @@ const fn find(k: &str) -> Option<usize> {
 
 impl Key {
     /// The plain (not plural) key `k`: a compile error in a constant when
-    /// lang/en.txt has no such key.
+    /// assets/lang/en.txt has no such key.
     pub const fn of(k: &str) -> Key {
         match find(k) {
             Some(i) if !table::PLURAL[i] => Key(i as u16),
             Some(_) => panic!("a plural i18n key: use trn!"),
-            None => panic!("unknown i18n key: add it to lang/en.txt"),
+            None => panic!("unknown i18n key: add it to assets/lang/en.txt"),
         }
     }
 
-    /// The plural key `k` (`k[one]`, `k[other]`... in lang/en.txt).
+    /// The plural key `k` (`k[one]`, `k[other]`... in assets/lang/en.txt).
     pub const fn of_plural(k: &str) -> Key {
         match find(k) {
             Some(i) if table::PLURAL[i] => Key(i as u16),
             Some(_) => panic!("not a plural i18n key: use tr!"),
-            None => panic!("unknown i18n key: add it to lang/en.txt"),
+            None => panic!("unknown i18n key: add it to assets/lang/en.txt"),
         }
     }
 
@@ -537,7 +537,7 @@ fn loaded(i: usize) -> Option<&'static files::Parsed> {
 }
 
 /// Language `i`'s files, lowest priority first: the downloaded copy
-/// ([`fetch::cached`]), then the data folders' own `lang/<tag>.txt` (a
+/// ([`fetch::cached`]), then the data folders' own `assets/lang/<tag>.txt` (a
 /// package's or the user's fixes) over it.
 fn files_of(i: usize) -> Vec<std::path::PathBuf> {
     let k = known(i);
@@ -816,7 +816,7 @@ pub(crate) fn downloaded(tag: &str) {
 }
 
 /// The language the system's setting just switched to (its own name),
-/// once: the daemon says "Rustshot is now in …" with "Use English".
+/// once: the daemon says "Clipit is now in …" with "Use English".
 #[allow(dead_code)]
 pub fn take_auto_switch() -> Option<&'static str> {
     lock(&AUTO).take()
@@ -983,10 +983,10 @@ pub fn with_lang<R>(code: &str, f: impl FnOnce() -> R) -> R {
 }
 
 /// The variable naming real catalogs for the fit tests: comma-separated
-/// tags (`de,fi,ar`), each read from the source tree's `lang/<tag>.txt`
+/// tags (`de,fi,ar`), each read from the source tree's `assets/lang/<tag>.txt`
 /// (docs/translating.md), or `all` for every file there.
 #[cfg(test)]
-pub const FIT_VAR: &str = "RUSTSHOT_FIT_LANGS";
+pub const FIT_VAR: &str = "CLIPIT_FIT_LANGS";
 
 /// The real languages [`FIT_VAR`] names, loaded from the source tree's
 /// `lang/` once per test run (a tag this build does not list, or whose
@@ -996,7 +996,7 @@ pub fn fit_langs() -> Vec<&'static str> {
     static L: OnceLock<Vec<&'static str>> = OnceLock::new();
     L.get_or_init(|| {
         let list = std::env::var(FIT_VAR).unwrap_or_default();
-        load_fit_langs(&list, &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("lang"))
+        load_fit_langs(&list, &std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/lang"))
     })
     .clone()
 }

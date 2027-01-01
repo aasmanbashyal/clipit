@@ -23,18 +23,18 @@ mod tests;
 use super::CamFrame;
 use format::{Act, FormatError, Kind, Model};
 use ops::{dims4, Dim, Geo};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use team::{Rows, Team};
 
 /// The model's bytes from its file ([`crate::fetch::MODEL`]: downloaded
-/// on demand into the data cache, or in `RUSTSHOT_DATA_DIR`), read and
+/// on demand into the data cache, or in `CLIPIT_DATA_DIR`), read and
 /// checked against the SHA-256 this build expects; None when it is not
 /// there or does not match (said on stderr). Called on the segmentation
 /// thread when the blur first runs.
 pub fn model_bytes() -> Option<Vec<u8>> {
     let f = &crate::fetch::MODEL;
     let Some(path) = crate::datadir::cached(f.rel) else {
-        eprintln!("rustshot: camera blur: model file not found");
+        eprintln!("clipit: camera blur: model file not found");
         return None;
     };
     read_model(&path, f)
@@ -45,15 +45,15 @@ pub fn read_model(path: &std::path::Path, f: &crate::fetch::DataFile) -> Option<
     let bytes = match std::fs::read(path) {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("rustshot: camera blur: read {}: {e}", path.display());
+            eprintln!("clipit: camera blur: read {}: {e}", path.display());
             return None;
         }
     };
     if bytes.len() as u64 != f.size || crate::sha256::hex(&crate::sha256::digest(&bytes)) != f.sha256 {
-        eprintln!("rustshot: camera blur: {} is damaged (size or SHA-256 differs)", path.display());
+        eprintln!("clipit: camera blur: {} is damaged (size or SHA-256 differs)", path.display());
         return None;
     }
-    eprintln!("rustshot: camera blur: model {} verified (SHA-256 {})", path.display(), &f.sha256[..8]);
+    eprintln!("clipit: camera blur: model {} verified (SHA-256 {})", path.display(), &f.sha256[..8]);
     Some(bytes)
 }
 
@@ -595,7 +595,7 @@ pub struct Square {
 pub struct SegInput {
     pub w: usize,
     pub h: usize,
-    pub rgba: Vec<u8>,
+    pub rgba: Arc<Vec<u8>>,
     pub sq: Option<Square>,
 }
 
@@ -608,8 +608,8 @@ impl SegInput {
     pub fn prepare(&mut self, f: &CamFrame, w: usize, h: usize) {
         self.w = w;
         self.h = h;
-        self.rgba.clear();
-        self.rgba.resize(w * h * 4, 0);
+        let pixels = Arc::make_mut(&mut self.rgba);
+        pixels.resize(w * h * 4, 0);
         let (fw, fh) = (f.w as usize, f.h as usize);
         if fw == 0 || fh == 0 || f.bgra.len() < fw * fh * 4 || w == 0 || h == 0 {
             self.sq = None;
@@ -633,16 +633,18 @@ impl SegInput {
         let row_b = fw * 4;
         for v in 0..h {
             let fy = (v as f32 + 0.5 - oy) * k + cy;
-            let row = &mut self.rgba[v * w * 4..][..w * 4];
-            for o in row.as_chunks_mut::<4>().0 {
-                o[3] = 255;
-            }
+            let row = pixels[v * w * 4..][..w * 4].as_chunks_mut::<4>().0;
             if !(inside(fy - q, fh) && inside(fy + q, fh)) {
+                row.fill([0, 0, 0, 255]);
                 continue;
             }
             let (r0, r1) = (&f.bgra[(fy - q) as usize * row_b..][..row_b], &f.bgra[(fy + q) as usize * row_b..][..row_b]);
-            for (o, xx) in row.as_chunks_mut::<4>().0.iter_mut().zip(&xs) {
-                let Some([a, b]) = *xx else { continue };
+            for (o, xx) in row.iter_mut().zip(&xs) {
+                let Some([a, b]) = *xx else {
+                    *o = [0, 0, 0, 255];
+                    continue;
+                };
+                o[3] = 255;
                 let (p, q, s, t) = (&r0[a..a + 3], &r0[b..b + 3], &r1[a..a + 3], &r1[b..b + 3]);
                 for c in 0..3 {
                     o[2 - c] = ((p[c] as u32 + q[c] as u32 + s[c] as u32 + t[c] as u32 + 2) >> 2) as u8;

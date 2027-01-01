@@ -11,9 +11,8 @@ use crate::ui::compact::{RailStyle, Slot, Tok, CSS};
 use crate::ui::controls::wrap;
 use crate::uifb::C4;
 
-/// The product name in the rail and on About (capital R, though the
-/// boards write it in lowercase).
-pub const NAME: &str = "Rustshot";
+/// The product name in the rail and on About.
+pub const NAME: &str = "Clipit";
 /// Layout of the window (logical px).
 pub const RAIL_W: f32 = 188.0;
 pub const HDR_H: f32 = 48.0;
@@ -185,7 +184,7 @@ fn note_line_h(ui: &mut Ui, tok: &Tok, text: &str, err: bool, left: Option<f32>,
 }
 
 /// The Win+Shift+S row's state line, right-aligned like [`note_line`]:
-/// green when it opens Rustshot, red (a link that opens the guide) when
+/// green when it opens Clipit, red (a link that opens the guide) when
 /// it is set to a missing app. Returns whether that link was clicked.
 pub fn screenclip_line(ui: &mut Ui, tok: &Tok, text: &str, tone: crate::screenclip_win::Tone) -> bool {
     use crate::screenclip_win::Tone;
@@ -707,7 +706,7 @@ fn capture(ui: &mut Ui, s: &mut Settings, tok: &Tok, click: &mut Option<Click>) 
     }
     let wayland = wayland();
     // Which app Win+Shift+S opens, once the toggle is saved on. With the
-    // tray icon off, red unless it is Rustshot (no other way in), even
+    // tray icon off, red unless it is Clipit (no other way in), even
     // while the toggle is off: its click turns it on.
     let registered = s.screenclip == Some(true);
     let clip_line = if !s.form.show_tray {

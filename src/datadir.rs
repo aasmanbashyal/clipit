@@ -1,20 +1,20 @@
-//! Where Rustshot keeps the data files it downloads on demand (see
+//! Where Clipit keeps the data files it downloads on demand (see
 //! [`crate::fetch`]): the camera blur's model (`models/selfie.bin`) and the
 //! language files (`lang/<tag>.txt`).
 //!
 //! - The cache, where downloads go ([`cache_dir`]): Windows
-//!   `%LOCALAPPDATA%\rustshot-data`, Linux `$XDG_DATA_HOME/rustshot`
-//!   (`~/.local/share/rustshot`), macOS `~/Library/Application
-//!   Support/rustshot`. A file put there by hand (downloads off) counts
+//!   `%LOCALAPPDATA%\clipit-data`, Linux `$XDG_DATA_HOME/clipit`
+//!   (`~/.local/share/clipit`), macOS `~/Library/Application
+//!   Support/clipit`. A file put there by hand (downloads off) counts
 //!   once it has the expected SHA-256.
-//! - `RUSTSHOT_DATA_DIR`, the user's override folder (a translator's
+//! - `CLIPIT_DATA_DIR`, the user's override folder (a translator's
 //!   working copy, the source tree): looked in first; a language file
 //!   there is taken as it is, the model is still checked.
 
 use std::path::PathBuf;
 
 /// The override folder's variable.
-pub const DIR_VAR: &str = "RUSTSHOT_DATA_DIR";
+pub const DIR_VAR: &str = "CLIPIT_DATA_DIR";
 
 fn env_path(k: &str) -> Option<PathBuf> {
     std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute())
@@ -32,14 +32,18 @@ fn cache_dir_from(get: &dyn Fn(&str) -> Option<PathBuf>) -> Option<PathBuf> {
     let base = get("HOME").map(|h| h.join("Library").join("Application Support"));
     #[cfg(all(unix, not(target_os = "macos")))]
     let base = get("XDG_DATA_HOME").or_else(|| get("HOME").map(|h| h.join(".local").join("share")));
-    // (`rustshot-data` on Windows: `%LOCALAPPDATA%\rustshot` is the
+    // (`clipit-data` on Windows: `%LOCALAPPDATA%\clipit` is the
     // installer's program folder.)
-    base.map(|b| b.join(if cfg!(windows) { "rustshot-data" } else { "rustshot" }))
+    base.map(|b| data_in(&b))
 }
 
-/// The user's override folder (`RUSTSHOT_DATA_DIR`), if set.
+pub fn data_in(base: &std::path::Path) -> PathBuf {
+    base.join(if cfg!(windows) { "clipit-data" } else { "clipit" })
+}
+
+/// The user's override folder (`CLIPIT_DATA_DIR`), if set.
 pub fn override_dir() -> Option<PathBuf> {
-    env_path(DIR_VAR)
+    env_path(DIR_VAR).or_else(|| env_path("RUSTSHOT_DATA_DIR"))
 }
 
 /// The folders looked in, override first, then the cache.
@@ -86,14 +90,14 @@ mod tests {
         };
         let d = cache_dir_from(&env).unwrap();
         #[cfg(windows)]
-        assert_eq!(d, PathBuf::from(r"C:\Users\u\AppData\Local\rustshot-data"));
+        assert_eq!(d, PathBuf::from(r"C:\Users\u\AppData\Local\clipit-data"));
         #[cfg(target_os = "macos")]
-        assert_eq!(d, PathBuf::from("/home/u/Library/Application Support/rustshot"));
+        assert_eq!(d, PathBuf::from("/home/u/Library/Application Support/clipit"));
         #[cfg(all(unix, not(target_os = "macos")))]
         {
-            assert_eq!(d, PathBuf::from("/home/u/.local/share/rustshot"));
+            assert_eq!(d, PathBuf::from("/home/u/.local/share/clipit"));
             let xdg = |k: &str| (k == "XDG_DATA_HOME").then(|| PathBuf::from("/x"));
-            assert_eq!(cache_dir_from(&xdg), Some(PathBuf::from("/x/rustshot")));
+            assert_eq!(cache_dir_from(&xdg), Some(PathBuf::from("/x/clipit")));
         }
         assert_eq!(cache_dir_from(&|_| None), None);
     }

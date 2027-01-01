@@ -44,7 +44,7 @@ impl MicMeter {
             let (id, level, stop) = (dev.to_string(), m.level.clone(), m.stop.clone());
             let spawned = std::thread::Builder::new().name("mic-meter".into()).spawn(move || run(&id, &level, &stop));
             if let Err(e) = spawned {
-                eprintln!("rustshot: cannot meter the microphone: {e}");
+                eprintln!("clipit: cannot meter the microphone: {e}");
             }
         }
         m
@@ -113,7 +113,7 @@ fn run(id: &str, level: &AtomicU32, stop: &AtomicBool) {
     let mut src = match open_mic(id) {
         Ok(s) => s,
         Err(e) => {
-            eprintln!("rustshot: microphone level: {e:#}");
+            eprintln!("clipit: microphone level: {e:#}");
             return;
         }
     };

@@ -572,7 +572,7 @@ mod tests {
             assert!(IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("PNG"))).is_ok());
         }
 
-        copy_text_to_clipboard("hello rustshot").unwrap();
+        copy_text_to_clipboard("hello clipit").unwrap();
         unsafe {
             OpenClipboard(None).unwrap();
             let h = GetClipboardData(CF_UNICODETEXT.0 as u32).unwrap();
@@ -584,7 +584,7 @@ mod tests {
             }
             let _ = GlobalUnlock(windows::Win32::Foundation::HGLOBAL(h.0));
             CloseClipboard().unwrap();
-            assert_eq!(String::from_utf16(&s).unwrap(), "hello rustshot");
+            assert_eq!(String::from_utf16(&s).unwrap(), "hello clipit");
         }
     }
 }

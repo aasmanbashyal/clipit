@@ -612,12 +612,12 @@ pub(crate) fn sample_picture(w: u32, h: u32) -> CamFrame {
 }
 
 /// Preview PNGs: every shape at S/M/L, mirrored and not, the placeholder,
-/// dark and light, at 1x and 2x, under `RUSTSHOT_PREVIEW_DIR`.
+/// dark and light, at 1x and 2x, under `CLIPIT_PREVIEW_DIR`.
 #[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
+#[ignore = "writes preview PNGs; set CLIPIT_PREVIEW_DIR"]
 fn render_bubble_previews() {
     use crate::pixbuf::PixBuf;
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
+    let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") else { return };
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     let pic = sample_picture(1280, 720);
@@ -703,7 +703,7 @@ fn live_cam_opens_and_reads() {
     let (w, h) = cam.size();
     let mut got = 0;
     let t0 = std::time::Instant::now();
-    let want: usize = std::env::var("RUSTSHOT_CAM_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
+    let want: usize = std::env::var("CLIPIT_CAM_FRAMES").ok().and_then(|v| v.parse().ok()).unwrap_or(5);
     let mut f = CamFrame::default();
     while got < want && t0.elapsed() < std::time::Duration::from_secs(10) {
         if cam.read(&mut f).unwrap() {

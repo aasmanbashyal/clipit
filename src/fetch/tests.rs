@@ -79,7 +79,7 @@ const V: &str = "9.8.7";
 
 fn tmp(name: &str) -> PathBuf {
     static N: AtomicU64 = AtomicU64::new(0);
-    let d = std::env::temp_dir().join(format!("rustshot-fetch-{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
+    let d = std::env::temp_dir().join(format!("clipit-fetch-{name}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed)));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -326,7 +326,7 @@ fn override_folder() {
 #[test]
 fn ensure_takes_manifest_files_only() {
     let (tx, rx) = mpsc::channel();
-    ensure("rustshot-9.9.9-setup.exe", "models/selfie.bin", move |r| tx.send(r).unwrap());
+    ensure("clipit-9.9.9-setup.exe", "models/selfie.bin", move |r| tx.send(r).unwrap());
     assert!(rx.recv().unwrap().unwrap_err().contains("not a data file"));
     let (tx, rx) = mpsc::channel();
     ensure(MODEL.asset, "lang/de.txt", move |r| tx.send(r).unwrap());
@@ -347,14 +347,15 @@ fn manifest_is_consistent() {
         assert_eq!(f.sha256.len(), 64);
         assert!(f.sha256.bytes().all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase()));
     }
+    assert!(!lang_tags().any(|tag| tag == "en"), "English is embedded");
     for (tag, f) in lang_tags().zip(LANGS) {
         assert_eq!(f.asset, format!("lang-{tag}.txt"));
         assert_eq!(f.rel, format!("lang/{tag}.txt"));
         assert!(!f.strict);
     }
-    // What build.rs listed is the source tree's lang/ folder, byte for byte.
+    // What build.rs listed is the source tree's assets/lang/ folder, byte for byte.
     for f in LANGS {
-        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join(f.rel);
+        let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("assets").join(f.rel);
         assert!(f.check(&p).is_ok(), "{}", p.display());
     }
     assert_eq!(size_label(MODEL.size), "215 KB");

@@ -61,7 +61,7 @@ fn live_rec_wayland_portal_gif_of_an_area() {
     if !portal_ready() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("rustshot-live-wayland-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-live-wayland-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let area = (10, 20, 320, 200);
@@ -107,7 +107,7 @@ fn live_rec_wayland_portal_restore_token_is_kept() {
         return;
     }
     // A state dir of its own: the user's stored token is not touched.
-    let state = std::env::temp_dir().join(format!("rustshot-live-state-{}", std::process::id()));
+    let state = std::env::temp_dir().join(format!("clipit-live-state-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&state);
     std::fs::create_dir_all(&state).unwrap();
     let old = std::env::var_os("XDG_STATE_HOME");
@@ -155,7 +155,7 @@ fn live_rec_wayland_share_stopped_ends_the_recording() {
     if !portal_ready() {
         return;
     }
-    let dir = std::env::temp_dir().join(format!("rustshot-live-wayland-stop-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-live-wayland-stop-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let area = (0, 0, 320, 200);

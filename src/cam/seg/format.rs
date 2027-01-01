@@ -1,4 +1,4 @@
-//! `selfie.bin`: the person-segmentation model as Rustshot keeps it. A
+//! `selfie.bin`: the person-segmentation model as Clipit keeps it. A
 //! compact list of tensors (shapes, constant data as little-endian f16)
 //! and the operators between them, nothing else; written by
 //! `tools/convert-selfie` from MediaPipe's `.tflite` and read by
@@ -257,7 +257,7 @@ impl Model {
     pub fn parse(b: &[u8]) -> Result<Model, FormatError> {
         let mut r = Reader { b, at: 0 };
         if r.take(4)? != MAGIC {
-            return Err(bad("not a Rustshot segmentation model"));
+            return Err(bad("not a Clipit segmentation model"));
         }
         let version = r.u16()?;
         if version != VERSION {

@@ -1,5 +1,5 @@
-//! The macOS menu-bar icon: an `NSStatusItem` with the app icon (the blue
-//! tile, the red dot while recording) and an `NSMenu` of the shared model
+//! The macOS menu-bar icon: an `NSStatusItem` with an adaptive glyph
+//! (a red dot while recording) and an `NSMenu` of the shared model
 //! (`tray::menu`), rebuilt each time it opens. Everything runs on the main thread:
 //! the calls here queue their work on the main queue, which the overlay's
 //! pump serves.
@@ -22,6 +22,7 @@ struct State {
     item: Id,
     menu: Id,
     target: Id,
+    recording: Option<bool>,
     /// The menu's items now (an `NSMenuItem`'s tag indexes them).
     items: Vec<MenuItem>,
 }
@@ -75,7 +76,7 @@ extern "C" fn refresh_main(_: *mut c_void) {
             }
             _ => {}
         }
-        if let Some(st) = s.as_ref() {
+        if let Some(st) = s.as_mut() {
             unsafe {
                 set_image(st);
                 set_tip(st);
@@ -101,7 +102,7 @@ unsafe fn create() -> Option<State> {
     unsafe {
         let bar: *mut c_void = msg0(objc_cls(c"NSStatusBar"), objc_sel(c"systemStatusBar"));
         if bar.is_null() {
-            eprintln!("rustshot: no menu bar (NSStatusBar) for the tray icon");
+            eprintln!("clipit: no menu bar (NSStatusBar) for the tray icon");
             return None;
         }
         // NSVariableStatusItemLength.
@@ -109,7 +110,7 @@ unsafe fn create() -> Option<State> {
         let menu = oc::new_obj(objc_cls(c"NSMenu"))?;
         let _: () = msg1(menu.ptr(), objc_sel(c"setAutoenablesItems:"), 0i8);
         let cls = oc::make_class(
-            c"RustshotTrayTarget",
+            c"ClipitTrayTarget",
             &[c"NSMenuDelegate"],
             &[
                 (c"act:", act as *const c_void, c"v@:@"),
@@ -119,31 +120,37 @@ unsafe fn create() -> Option<State> {
         let target = oc::new_obj(cls)?;
         let _: () = msg1(menu.ptr(), objc_sel(c"setDelegate:"), target.ptr());
         let _: () = msg1(item.ptr(), objc_sel(c"setMenu:"), menu.ptr());
-        let st = State { bar, item, menu, target, items: Vec::new() };
+        let st = State { bar, item, menu, target, recording: None, items: Vec::new() };
         Some(st)
     }
 }
 
-/// The icon as a PNG, `n`x`n` px.
-fn icon_png(n: u32, recording: bool) -> Option<Vec<u8>> {
-    let rgba = tray::tray_icon_rgba(n, recording);
-    crate::pngfile::encode(n, n, crate::pngfile::Color::Rgba, &rgba).ok()
-}
-
-unsafe fn set_image(st: &State) {
+/// AppKit tints the idle glyph for the menu bar's appearance. A
+/// recording uses the full-colour asset so its red dot stays visible.
+unsafe fn set_image(st: &mut State) {
+    let recording = tray::is_recording();
+    if st.recording == Some(recording) {
+        return;
+    }
+    let png: &[u8] = if recording {
+        include_bytes!("../packaging/icons/recording.png")
+    } else {
+        include_bytes!("../packaging/icons/menu.png")
+    };
     unsafe {
         let b = button(st);
         if b.is_null() {
             return;
         }
-        let Some(png) = icon_png((PT * 2.0) as u32, tray::is_recording()) else { return };
         let data: *mut c_void = msg0::<*mut c_void>(objc_cls(c"NSData"), objc_sel(c"alloc"));
         let data: *mut c_void = msg2(data, objc_sel(c"initWithBytes:length:"), png.as_ptr(), png.len());
         let Some(data) = Id::owned(data) else { return };
         let img: *mut c_void = msg0(objc_cls(c"NSImage"), objc_sel(c"alloc"));
         let Some(img) = Id::owned(msg1(img, objc_sel(c"initWithData:"), data.ptr())) else { return };
         let _: () = msg1(img.ptr(), objc_sel(c"setSize:"), NSSize { w: PT, h: PT });
+        let _: () = msg1(img.ptr(), objc_sel(c"setTemplate:"), i8::from(!recording));
         let _: () = msg1(b, objc_sel(c"setImage:"), img.ptr());
+        st.recording = Some(recording);
     }
 }
 

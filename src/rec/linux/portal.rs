@@ -14,7 +14,7 @@
 //! [`Cast`] lives; dropping it closes the session.
 //!
 //! Screenshot: `Screenshot` without the dialog (`interactive` false; a
-//! desktop may still ask once whether Rustshot may take screenshots): a
+//! desktop may still ask once whether Clipit may take screenshots): a
 //! PNG file's URI, read and removed by [`grab_screen`]. On Wayland this is
 //! the only way to see the screen (X11 `GetImage` of the XWayland root
 //! fails with BadMatch).
@@ -23,7 +23,7 @@
 //! permission store remembers), then `OpenPipeWireRemote`, on which only
 //! cameras are visible.
 //!
-//! The restore token lives in `$XDG_STATE_HOME/rustshot/screencast-token`
+//! The restore token lives in `$XDG_STATE_HOME/clipit/screencast-token`
 //! (mode 0600), replaced by the one each `Start` returns.
 #![cfg_attr(not(target_os = "linux"), allow(dead_code))] // Linux; the pure parts are tested everywhere
 
@@ -137,7 +137,7 @@ pub fn in_flatpak() -> bool {
 pub fn token() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static N: AtomicU32 = AtomicU32::new(0);
-    format!("rustshot_{}_{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
+    format!("clipit_{}_{}", std::process::id(), N.fetch_add(1, Ordering::Relaxed))
 }
 
 /// The Request object a call with `token` will answer on.
@@ -342,7 +342,7 @@ pub fn negotiate(
 ) -> Result<CastInfo> {
     let mut info = match screencast_or_cancel(bus, stored, cancel) {
         Err(e) if stored.is_some() && (e.is::<NoAnswer>() || e.is::<Refused>()) => {
-            eprintln!("rustshot: the remembered screen did not come back ({e:#}); asking again");
+            eprintln!("clipit: the remembered screen did not come back ({e:#}); asking again");
             forget();
             return screencast_or_cancel(bus, None, cancel);
         }
@@ -352,7 +352,7 @@ pub fn negotiate(
         let s = &info.stream;
         let known = s.pos.is_some() && s.size.is_some();
         if known && !touches(area, stream_rect(s, (0, 0), area, mons)) {
-            eprintln!("rustshot: the remembered screen is not where the selection is; asking again");
+            eprintln!("clipit: the remembered screen is not where the selection is; asking again");
             close_session(bus, &info.session);
             forget();
             info = screencast_or_cancel(bus, None, cancel)?;
@@ -545,14 +545,14 @@ pub fn touches(area: IRect, screen: Option<IRect>) -> bool {
 // The restore token
 // ---------------------------------------------------------------------------
 
-/// `$XDG_STATE_HOME/rustshot/screencast-token`, else
-/// `~/.local/state/rustshot/screencast-token`.
+/// `$XDG_STATE_HOME/clipit/screencast-token`, else
+/// `~/.local/state/clipit/screencast-token`.
 pub fn token_path(state_home: Option<&str>, home: Option<&str>) -> Option<PathBuf> {
     let base = match state_home.filter(|s| s.starts_with('/')) {
         Some(s) => PathBuf::from(s),
         None => PathBuf::from(home.filter(|h| !h.is_empty())?).join(".local/state"),
     };
-    Some(base.join("rustshot").join("screencast-token"))
+    Some(base.join("clipit").join("screencast-token"))
 }
 
 #[cfg(target_os = "linux")]
@@ -589,7 +589,7 @@ pub fn save_token(t: Option<&str>) {
         std::fs::rename(&tmp, &p)
     })();
     if let Err(e) = r {
-        eprintln!("rustshot: cannot store the screen cast token in {}: {e}", p.display());
+        eprintln!("clipit: cannot store the screen cast token in {}: {e}", p.display());
     }
 }
 
@@ -652,11 +652,11 @@ fn probe_screencast() -> bool {
     })();
     match r {
         Ok(v) => {
-            eprintln!("rustshot: ScreenCast portal version {v}");
+            eprintln!("clipit: ScreenCast portal version {v}");
             true
         }
         Err(e) => {
-            eprintln!("rustshot: no ScreenCast portal ({e:#}); recording is off");
+            eprintln!("clipit: no ScreenCast portal ({e:#}); recording is off");
             false
         }
     }
@@ -714,11 +714,11 @@ impl Cast {
         let mut cast = Cast { conn, owner, info, fd: None };
         let rule = dbus::signal_rule(DESKTOP, &cast.info.session, SESSION, "Closed");
         if let Err(e) = dbus::add_match(&mut cast.conn, &rule) {
-            eprintln!("rustshot: the screen cast session's end will not be noticed: {e:#}");
+            eprintln!("clipit: the screen cast session's end will not be noticed: {e:#}");
         }
         cast.fd = Some(open_remote(&mut cast.conn, SCREENCAST, Some(&cast.info.session))?);
         let i = &cast.info;
-        eprintln!("rustshot: screen cast node {} at {:?} size {:?}", i.stream.node, i.stream.pos, i.stream.size);
+        eprintln!("clipit: screen cast node {} at {:?} size {:?}", i.stream.node, i.stream.pos, i.stream.size);
         Ok(cast)
     }
 
@@ -729,12 +729,12 @@ impl Cast {
         let want = |m: &Message| m.is(SESSION, "Closed") && m.path.as_deref() == Some(&session) && m.sender.as_deref() == Some(&owner);
         match self.conn.wait_signal(&want, Duration::ZERO) {
             Ok(Some(_)) => {
-                eprintln!("rustshot: the portal closed the screen cast session");
+                eprintln!("clipit: the portal closed the screen cast session");
                 true
             }
             Ok(None) => false,
             Err(e) => {
-                eprintln!("rustshot: screen cast session bus: {e:#}");
+                eprintln!("clipit: screen cast session bus: {e:#}");
                 self.conn.broken().is_some()
             }
         }

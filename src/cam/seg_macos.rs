@@ -8,36 +8,9 @@
 //! on first use).
 
 use super::seg::{crop_square, SegInput, Segment, SqMask};
-use crate::macos_objc::{array, dict, items, load, new_obj, Id, Pool};
+use crate::macos_objc::{array, items, load, new_obj, Id, Pool};
 use crate::wind::{msg0, msg1, msg2, objc_cls, objc_sel};
 use core::ffi::c_void;
-
-#[link(name = "CoreGraphics", kind = "framework")]
-unsafe extern "C" {
-    fn CGDataProviderCreateWithData(
-        info: *mut c_void,
-        data: *const c_void,
-        size: usize,
-        release: unsafe extern "C" fn(*mut c_void, *const c_void, usize),
-    ) -> *mut c_void;
-    fn CGDataProviderRelease(provider: *mut c_void);
-    fn CGColorSpaceCreateDeviceRGB() -> *mut c_void;
-    fn CGColorSpaceRelease(space: *mut c_void);
-    fn CGImageCreate(
-        width: usize,
-        height: usize,
-        bits_per_component: usize,
-        bits_per_pixel: usize,
-        bytes_per_row: usize,
-        space: *mut c_void,
-        bitmap_info: u32,
-        provider: *mut c_void,
-        decode: *const f64,
-        interpolate: bool,
-        intent: i32,
-    ) -> *mut c_void;
-    fn CGImageRelease(image: *mut c_void);
-}
 
 /// `VNGeneratePersonSegmentationRequestQualityLevelBalanced`.
 const BALANCED: usize = 1;
@@ -53,33 +26,6 @@ pub fn available() -> bool {
         load(VISION);
         !objc_cls(c"VNGeneratePersonSegmentationRequest").is_null() && !objc_cls(c"VNImageRequestHandler").is_null()
     })
-}
-
-/// The pixels handed to CoreGraphics: freed when it lets go of them.
-unsafe extern "C" fn release_pixels(info: *mut c_void, _data: *const c_void, _size: usize) {
-    unsafe { drop(Box::from_raw(info as *mut Vec<u8>)) }
-}
-
-/// An RGBA `w`x`h` `CGImage` of `rgba` (+1; release with `CGImageRelease`).
-unsafe fn cg_image(rgba: &[u8], w: usize, h: usize) -> *mut c_void {
-    let pixels = Box::new(rgba[..w * h * 4].to_vec());
-    let (data, len) = (pixels.as_ptr(), pixels.len());
-    let info = Box::into_raw(pixels) as *mut c_void;
-    unsafe {
-        let provider = CGDataProviderCreateWithData(info, data.cast(), len, release_pixels);
-        if provider.is_null() {
-            release_pixels(info, data.cast(), len);
-            return core::ptr::null_mut();
-        }
-        let space = CGColorSpaceCreateDeviceRGB();
-        // As the OCR's: RGBA bytes, alpha last (255).
-        let image = CGImageCreate(w, h, 8, 32, w * 4, space, crate::capture::RGBA8_BITMAP_INFO, provider, core::ptr::null(), true, 0);
-        CGDataProviderRelease(provider);
-        if !space.is_null() {
-            CGColorSpaceRelease(space);
-        }
-        image
-    }
 }
 
 /// Vision's person segmentation, one request kept for the stream.
@@ -114,22 +60,13 @@ impl Segment for Vision {
     fn segment(&mut self, input: &SegInput, out: &mut SqMask) -> bool {
         let Some(sq) = input.sq else { return false };
         let (iw, ih) = (input.w, input.h);
-        if iw == 0 || ih == 0 || input.rgba.len() < iw * ih * 4 {
+        if iw == 0 || ih == 0 || input.rgba.len() != iw * ih * 4 {
             return false;
         }
         let Ok(m) = crate::rec::macos::media::media() else { return false };
         let _pool = Pool::new();
         unsafe {
-            let image = cg_image(&input.rgba, iw, ih);
-            if image.is_null() {
-                return false;
-            }
-            let cls = objc_cls(c"VNImageRequestHandler");
-            let alloc: *mut c_void = msg0(cls, objc_sel(c"alloc"));
-            // A failed init releases the allocation itself.
-            let handler = if alloc.is_null() { None } else { Id::owned(msg2(alloc, objc_sel(c"initWithCGImage:options:"), image, dict(&[]))) };
-            CGImageRelease(image);
-            let Some(handler) = handler else { return false };
+            let Some(handler) = crate::macos_image::vision_handler(iw, input.rgba.clone()) else { return false };
             let mut err: *mut c_void = core::ptr::null_mut();
             let ok: i8 = msg2(handler.ptr(), objc_sel(c"performRequests:error:"), array(&[self.req.ptr()]), &mut err as *mut *mut c_void);
             if ok == 0 {
@@ -163,4 +100,18 @@ impl Segment for Vision {
             true
         }
     }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "runs the system Vision engine on a synthetic frame"]
+fn vision_segments_synthetic_frame() {
+    let frame = super::CamFrame { w: 256, h: 144, bgra: [30, 50, 90, 255].repeat(256 * 144), note: None };
+    let mut input = SegInput::default();
+    input.prepare(&frame, 256, 144);
+    let mut mask = SqMask::default();
+    let mut vision = Vision::new().expect("Vision person segmentation");
+    assert!(vision.segment(&input, &mut mask));
+    assert!(mask.n > 0 && mask.v.len() == mask.n * mask.n);
+    assert!(mask.v.iter().all(|v| (0.0..=1.0).contains(v)));
 }

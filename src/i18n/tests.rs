@@ -18,7 +18,7 @@ fn english_is_first_and_complete() {
         assert!(!v.is_empty(), "English lacks {}", table::KEYS[i]);
     }
     assert_eq!(tr!("settings.general.language"), "Language");
-    assert_eq!(tr!("settings.window_title"), "Rustshot Settings");
+    assert_eq!(tr!("settings.window_title"), "Clipit Settings");
 }
 
 #[test]
@@ -59,7 +59,7 @@ fn headings_upper_case_by_language() {
 /// UTF-8, separators in a value; lone CRs are line breaks.
 #[test]
 fn odd_language_files() {
-    let dir = std::env::temp_dir().join(format!("rustshot-oddlang-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-oddlang-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let w = |n: &str, b: &[u8]| {
         let p = dir.join(n);
@@ -113,13 +113,15 @@ fn system_tags_match_languages() {
 /// English placeholders, a name of its own (build.rs lists it).
 #[test]
 fn catalogs_agree_with_english() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("lang");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("assets/lang");
     for (tag, files) in files::discover(&[dir]) {
         let p = files::load(&tag, &files);
         assert!(p.problems.is_empty(), "{tag}: {:#?}", p.problems);
         assert!(!p.values[find("settings.window_title").unwrap()].contains('\u{2014}'), "{tag}: Settings title");
+        assert!(p.values.iter().all(|s| !s.contains("Rustshot") && !s.contains("rustshot settings")
+            && !s.contains("RUSTSHOT_DATA_DIR")), "{tag}: old brand in translated UI");
         assert!(p.name != tag, "{tag}: @name");
-        assert!(table::AVAILABLE.iter().any(|a| a.0 == tag), "{tag} is not in this build's language list: rebuild (build.rs lists lang/*.txt; cargo test again once the file is in place)");
+        assert!(table::AVAILABLE.iter().any(|a| a.0 == tag), "{tag} is not in this build's language list: rebuild (build.rs lists assets/lang/*.txt; cargo test again once the file is in place)");
     }
 }
 
@@ -127,7 +129,7 @@ fn catalogs_agree_with_english() {
 /// with the wrong placeholders falls back to English, later files win.
 #[test]
 fn language_files_are_read_defensively() {
-    let dir = std::env::temp_dir().join(format!("rustshot-lang-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-lang-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let base = dir.join("base.txt");
     let over = dir.join("over.txt");
@@ -159,7 +161,7 @@ fn language_files_are_read_defensively() {
 
 #[test]
 fn language_files_are_found_by_tag() {
-    let root = std::env::temp_dir().join(format!("rustshot-langdirs-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("clipit-langdirs-{}", std::process::id()));
     let (hi, lo) = (root.join("hi"), root.join("lo"));
     std::fs::create_dir_all(&hi).unwrap();
     std::fs::create_dir_all(&lo).unwrap();
@@ -198,7 +200,7 @@ fn a_picked_language_is_downloaded() {
             Some(self.dir.join(rel)).filter(|p| p.is_file())
         }
     }
-    let dir = std::env::temp_dir().join(format!("rustshot-fetch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-fetch-{}", std::process::id()));
     let fake = Arc::new(Fake { dir: dir.clone(), fail: true.into(), asked: Default::default() });
     fetch::set_fetcher(fake.clone());
     assert_eq!(fetch::status("zz-test"), fetch::Status::Missing);
@@ -257,7 +259,7 @@ fn non_test(src: &str) -> String {
 /// Words that are the same in every language: product, format and
 /// codec names, key caps.
 const SAME_EVERYWHERE: &[&str] = &[
-    "Rustshot", "PNG", "JPG", "BMP", "MP4", "GIF", "GDI", "ffmpeg", "OpenH264", "Ctrl", "Alt", "Shift", "Win", "Cmd", "Super", "Tab", "Enter",
+    "Clipit", "PNG", "JPG", "BMP", "MP4", "GIF", "GDI", "ffmpeg", "OpenH264", "Ctrl", "Alt", "Shift", "Win", "Cmd", "Super", "Tab", "Enter",
     "Esc", "Space", "Segoe UI", "Georgia", "Consolas", "Helvetica", "Times", "Menlo", "Aa", "Auto", "px",
 ];
 
@@ -457,12 +459,12 @@ fn plurals_pick_forms() {
     assert!(p.contains('1') && p.starts_with('['), "{p}");
 }
 
-/// The fit tests' real catalogs (`RUSTSHOT_FIT_LANGS`): each tag named is
+/// The fit tests' real catalogs (`CLIPIT_FIT_LANGS`): each tag named is
 /// read from the folder and used by `with_lang`; English, pseudo-languages
 /// and repeats are skipped; `all` names every file.
 #[test]
 fn fit_languages_load_from_the_source_folder() {
-    let dir = std::env::temp_dir().join(format!("rustshot-fitlangs-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-fitlangs-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("zz-fit.txt"), "@name = Zet Fit\nsettings.general.language = Sprache wählen\n").unwrap();
     assert_eq!(load_fit_langs(" en, qps , ZZ-fit,zz-fit,", &dir), ["zz-fit"]);

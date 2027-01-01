@@ -283,11 +283,11 @@ thread_local! {
 /// Hotkeys that did not register: on stderr, and in the Settings window
 /// when it is open. Otherwise a key the user has to change opens it (at
 /// Key bindings, the dialog over it); a fallback is a tray balloon.
-fn tell_hotkey_failures(failed: &[crate::hotkey::Failure], th: Theme) {
+fn tell_hotkey_failures(failed: &[crate::hotkey::Failure], cfg: &Config) {
     let Some(note) = hotkey_note(failed) else { return };
     // stderr: every failure in full (the note may summarise them).
     for f in failed {
-        eprintln!("rustshot: {}", f.message());
+        eprintln!("clipit: {}", f.message());
     }
     match note {
         HotkeyNote::Dialog { text, field } => {
@@ -295,7 +295,7 @@ fn tell_hotkey_failures(failed: &[crate::hotkey::Failure], th: Theme) {
         }
         HotkeyNote::Balloon(text) => {
             if !crate::settings_ui::notify_hotkeys(&text, None) {
-                say(&text, ToastKind::Info, th, true);
+                say(&text, ToastKind::Info, cfg, true);
             }
         }
     }
@@ -305,7 +305,7 @@ fn tell_hotkey_failures(failed: &[crate::hotkey::Failure], th: Theme) {
 /// shows (`keys`: its click opens Key bindings), else a notice near the
 /// pointer (no icon to show a balloon on; an on-demand run lives while
 /// the notice is up).
-fn say(text: &str, kind: ToastKind, th: Theme, keys: bool) {
+fn say(text: &str, kind: ToastKind, cfg: &Config, keys: bool) {
     if crate::tray::is_visible() || cfg!(test) {
         if keys {
             crate::tray::notify_keys(text);
@@ -315,11 +315,11 @@ fn say(text: &str, kind: ToastKind, th: Theme, keys: bool) {
         return;
     }
     #[cfg(not(test))]
-    if !crate::notice::show(crate::notice::Note::plain(text.to_string(), kind), capture::cursor_pos(), th) {
-        eprintln!("rustshot: {text}");
+    if !crate::notice::show(crate::notice::Note::plain(text.to_string(), kind), capture::cursor_pos(), theme::resolve(cfg)) {
+        eprintln!("clipit: {text}");
     }
     #[cfg(test)]
-    let _ = (kind, th);
+    let _ = (kind, cfg);
 }
 
 /// What keeps a leaving run up ([`App::linger`]).
@@ -345,7 +345,7 @@ pub enum Background {
     /// icon in tray" is turned off (no background process then).
     #[default]
     Normal,
-    /// `rustshot daemon --force`: stays with the tray icon off too.
+    /// `clipit daemon --force`: stays with the tray icon off too.
     Forced,
     /// Started for one capture with no daemon around (Win+Shift+S / Print
     /// Screen with the tray icon off): no global hotkeys but the
@@ -457,7 +457,7 @@ pub fn run(
         rec_bubble: None,
     };
     app.keep_pruned();
-    // `rustshot launcher` without a daemon: its countdown, then the capture.
+    // `clipit launcher` without a daemon: its countdown, then the capture.
     if app.one_shot()
         && app.pending.is_none()
         && let Some(plan) = crate::launcher::take_start()
@@ -643,16 +643,18 @@ impl App {
         // The startup registration's failures (and fallbacks).
         if let Some(h) = self.hot.as_mut() {
             let news = h.take_news();
-            tell_hotkey_failures(&news, theme::resolve(&self.cfg));
+            tell_hotkey_failures(&news, &self.cfg);
         }
         self.poll_ocr();
         crate::qr_ui::show_done();
         // Text mode's words or Quick Redact's finds arrived.
         // (An export queued behind Redact may finish the capture.)
-        let mut snipped = false;
-        self.edit_tx(|_, e| snipped = e.poll_snip());
-        if snipped {
-            self.repaint();
+        if matches!(&self.st, State::Edit(e) if e.snip.ocr.is_some()) {
+            let mut snipped = false;
+            self.edit_tx(|_, e| snipped = e.poll_snip());
+            if snipped {
+                self.repaint();
+            }
         }
         self.poll_delay();
         if self.notice.as_ref().is_some_and(|t| t.expired(Instant::now())) {
@@ -729,10 +731,10 @@ impl App {
                 Linger::Finishing if !self.finishing_said => {
                     // Let background exports finish before the process exits.
                     self.finishing_said = true;
-                    say(tr!("editor.finishing"), ToastKind::Info, theme::resolve(&self.cfg), false);
+                    say(tr!("editor.finishing"), ToastKind::Info, &self.cfg, false);
                 }
                 Linger::GaveUp => {
-                    eprintln!("rustshot: gave up waiting for background work after {} s", LINGER_CAP.as_secs());
+                    eprintln!("clipit: gave up waiting for background work after {} s", LINGER_CAP.as_secs());
                     self.request_exit(0);
                 }
                 _ => {}
@@ -777,7 +779,7 @@ impl App {
             || crate::qr_make::is_open()
     }
 
-    /// `rustshot daemon --force` reached this run: an on-demand one
+    /// `clipit daemon --force` reached this run: an on-demand one
     /// becomes the daemon (its global hotkeys), forced
     /// (it stays with the tray icon off); a stopping one stays.
     fn become_daemon(&mut self) {
@@ -788,7 +790,7 @@ impl App {
             && let Some(h) = self.hot.as_mut()
         {
             let failed = h.reload(&self.cfg);
-            tell_hotkey_failures(&failed, theme::resolve(&self.cfg));
+            tell_hotkey_failures(&failed, &self.cfg);
         }
         self.bg = Background::Forced;
         self.stopping = false;
@@ -811,7 +813,7 @@ impl App {
             // A file that stopped parsing is not taken as "all defaults".
             HotEvent::ReloadConfig => match crate::config::read_at(&crate::config::config_path()) {
                 Ok(cfg) => self.reload_config(cfg.unwrap_or_default()),
-                Err(e) => eprintln!("rustshot: config.toml not reloaded: {e}"),
+                Err(e) => eprintln!("clipit: config.toml not reloaded: {e}"),
             },
             // The record hotkey stops a recording; so do the tray and the bar.
             HotEvent::Record | HotEvent::StopRecording if self.rec.is_some() => {
@@ -824,7 +826,7 @@ impl App {
             HotEvent::CancelDelay => {
                 self.delay.cancel(&mut self.delay_show);
             }
-            HotEvent::Launch(_) if self.rec.is_some() => eprintln!("rustshot: a recording is running; capture ignored"),
+            HotEvent::Launch(_) if self.rec.is_some() => eprintln!("clipit: a recording is running; capture ignored"),
             HotEvent::Launch(plan) => {
                 self.delay_show.th = theme::resolve(&self.cfg);
                 if let Some(p) = self.delay.start(plan, Instant::now(), &mut self.delay_show) {
@@ -860,7 +862,7 @@ impl App {
             HotEvent::Capture | HotEvent::Record | HotEvent::CaptureFull | HotEvent::CaptureWindow | HotEvent::RepeatLast | HotEvent::CaptureText | HotEvent::ReadQr
                 if self.rec.is_some() =>
             {
-                eprintln!("rustshot: a recording is running; capture ignored");
+                eprintln!("clipit: a recording is running; capture ignored");
             }
             // A relaunch or capture hotkey while the gear has paused
             // the overlay should bring even a minimised Settings back.
@@ -872,13 +874,13 @@ impl App {
             HotEvent::RepeatLast => self.pending = Some(self.repeat_pending()),
             HotEvent::CaptureText => self.pending = Some(Pending::text()),
             HotEvent::ReadQr => self.pending = Some(Pending::qr()),
-            HotEvent::Record if !rec_ui::supported() => eprintln!("rustshot: recording is not supported on this platform yet"),
+            HotEvent::Record if !rec_ui::supported() => eprintln!("clipit: recording is not supported on this platform yet"),
             HotEvent::Record => self.pending = Some(Pending::record()),
         }
         true
     }
 
-    /// Rustshot started again (the Start menu, the exe, `rustshot`): a
+    /// Clipit started again (the Start menu, the exe, `clipit`): a
     /// capture, as always. With the tray icon hidden it is the only way
     /// back in, so it opens Settings; it does too when no capture can
     /// start now (a recording runs), rather than
@@ -913,7 +915,7 @@ impl App {
     /// over the capture, else in a balloon.
     fn say_capture_open(&mut self) {
         let text = tr!("editor.capture_open");
-        eprintln!("rustshot: {text}; the launch was dropped");
+        eprintln!("clipit: {text}; the launch was dropped");
         if let State::Edit(e) = &mut self.st {
             e.notice = Some(Toast::new(text.to_string(), ToastKind::Info));
             self.repaint();
@@ -1017,7 +1019,7 @@ impl App {
         let Some(run) = self.rec.as_mut() else { return };
         // Wayland: the desktop put the bubble or the bar in a bad place.
         if let Some(hint) = run.take_hint() {
-            eprintln!("rustshot: {hint}");
+            eprintln!("clipit: {hint}");
             if !self.one_shot() {
                 crate::tray::notify(hint);
             }
@@ -1081,7 +1083,7 @@ impl App {
             }
             Err(e) => {
                 let msg = format!("{e:#}");
-                eprintln!("rustshot: scrolling capture: {msg}");
+                eprintln!("clipit: scrolling capture: {msg}");
                 self.scroll_said(&msg, area, true);
                 if self.one_shot() {
                     self.request_exit(1);
@@ -1113,7 +1115,7 @@ impl App {
         let (pic, end) = match r {
             Ok(x) => x,
             Err(e) => {
-                eprintln!("rustshot: scrolling capture: {e}");
+                eprintln!("clipit: scrolling capture: {e}");
                 self.scroll_said(&e, area, true);
                 if self.one_shot() {
                     self.request_exit(1);
@@ -1125,7 +1127,7 @@ impl App {
         // scroll at all: the capture is the selection as it was).
         let note = end.note().or((end == crate::scroll::End::Bottom && pic.height() <= area.3).then_some(crate::scroll::text::NOTHING.get()));
         if let Some(n) = note {
-            eprintln!("rustshot: {n}");
+            eprintln!("clipit: {n}");
             self.scroll_said(n, area, false);
         }
         println!("scrolling capture: {}x{} from {frames} frames", pic.width(), pic.height());
@@ -1158,7 +1160,7 @@ impl App {
                     return;
                 }
                 if let Err(e) = std::thread::Builder::new().name("scroll-open".into()).spawn(open) {
-                    eprintln!("rustshot: cannot open the Edit window: {e}");
+                    eprintln!("clipit: cannot open the Edit window: {e}");
                 }
             }
             // No history: saved where a capture would be.
@@ -1201,7 +1203,7 @@ impl App {
             rec_ui::trim::Outcome::Trimmed(p, len) => (p, len),
             rec_ui::trim::Outcome::Full => (job.path, job.length),
             rec_ui::trim::Outcome::Failed(e) => {
-                eprintln!("rustshot: {e}");
+                eprintln!("clipit: {e}");
                 warnings.push(e);
                 (job.path, job.length)
             }
@@ -1301,7 +1303,7 @@ impl App {
             if marks.keys && marks.all_keys && crate::rec::marks::warn_once() {
                 // Once per run: All keys shows what password detection misses.
                 let msg = crate::rec::marks::text::all_keys_warning();
-                eprintln!("rustshot: {msg}");
+                eprintln!("clipit: {msg}");
                 let a = geom.area;
                 crate::notice::show(crate::notice::Note::plain(msg, ToastKind::Info), (a.0 + a.2 as i32 / 2, a.1 + a.3 as i32 / 2), th);
             }
@@ -1345,7 +1347,7 @@ impl App {
     fn rec_hotkeys(&mut self, on: bool) {
         if let Some(h) = self.hot.as_mut() {
             let failed = h.set_recording(&self.cfg, on);
-            tell_hotkey_failures(&failed, theme::resolve(&self.cfg));
+            tell_hotkey_failures(&failed, &self.cfg);
         }
     }
 
@@ -1363,7 +1365,7 @@ impl App {
                 // Off (Windows): no background process.
                 (Background::Normal, false) if crate::tray::hidden_means_no_daemon() => {
                     if !self.stopping {
-                        eprintln!("rustshot: Show icon in tray is off: quitting once nothing is open");
+                        eprintln!("clipit: Show icon in tray is off: quitting once nothing is open");
                     }
                     self.stopping = true;
                 }
@@ -1377,7 +1379,7 @@ impl App {
             if self.rec.is_some() {
                 failed.extend(h.set_recording(&cfg, true));
             }
-            tell_hotkey_failures(&failed, theme::resolve(&self.cfg));
+            tell_hotkey_failures(&failed, &self.cfg);
         }
         // The Record popover starts from the (new) defaults again.
         self.rec_opts = None;
@@ -1434,14 +1436,15 @@ impl App {
     fn tick(&mut self) -> bool {
         let sig = |a: &App| std::mem::discriminant(&a.st);
         let before = sig(self);
+        // Process the last pin close before checking whether a one-shot
+        // run can exit. There may be no further timer while hidden.
+        crate::pin::tick();
         self.pump();
         let changed = sig(self) != before;
         // The countdown's arc drains smoothly: fast ticks while it is up.
         if let Some(r) = &self.rec {
             wind::set_fast_timer(self.hwnd, r.counting());
         }
-        // macOS: the pins' input is handled on these ticks.
-        crate::pin::tick();
         // The system's language arrived (a first run): say so, with the way back.
         if let Some(name) = crate::i18n::take_auto_switch() {
             crate::notice::show(crate::notice::language_note(name), capture::cursor_pos(), theme::resolve(&self.cfg));
@@ -1511,7 +1514,7 @@ impl App {
                 #[cfg(all(target_os = "macos", not(test)))]
                 if !self.one_shot() {
                     let msg = if !crate::rec::macos::screen_allowed() && crate::tray::is_visible() {
-                        "Open the Rustshot menu and choose “Allow Screen Recording…” to take a screenshot.".to_string()
+                        "Open the Clipit menu and choose “Allow Screen Recording…” to take a screenshot.".to_string()
                     } else {
                         e.to_string()
                     };
@@ -1831,7 +1834,7 @@ impl App {
         };
         let thumb_pin = own_pin.then(|| (pin_img.clone(), pin_at));
         if job.tasks.contains(&Task::Pin) && !crate::pin::open(pin_img, pin_at, th) {
-            eprintln!("rustshot: pin to screen is not available here");
+            eprintln!("clipit: pin to screen is not available here");
             if self.kind == RunKind::Daemon {
                 crate::tray::notify(tr!("editor.pin_unavailable"));
             }
@@ -1914,7 +1917,7 @@ impl App {
         });
         for (res, at, th) in done {
             if let Err(e) = &res {
-                eprintln!("rustshot: text recognition: {e:?}");
+                eprintln!("clipit: text recognition: {e:?}");
             }
             let note = crate::ocr::finish(&res);
             let text = note.text.clone();
@@ -2006,10 +2009,21 @@ impl Driver for App {
 
     #[cfg(target_os = "macos")]
     fn needs_timer(&self) -> bool {
-        // A hidden daemon has no deadline. Hotkeys, the tray and the
-        // single-instance listener all wake AppKit through the same channel.
-        !self.idle() || self.delay.active() || self.leaving() || self.quit_pending
-            || self.notice.is_some()
+        // Hotkeys, the tray and IPC wake AppKit directly. A still selection
+        // can also sleep until input, once all time-based work is finished.
+        if self.notice.is_some() || self.delay.active() || self.leaving() || self.quit_pending {
+            return true;
+        }
+        match &self.st {
+            State::Hidden => !self.idle(),
+            State::Edit(e) => {
+                e.anim_drawn || e.caret_drawn.is_some() || e.notice.is_some()
+                    || e.assist.hint_live(Instant::now()) || !e.pending.is_empty()
+                    || e.rec.open || e.rec.mp4 == rec_ui::Mp4::Checking
+                    || e.snip_busy() || !self.ocr.is_empty() || self.trim_job.is_some()
+            }
+            State::Settings(_) | State::Finish(_) => true,
+        }
     }
 
     fn on_event(&mut self, ev: Ev) -> bool {
@@ -2688,20 +2702,20 @@ impl RecPop {
         self.dev_open = None;
     }
 
-    fn mic_label(&self) -> String {
+    fn mic_label(&self) -> &str {
         if self.opts.mic_dev.is_empty() {
-            return DEFAULT_MIC.into();
+            return DEFAULT_MIC.get();
         }
-        let named = self.devs.iter().flatten().find(|d| d.0 == self.opts.mic_dev).map(|d| d.1.clone());
-        named.unwrap_or_else(|| tr!("tip.microphone").into())
+        self.devs.iter().flatten().find(|d| d.0 == self.opts.mic_dev).map(|d| d.1.as_str())
+            .unwrap_or_else(|| tr!("tip.microphone"))
     }
 
-    fn cam_label(&self) -> String {
+    fn cam_label(&self) -> &str {
         if self.opts.cam_dev.is_empty() {
-            return DEFAULT_CAM.into();
+            return DEFAULT_CAM.get();
         }
-        let named = self.cams.iter().flatten().find(|d| d.id == self.opts.cam_dev).map(|d| d.name.clone());
-        named.unwrap_or_else(|| tr!("tip.camera").into())
+        self.cams.iter().flatten().find(|d| d.id == self.opts.cam_dev).map(|d| d.name.as_str())
+            .unwrap_or_else(|| tr!("tip.camera"))
     }
 }
 
@@ -2831,7 +2845,7 @@ impl CamSlot {
                     if let Some(t) = wait
                         && !b.wait_picture(t)
                     {
-                        eprintln!("rustshot: camera: no picture within {} ms; recording anyway", t.as_millis());
+                        eprintln!("clipit: camera: no picture within {} ms; recording anyway", t.as_millis());
                     }
                     return Some(b);
                 }
@@ -4182,8 +4196,6 @@ mod history_tests;
 #[cfg(test)]
 mod snip_tests;
 #[cfg(test)]
-mod store_tests;
-#[cfg(test)]
 mod trim_tests;
 #[cfg(test)]
 mod ruler_tests;
@@ -4196,7 +4208,7 @@ mod scroll_tests;
 mod tests {
     use super::*;
 
-    // ---- developer preview (renders overlay frames to PNG; no display) ----
+    // ---- synthetic desktop for rendering tests ----
 
     /// 2400x900 desktop: a shorter, offset left monitor and a taller right one.
     pub(super) fn two_monitor_shot() -> Shot {
@@ -4307,7 +4319,7 @@ mod tests {
         assert_eq!(edit.cfg.save_format, "png");
     }
 
-    /// Rustshot started again: a capture while the tray icon shows;
+    /// Clipit started again: a capture while the tray icon shows;
     /// Settings when it is hidden (the way back in) or when no capture can
     /// start during recording.
     #[test]
@@ -4631,250 +4643,6 @@ mod tests {
         app.frame().expect("frame").clone()
     }
 
-    #[test]
-    #[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-    fn render_preview_pngs() {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-        let dir = std::path::PathBuf::from(dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let save = |app: &mut App, name: &str| {
-            if let State::Edit(e) = &mut app.st {
-                for t in [&mut e.mo.dim, &mut e.mo.bar, &mut e.mo.pop, &mut e.mo.hint, &mut e.mo.hover] {
-                    t.snap(t.target());
-                }
-                if let Some(n) = e.notice.as_mut() {
-                    n.at = Instant::now() - Duration::from_millis(500);
-                }
-            }
-            app.frame(); // settle: tweens that start in frame() (bar/pop/hint)
-            if let State::Edit(e) = &mut app.st {
-                for t in [&mut e.mo.bar, &mut e.mo.pop, &mut e.mo.hint] {
-                    t.snap(t.target());
-                }
-            }
-            let png = app.frame().expect("frame").to_png().unwrap();
-            std::fs::write(dir.join(name), png).unwrap();
-        };
-        let big = FRect { x: 240.0, y: 140.0, w: 960.0, h: 540.0 };
-
-        let mut app = annotated(theme::DARK, big);
-        app.frame();
-        let e = edit_of(&mut app);
-        let copy = e
-            .toolbar
-            .as_ref()
-            .and_then(|t| t.items.iter().position(|i| i.kind == toolbar::Kind::Btn(Act::Copy)))
-            .expect("copy button");
-        e.hover = Some(copy);
-        e.hover_at = Instant::now() - Duration::from_secs(2);
-        e.notice = Some(Toast::new("Size 4", ToastKind::Info));
-        save(&mut app, "dark-toolbar.png");
-
-        let e = edit_of(&mut app);
-        e.palette_open = true;
-        e.hover = None;
-        save(&mut app, "dark-palette.png");
-
-        let mut app = annotated(theme::DARK, FRect { x: 500.0, y: 300.0, w: 380.0, h: 200.0 });
-        save(&mut app, "dark-narrow.png");
-
-        // Tooltips with word key caps (Ctrl Shift Z): the widest ones, and
-        // at the screen edge on a toolbar pushed against it.
-        let btn = |app: &mut App, act: Act| {
-            let e = edit_of(app);
-            e.toolbar.as_ref().and_then(|t| t.items.iter().position(|i| i.kind == toolbar::Kind::Btn(act))).expect("button")
-        };
-        for (name, th, sel, act) in [
-            ("dark-tooltip-redo.png", theme::DARK, big, Act::Redo),
-            ("light-tooltip-copy.png", theme::LIGHT, big, Act::Copy),
-            ("dark-tooltip-edge.png", theme::DARK, FRect { x: 1036.0, y: 4.0, w: 400.0, h: 200.0 }, Act::Exit),
-            ("light-tooltip-edge-left.png", theme::LIGHT, FRect { x: 4.0, y: 700.0, w: 300.0, h: 196.0 }, Act::Undo),
-        ] {
-            let mut app = annotated(th, sel);
-            app.frame();
-            let i = btn(&mut app, act);
-            let e = edit_of(&mut app);
-            e.hover = Some(i);
-            e.hover_at = Instant::now() - Duration::from_secs(2);
-            save(&mut app, name);
-        }
-
-        let mut app = annotated(theme::LIGHT, big);
-        let e = edit_of(&mut app);
-        e.hover = Some(copy);
-        e.hover_at = Instant::now() - Duration::from_secs(2);
-        e.notice = Some(Toast::new("Size 4", ToastKind::Info));
-        save(&mut app, "light-toolbar.png");
-
-        let mut app = annotated(theme::DARK, big);
-        let e = edit_of(&mut app);
-        e.tool = Some(Tool::Text);
-        let text = "Check this".to_string();
-        e.text = Some(TextDraft { pos: Pt::new(400.0, 300.0), caret: text.len(), text, at: Instant::now() });
-        save(&mut app, "dark-text.png");
-
-        let mut app = annotated(theme::LIGHT, big);
-        let e = edit_of(&mut app);
-        e.objects.push(Obj::Text {
-            fmt: Default::default(),
-            pos: Pt::new(300.0, 420.0),
-            text: "Annotation text\nПривет, мир · مرحبا · 你好".into(),
-            color: C4::rgb(240, 68, 56),
-            size: 28.0,
-        });
-        e.dirty = true;
-        save(&mut app, "light-text-object.png");
-
-        let mut app = preview_app(theme::DARK, None);
-        save(&mut app, "dark-hint.png");
-
-        let sel = FRect { x: 100.0, y: 700.0, w: 800.0, h: 180.0 };
-        let mut app = preview_app_with(theme::DARK, Some(sel), two_monitor_shot());
-        edit_of(&mut app).notice = Some(Toast::new("Copied", ToastKind::Success));
-        save(&mut app, "dark-two-monitors.png");
-
-        // Video mode (the Video and Recording boards): the setup panel
-        // centred under a 960x420 selection, MP4 with the microphone's
-        // level, GIF, the lists, without a camera, above and inside, the
-        // grip hint under a bubble (drawn in), and the screenshot mode's
-        // switch.
-        let vsel = FRect { x: 240.0, y: 110.0, w: 960.0, h: 420.0 };
-        let video = |th: Theme, sel: FRect| {
-            let mut app = preview_app(th, Some(sel));
-            let e = edit_of(&mut app);
-            e.set_video(true);
-            e.rec.opts.mic = true;
-            e.rec.opts.camera = true;
-            e.rec.meter = Some(rec_ui::meter::MicMeter::open(""));
-            e.rec.bars = (5, false);
-            app
-        };
-        // The bubble the overlay does not draw (its own window), drawn into
-        // the preview where it would be.
-        let with_bubble = |png: &mut PixBuf, th: &Theme, look: crate::cam::Look, at: (i32, i32)| {
-            let t = crate::cam::template(look, 1.0, th);
-            let mut px = Vec::new();
-            crate::cam::compose(&t, None, false, &mut px);
-            for y in 0..t.w as i32 {
-                for x in 0..t.w as i32 {
-                    let (dx, dy) = (at.0 - t.pad as i32 + x, at.1 - t.pad as i32 + y);
-                    if dx < 0 || dy < 0 || dx >= png.width() as i32 || dy >= png.height() as i32 {
-                        continue;
-                    }
-                    let s = &px[((y as u32 * t.w + x as u32) * 4) as usize..][..4];
-                    let a = s[3] as u32;
-                    let d = png.get_pixel(dx as u32, dy as u32);
-                    let ch = |c: u8, b: u8| (c as u32 + b as u32 * (255 - a) / 255).min(255) as u8;
-                    let i = ((dy as u32 * png.width() + dx as u32) * 4) as usize;
-                    png.as_raw_mut()[i..i + 4].copy_from_slice(&[ch(s[2], d[0]), ch(s[1], d[1]), ch(s[0], d[2]), 255]);
-                }
-            }
-        };
-        for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-            let mut app = video(th, vsel);
-            // The bubble at the bottom-left corner (24 px in), its grip.
-            let look = edit_of(&mut app).rec.opts.cam_look();
-            let d = crate::cam::side(look.size, 1.0) as i32;
-            let at = crate::cam::place(crate::cam::remembered(), (240, 110, 960, 420), d, 1.0);
-            edit_of(&mut app).rec.grip = Some(FRect { x: at.0 as f32, y: at.1 as f32, w: d as f32, h: d as f32 });
-            app.frame();
-            let e = edit_of(&mut app);
-            let tb = e.toolbar.clone().expect("panel");
-            e.hover = tb.items.iter().position(|i| matches!(i.kind, toolbar::Kind::Primary { .. }));
-            save(&mut app, &format!("{tn}-video-panel.png"));
-            let path = dir.join(format!("{tn}-video-panel.png"));
-            let mut png = PixBuf::from_png(&std::fs::read(&path).unwrap()).unwrap();
-            with_bubble(&mut png, &th, look, at);
-            std::fs::write(&path, png.to_png().unwrap()).unwrap();
-            // Clipping: the top bars amber; the square bubble.
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec.bars = (7, true);
-            e.rec.opts.cam_shape = crate::cam::Shape::Rounded;
-            e.rec.source = rec_ui::RecSource::Screen;
-            save(&mut app, &format!("{tn}-video-clipping-square.png"));
-            // GIF: the sound rows off, frame rate and max length.
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec.opts.format = crate::rec::RecFormat::Gif;
-            e.rec.meter = None;
-            save(&mut app, &format!("{tn}-video-gif.png"));
-            // The microphone list.
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec.load_devs();
-            e.rec.opts.mic_dev = "{mic-1}".into();
-            e.rec.dev_open = Some(Dev::Mic);
-            app.frame();
-            let e = edit_of(&mut app);
-            let tb = e.toolbar.clone().unwrap();
-            e.hover = tb.items.iter().position(|i| matches!(i.kind, toolbar::Kind::DevItem { i: 2, .. }));
-            save(&mut app, &format!("{tn}-video-mic-list.png"));
-            // The camera ring's row and palette.
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec.load_cams();
-            e.rec.ring_pal = true;
-            save(&mut app, &format!("{tn}-video-ring-palette.png"));
-            // The camera's Background row: Blur light; the model downloading,
-            // its download failed (a press retries), downloads off, damaged.
-            use crate::cam::bg::Blur;
-            let off = Blur::Off { asset: crate::fetch::MODEL.asset, url: String::new(), path: "selfie.bin".into() };
-            let states = [("blur", Blur::Ready), ("downloading", Blur::Downloading(40)), ("failed", Blur::Failed("HTTP 404".into())), ("noblur", off), ("damaged", Blur::Damaged("selfie.bin".into()))];
-            for (name, state) in states {
-                crate::cam::bg::set_state(Some(state));
-                let mut app = video(th, vsel);
-                edit_of(&mut app).rec.opts.cam_bg = crate::cam::bg::Bg::Light;
-                save(&mut app, &format!("{tn}-video-camera-{name}.png"));
-            }
-            // Start with a blur that cannot be had: the question.
-            crate::cam::bg::set_available(Some(false));
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec.opts.cam_bg = crate::cam::bg::Bg::Strong;
-            e.rec.blur_ask = crate::cam::bg::state().ask_lines();
-            save(&mut app, &format!("{tn}-video-blur-question.png"));
-            crate::cam::bg::set_available(None);
-            // No room below: above the selection; none above either: inside.
-            save(&mut video(th, FRect { x: 240.0, y: 520.0, w: 960.0, h: 340.0 }), &format!("{tn}-video-above.png"));
-            save(&mut video(th, FRect { x: 0.0, y: 0.0, w: 1440.0, h: 900.0 }), &format!("{tn}-video-inside.png"));
-            // At the right edge: it slides along it.
-            save(&mut video(th, FRect { x: 1200.0, y: 200.0, w: 220.0, h: 200.0 }), &format!("{tn}-video-edge.png"));
-            // Screenshot mode: the mode switch before the size label.
-            let mut app = annotated(th, vsel);
-            app.frame();
-            save(&mut app, &format!("{tn}-screenshot-mode-switch.png"));
-            // No camera on this machine: the row says so (and its tooltip).
-            rec_ui::FAKE_CAMS.with(|c| c.borrow_mut().clear());
-            let mut app = video(th, vsel);
-            edit_of(&mut app).rec.load_cams();
-            app.frame();
-            let e = edit_of(&mut app);
-            let tb = e.toolbar.clone().expect("toolbar");
-            e.hover = tb.items.iter().position(|i| matches!(i.kind, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
-            e.hover_at = Instant::now() - Duration::from_secs(2);
-            save(&mut app, &format!("{tn}-video-no-camera.png"));
-            rec_ui::FAKE_CAMS.with(|c| *c.borrow_mut() = rec_ui::fake_cams());
-            // The cameras still being listed.
-            let mut app = video(th, vsel);
-            let (_tx, rx) = crate::chan::channel();
-            edit_of(&mut app).rec.cams_rx = Some(rx);
-            save(&mut app, &format!("{tn}-video-looking-for-cameras.png"));
-            // Linux without ffmpeg: GIF only, MP4 disabled with its tooltip.
-            rec_ui::FAKE_MP4.with(|c| c.set(rec_ui::Mp4::No));
-            let mut app = video(th, vsel);
-            let e = edit_of(&mut app);
-            e.rec = RecPop::new(e.rec.opts.clone(), false);
-            e.set_video(true);
-            app.frame();
-            let e = edit_of(&mut app);
-            let tb = e.toolbar.clone().expect("toolbar");
-            e.hover = tb.items.iter().position(|i| matches!(i.kind, toolbar::Kind::Seg { act: Act::RecFormat(crate::rec::RecFormat::Mp4), .. }));
-            e.hover_at = Instant::now() - Duration::from_secs(2);
-            save(&mut app, &format!("{tn}-video-no-ffmpeg.png"));
-            rec_ui::FAKE_MP4.with(|c| c.set(rec_ui::Mp4::Yes));
-        }
-    }
 
     fn two_mons() -> Vec<capture::IRect> {
         vec![(0, 0, 1000, 800), (1000, 0, 1000, 800)]
@@ -5746,6 +5514,58 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn still_selection_sleeps_but_pending_work_ticks() {
+        let mut a = preview_app(theme::DARK, Some(FRect { x: 70., y: 80., w: 600., h: 400. }));
+        edit_of(&mut a).assist.dismiss_hint(Instant::now());
+        settled(&mut a);
+        assert!(!a.needs_timer());
+        edit_of(&mut a).pending.set("tool_arrow_size".into(), Some("4".into()), Instant::now());
+        assert!(a.needs_timer());
+        a.st = State::Hidden;
+        assert!(!a.needs_timer());
+        a.notice = Some(Toast::new("Ready", ToastKind::Info));
+        assert!(a.needs_timer());
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn mac_overlay_matches_full_render_during_edits_and_undo() {
+        let sel = FRect { x: 80., y: 60., w: 920., h: 600. };
+        let mut a = preview_app(theme::DARK, Some(sel));
+        let size = edit_of(&mut a).shot.size;
+        let check = |a: &mut App| {
+            a.paint_overlay();
+            let e = edit_of(a);
+            let bd = PixBufBackdrop { img: e.composed(), dim: e.th.dim };
+            let mut full = PixBuf::new(size.0, size.1);
+            e.compose_rect(compose::PxRect::image(size), &bd, full.as_raw_mut(), Order::Rgba);
+            wind::assert_display_matches(&full);
+        };
+        settled(&mut a);
+        wind::with_test_display(size, || {
+            check(&mut a);
+            for (tool, x, y) in [(Tool::NumberedRect, 220, 205), (Tool::Pixelate, 640, 445), (Tool::Blur, 710, 190)] {
+                let e = edit_of(&mut a);
+                e.tool = Some(tool);
+                let count = e.objects.len();
+                a.on_event(Ev::Down { x, y });
+                for (x, y) in [(253, 250), (261, 268), (533, 358), (492, 321)] {
+                    a.on_event(Ev::Move { x, y });
+                    check(&mut a);
+                }
+                a.on_event(Ev::Up { x: 492, y: 321 });
+                check(&mut a);
+                assert_eq!(edit_of(&mut a).objects.len(), count + 1, "{tool:?}");
+                edit_of(&mut a).undo();
+                check(&mut a);
+                edit_of(&mut a).redo();
+                check(&mut a);
+            }
+        });
     }
 
     // Synthetic 4K desktop, no display or clipboard access.

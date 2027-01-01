@@ -140,7 +140,7 @@ fn camera_thread(open: Opener, sh: Arc<Shared>, done: mpsc::Sender<()>) {
         && !sh.stop.load(Ordering::SeqCst)
     {
         let msg = format!("{e:#}");
-        eprintln!("rustshot: camera: {msg}");
+        eprintln!("clipit: camera: {msg}");
         *lock(&sh.error) = Some(msg);
     }
     let _ = done.send(());
@@ -170,7 +170,7 @@ fn input_runs(t: &Template) -> Vec<(i16, i16, u16, u16)> {
 fn window_thread(sh: Arc<Shared>, managed: bool, ready: mpsc::Sender<Result<()>>) {
     let made = (|| -> Result<(Disp, Win)> {
         let d = Disp::open()?;
-        let kind = if managed { Kind::Managed("Rustshot camera") } else { Kind::Overlay };
+        let kind = if managed { Kind::Managed("Clipit camera") } else { Kind::Overlay };
         let w = Win::with_kind(&d, true, None, kind)?;
         Ok((d, w))
     })();

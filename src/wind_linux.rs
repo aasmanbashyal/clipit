@@ -792,7 +792,7 @@ mod window {
     const NORTH_WEST_GRAVITY: c_int = 1;
 
     /// 48 px app icon for `_NET_WM_ICON` (decoded once per window).
-    const ICON_PNG: &[u8] = include_bytes!("../packaging/icons/rustshot-48.png");
+    const ICON_PNG: &[u8] = include_bytes!("../packaging/icons/clipit-48.png");
 
     unsafe fn atom(dpy: *mut c_void, name: &core::ffi::CStr) -> c_ulong {
         unsafe { XInternAtom(dpy, name.as_ptr(), 0) }
@@ -800,7 +800,7 @@ mod window {
 
     const XA_STRING: c_ulong = 31;
     /// `WM_CLASS`: instance then class, each NUL-terminated.
-    const WM_CLASS: &[u8] = b"rustshot\0rustshot\0";
+    const WM_CLASS: &[u8] = b"clipit\0clipit\0";
 
     /// `_GTK_THEME_VARIANT` ("dark" / "light"): Mutter, KWin (Breeze) and
     /// other GTK-aware window managers draw the title bar to match.
@@ -1027,7 +1027,7 @@ mod window {
                         frame = want;
                         set_theme_variant(dpy, win, frame);
                     }
-                    // The unsaved marker ("*name — Rustshot").
+                    // The unsaved marker ("*name — Clipit").
                     if let Some(t) = title.set_edited(driver.edited()) {
                         set_title(&t);
                     }

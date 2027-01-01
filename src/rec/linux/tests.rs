@@ -1,7 +1,7 @@
 //! Live recording on X11: `#[ignore]`d, run by CI's Linux job under Xvfb
 //! with ffmpeg installed (names start `live_rec_linux_`), once with the
 //! distribution's ffmpeg 6 and once with a static ffmpeg 7 build
-//! (`RUSTSHOT_FFMPEG`). CI starts a PulseAudio daemon with a null sink (the
+//! (`CLIPIT_FFMPEG`). CI starts a PulseAudio daemon with a null sink (the
 //! default) and a null source for the test with sound, which plays a tone
 //! into the sink while it records; without a sound server it prints
 //! "SKIP:" and passes.
@@ -16,7 +16,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 fn out_dir(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rustshot-live-rec-linux-{name}-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("clipit-live-rec-linux-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d
@@ -145,7 +145,7 @@ fn live_rec_linux_xvfb_mp4_with_sound_and_pause() {
     let mic = pulse_list::mic_source(all.as_deref(), "").ok();
     eprintln!("system {system}, mic {mic:?}");
     let dir = out_dir("sound");
-    let wav = std::env::temp_dir().join(format!("rustshot-tone-{}.wav", std::process::id()));
+    let wav = std::env::temp_dir().join(format!("clipit-tone-{}.wav", std::process::id()));
     tone_wav(&wav, 440.0, 20.0);
     let paplay = ffmpeg::find_tool("paplay", None).expect("paplay (pulseaudio-utils)");
     let mut player = Command::new(paplay).arg(&wav).stdin(Stdio::null()).spawn().expect("play the tone");
@@ -539,7 +539,7 @@ fn live_rec_linux_pulse_simple_hears_the_tone() {
         eprintln!("SKIP: no sound server");
         return;
     };
-    let wav = std::env::temp_dir().join(format!("rustshot-tone-simple-{}.wav", std::process::id()));
+    let wav = std::env::temp_dir().join(format!("clipit-tone-simple-{}.wav", std::process::id()));
     tone_wav(&wav, 440.0, 12.0);
     let paplay = ffmpeg::find_tool("paplay", None).expect("paplay (pulseaudio-utils)");
     let mut player = Command::new(paplay).arg(&wav).stdin(Stdio::null()).spawn().expect("play the tone");

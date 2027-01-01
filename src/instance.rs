@@ -25,28 +25,28 @@ pub fn try_acquire() -> Option<Instance> {
 
 /// Env var naming a separate daemon instance (own mutex/window class or
 /// socket), so tests can run a daemon beside the user's.
-pub const INSTANCE_VAR: &str = "RUSTSHOT_INSTANCE";
+pub const INSTANCE_VAR: &str = "CLIPIT_INSTANCE";
 
 /// A usable instance name: 1-32 of `[A-Za-z0-9_-]`.
 pub fn valid_instance_name(s: &str) -> bool {
     (1..=32).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
 }
 
-/// `RUSTSHOT_INSTANCE`, if set to a valid name (read once).
+/// `CLIPIT_INSTANCE`, if set to a valid name (read once).
 pub fn instance_name() -> Option<&'static str> {
     static NAME: std::sync::OnceLock<Option<String>> = std::sync::OnceLock::new();
-    NAME.get_or_init(|| std::env::var(INSTANCE_VAR).ok().filter(|s| valid_instance_name(s))).as_deref()
+    NAME.get_or_init(|| std::env::var(INSTANCE_VAR).or_else(|_| std::env::var("RUSTSHOT_INSTANCE")).ok().filter(|s| valid_instance_name(s))).as_deref()
 }
 
-/// The hidden daemon window's class: `rustshot_tray` (`rustshot_tray_<name>`
+/// The hidden daemon window's class: `clipit_tray` (`clipit_tray_<name>`
 /// for a named instance). The installer looks for the default one.
 #[cfg(windows)]
 pub fn tray_class() -> windows::core::PCWSTR {
     static CLASS: std::sync::OnceLock<Vec<u16>> = std::sync::OnceLock::new();
     let w = CLASS.get_or_init(|| {
         let s = match instance_name() {
-            Some(n) => format!("rustshot_tray_{n}"),
-            None => "rustshot_tray".into(),
+            Some(n) => format!("clipit_tray_{n}"),
+            None => "clipit_tray".into(),
         };
         s.encode_utf16().chain(Some(0)).collect()
     });
@@ -66,7 +66,7 @@ pub fn daemon_running() -> bool {
     false
 }
 
-/// `rustshot daemon --force` while an on-demand run holds the instance:
+/// `clipit daemon --force` while an on-demand run holds the instance:
 /// ask it to become the daemon (all its hotkeys, staying); false when
 /// none is reachable. Windows (elsewhere none runs on demand).
 pub fn signal_become_daemon() -> bool {
@@ -164,16 +164,16 @@ mod imp {
     /// The daemon mutex of instance `name` (`None`: the default one).
     fn mutex_name(name: Option<&str>) -> Vec<u16> {
         wide(&match name {
-            Some(n) => format!("Local\\rustshot-daemon-{n}"),
-            None => "Local\\rustshot-daemon".into(),
+            Some(n) => format!("Local\\clipit-daemon-{n}"),
+            None => "Local\\clipit-daemon".into(),
         })
     }
 
     /// The tray window class of instance `name` (as `super::tray_class`).
     fn class_name(name: Option<&str>) -> Vec<u16> {
         wide(&match name {
-            Some(n) => format!("rustshot_tray_{n}"),
-            None => "rustshot_tray".into(),
+            Some(n) => format!("clipit_tray_{n}"),
+            None => "clipit_tray".into(),
         })
     }
 
@@ -268,7 +268,7 @@ mod imp {
             let hwnd = CreateWindowExW(
                 WS_EX_TOOLWINDOW,
                 PCWSTR(class.as_ptr()),
-                w!("rustshot"),
+                w!("clipit"),
                 WS_POPUP,
                 0,
                 0,
@@ -299,7 +299,7 @@ mod imp {
 
     pub fn acquire_or_signal() -> Instance {
         acquire(super::instance_name(), true).unwrap_or_else(|| {
-            eprintln!("error: another Rustshot is starting but not responding");
+            eprintln!("error: another Clipit is starting but not responding");
             std::process::exit(1);
         })
     }
@@ -386,15 +386,15 @@ mod imp {
     use crate::chan::Sender;
     use std::time::Duration;
 
-    /// Pure path logic: Linux prefers `$XDG_RUNTIME_DIR/rustshot.sock`, otherwise
-    /// `/tmp/rustshot-<uid>.sock`; macOS uses `$TMPDIR/rustshot-<uid>.sock`.
+    /// Pure path logic: Linux prefers `$XDG_RUNTIME_DIR/clipit.sock`, otherwise
+    /// `/tmp/clipit-<uid>.sock`; macOS uses `$TMPDIR/clipit-<uid>.sock`.
     pub fn socket_path(xdg_runtime: Option<&str>, tmpdir: Option<&str>, uid: u32, macos: bool) -> PathBuf {
         let non_empty = |s: Option<&str>| s.filter(|s| !s.is_empty()).map(PathBuf::from);
         if !macos && let Some(dir) = non_empty(xdg_runtime) {
-            return dir.join("rustshot.sock");
+            return dir.join("clipit.sock");
         }
         let base = if macos { non_empty(tmpdir) } else { None }.unwrap_or_else(|| PathBuf::from("/tmp"));
-        base.join(format!("rustshot-{uid}.sock"))
+        base.join(format!("clipit-{uid}.sock"))
     }
 
     fn default_path() -> PathBuf {
@@ -591,7 +591,7 @@ mod imp {
 
     pub fn acquire_or_signal() -> Instance {
         acquire_at(&default_path()).unwrap_or_else(|| {
-            eprintln!("error: another Rustshot is running but not responding");
+            eprintln!("error: another Clipit is running but not responding");
             std::process::exit(1);
         })
     }
@@ -621,20 +621,20 @@ mod imp {
         fn path_logic() {
             assert_eq!(
                 socket_path(Some("/run/user/1000"), None, 1000, false),
-                PathBuf::from("/run/user/1000/rustshot.sock")
+                PathBuf::from("/run/user/1000/clipit.sock")
             );
-            assert_eq!(socket_path(None, None, 1000, false), PathBuf::from("/tmp/rustshot-1000.sock"));
-            assert_eq!(socket_path(Some(""), None, 7, false), PathBuf::from("/tmp/rustshot-7.sock"));
+            assert_eq!(socket_path(None, None, 1000, false), PathBuf::from("/tmp/clipit-1000.sock"));
+            assert_eq!(socket_path(Some(""), None, 7, false), PathBuf::from("/tmp/clipit-7.sock"));
             assert_eq!(
                 socket_path(Some("/run/user/1"), Some("/var/T/"), 501, true),
-                PathBuf::from("/var/T/rustshot-501.sock")
+                PathBuf::from("/var/T/clipit-501.sock")
             );
-            assert_eq!(socket_path(None, None, 501, true), PathBuf::from("/tmp/rustshot-501.sock"));
+            assert_eq!(socket_path(None, None, 501, true), PathBuf::from("/tmp/clipit-501.sock"));
         }
 
         #[test]
         fn signal_round_trip() {
-            let dir = std::env::temp_dir().join(format!("rustshot-inst-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("clipit-inst-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("t.sock");
             let _ = std::fs::remove_file(&path);
@@ -653,7 +653,7 @@ mod imp {
 
         #[test]
         fn try_acquire_never_signals_a_held_instance() {
-            let dir = std::env::temp_dir().join(format!("rustshot-tryacq-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("clipit-tryacq-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("t.sock");
             let _ = std::fs::remove_file(&path);
@@ -669,18 +669,18 @@ mod imp {
 
         #[test]
         fn named_instance_socket() {
-            assert_eq!(named(Path::new("/run/u/rustshot.sock"), "t1"), PathBuf::from("/run/u/rustshot-t1.sock"));
-            assert_eq!(named(Path::new("/tmp/rustshot-7.sock"), "x"), PathBuf::from("/tmp/rustshot-7-x.sock"));
+            assert_eq!(named(Path::new("/run/u/clipit.sock"), "t1"), PathBuf::from("/run/u/clipit-t1.sock"));
+            assert_eq!(named(Path::new("/tmp/clipit-7.sock"), "x"), PathBuf::from("/tmp/clipit-7-x.sock"));
         }
 
         #[test]
         fn lock_path_is_sibling() {
-            assert_eq!(lock_path(Path::new("/run/u/rustshot.sock")), PathBuf::from("/run/u/rustshot.sock.lock"));
+            assert_eq!(lock_path(Path::new("/run/u/clipit.sock")), PathBuf::from("/run/u/clipit.sock.lock"));
         }
 
         #[test]
         fn held_lock_means_signal_not_second_primary() {
-            let dir = std::env::temp_dir().join(format!("rustshot-flock-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("clipit-flock-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             let path = dir.join("t.sock");
             let Some(Instance::Primary(g)) = acquire_at(&path) else { panic!("first must be primary") };
@@ -698,7 +698,7 @@ mod imp {
 
         #[test]
         fn bind_failure_is_solo() {
-            let dir = std::env::temp_dir().join(format!("rustshot-solo-{}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("clipit-solo-{}", std::process::id()));
             std::fs::create_dir_all(&dir).unwrap();
             // Path longer than sun_path: lock file opens fine, bind fails.
             let long = dir.join("x".repeat(200)).join("s.sock");
@@ -839,11 +839,11 @@ mod tests {
     }
 
     /// Run by `stale_lock_after_the_holder_dies` as a child process: hold
-    /// instance `RUSTSHOT_TEST_HOLD`, say so, and wait to be killed.
+    /// instance `CLIPIT_TEST_HOLD`, say so, and wait to be killed.
     #[test]
     #[ignore = "helper: run as a child process by stale_lock_after_the_holder_dies"]
     fn holder_child() {
-        let Ok(name) = std::env::var("RUSTSHOT_TEST_HOLD") else { return };
+        let Ok(name) = std::env::var("CLIPIT_TEST_HOLD") else { return };
         let _g = primary(&name);
         println!("held {name}");
         let _ = std::io::stdin().lines().count(); // until killed (or stdin closes)
@@ -859,7 +859,7 @@ mod tests {
         let test = format!("{here}::holder_child");
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args([test.as_str(), "--exact", "--ignored", "--nocapture", "--test-threads=1"])
-            .env("RUSTSHOT_TEST_HOLD", &name)
+            .env("CLIPIT_TEST_HOLD", &name)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

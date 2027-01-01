@@ -931,7 +931,7 @@ impl Default for Gallery {
             on: true,
             off: false,
             pattern,
-            path: TextState::new(r"C:\Users\denis\Pictures\rustshot\screenshots\daily"),
+            path: TextState::new(r"C:\Users\denis\Pictures\clipit\screenshots\daily"),
             fmt: 1,
             theme: 0,
             q: 90,
@@ -1100,12 +1100,12 @@ fn output_within_returns_stdout_or_gives_up() {
 fn system_clipboard_roundtrip() {
     let mut c = SystemClipboard;
     let old = c.get();
-    c.set("rustshot ui clipboard ✓");
+    c.set("clipit ui clipboard ✓");
     let got = c.get();
     if let Some(o) = old {
         c.set(&o); // put the user's text back
     }
-    assert_eq!(got.as_deref(), Some("rustshot ui clipboard ✓"));
+    assert_eq!(got.as_deref(), Some("clipit ui clipboard ✓"));
 }
 
 // ---- wrapped text ----
@@ -1188,7 +1188,7 @@ fn title_bar_colours_follow_the_theme() {
     assert_eq!(d, crate::wind::FrameColors { dark: true, caption: [0x14, 0x14, 0x14], text: [0xF2, 0xF2, 0xF2], border: [0x14, 0x14, 0x14] });
     let l = crate::ui::paint::WTok::of(&LIGHT).frame();
     assert_eq!(l, crate::wind::FrameColors { dark: false, caption: [0xFA, 0xFA, 0xFC], text: [0x15, 0x17, 0x1E], border: [0xFA, 0xFA, 0xFC] });
-    // A light desktop does not turn a dark Rustshot's bar light.
+    // A light desktop does not turn a dark Clipit's bar light.
     let cfg = crate::config::Config { theme: "dark".into(), ..crate::config::Config::default() };
     assert!(crate::ui::paint::WTok::of(&crate::theme::resolve_with(&cfg, || Some(false))).frame().dark);
 }

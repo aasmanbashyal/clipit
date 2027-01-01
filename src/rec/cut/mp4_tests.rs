@@ -199,7 +199,7 @@ fn edit_lists_and_runs() {
 fn live_rec_trim_mf_round_trip() {
     use crate::rec::win::{mf, MfEncoder};
     use crate::rec::{Frame, Quality, VideoEncoder};
-    let dir = std::env::temp_dir().join(format!("rustshot-trim-mf-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-trim-mf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = dir.join("rec.mp4");
     let (w, h) = (128u32, 96u32);
@@ -246,7 +246,7 @@ fn live_rec_trim_mf_round_trip() {
 #[ignore = "debug"]
 fn dump_mf_times() {
     use windows::Win32::Media::MediaFoundation::*;
-    let Ok(p) = std::env::var("RUSTSHOT_DUMP") else { return };
+    let Ok(p) = std::env::var("CLIPIT_DUMP") else { return };
     crate::rec::win::com_init();
     unsafe {
         let r = crate::rec::win::mf::open_reader(std::path::Path::new(&p)).unwrap();
@@ -263,11 +263,11 @@ fn dump_mf_times() {
     }
 }
 
-/// `RUSTSHOT_DUMP=<file.mp4> cargo test dump_mp4_boxes -- --ignored --nocapture`
+/// `CLIPIT_DUMP=<file.mp4> cargo test dump_mp4_boxes -- --ignored --nocapture`
 #[test]
 #[ignore = "prints an MP4's boxes"]
 fn dump_mp4_boxes() {
-    let Ok(p) = std::env::var("RUSTSHOT_DUMP") else { return };
+    let Ok(p) = std::env::var("CLIPIT_DUMP") else { return };
     let b = std::fs::read(p).unwrap();
     fn walk(b: &PBx, d: usize) {
         let extra = match &b.kind {

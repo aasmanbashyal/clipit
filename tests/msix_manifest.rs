@@ -42,54 +42,54 @@ fn no_application_is_hidden_from_start() {
 }
 
 #[test]
-fn rustshot_and_rustshot_settings_are_the_applications() {
+fn clipit_and_clipit_settings_are_the_applications() {
     let b = body();
     let apps = applications(&b);
     let ids: Vec<_> = apps.iter().map(|a| attr(a, "Id").unwrap()).collect();
-    assert_eq!(ids, ["Rustshot", "RustshotSettings"]);
+    assert_eq!(ids, ["Clipit", "ClipitSettings"]);
     // A plain launch (no arguments) is the daemon; Settings passes `settings`.
     assert_eq!(attr(apps[0].split('>').next().unwrap(), "uap10:Parameters"), None);
     assert_eq!(attr(apps[1], "uap10:Parameters"), Some("settings"));
 }
 
 #[test]
-fn the_startup_task_is_on_rustshot_with_0_6_5s_task_id() {
+fn the_startup_task_is_on_clipit_with_a_stable_id() {
     let b = body();
     let apps = applications(&b);
     assert_eq!(b.matches("windows.startupTask").count(), 1, "one startup task");
     let main = apps[0];
-    let i = main.find("<desktop:StartupTask ").expect("the startup task on the Rustshot application");
+    let i = main.find("<desktop:StartupTask ").expect("the startup task on the Clipit application");
     let task = &main[i..i + main[i..].find("/>").unwrap()];
-    // The TaskId keeps the user's on/off choice across the update from 0.6.5.
-    assert_eq!(attr(task, "TaskId"), Some("RustshotDaemon"));
+    // The TaskId keeps the user's on/off choice across updates.
+    assert_eq!(attr(task, "TaskId"), Some("ClipitDaemon"));
     assert_eq!(attr(task, "Enabled"), Some("true"));
-    assert_eq!(attr(task, "DisplayName"), Some("Rustshot hotkeys"));
+    assert_eq!(attr(task, "DisplayName"), Some("Clipit hotkeys"));
     // The listing's certification notes name it.
-    let listing = include_str!("../docs/store/msstore-listing.md");
-    assert!(listing.contains("The startup task \"Rustshot hotkeys\" starts the background process at sign-in"));
+    let listing = include_str!("../packaging/windows/certification.md");
+    assert!(listing.contains("The startup task \"Clipit hotkeys\" starts the background process at sign-in"));
 }
 
-/// Win+Shift+S and Print Screen (0.6.7): the Rustshot application declares
-/// `ms-screenclip` (not a reserved scheme name), so Windows lists Rustshot
+/// Win+Shift+S and Print Screen (0.6.7): the Clipit application declares
+/// `ms-screenclip` (not a reserved scheme name), so Windows lists Clipit
 /// under Default apps; the URI arrives as `screenclip "<uri>"`, which
-/// `rustshot screenclip` reads. Only the user picks it: the certification
+/// `clipit screenclip` reads. Only the user picks it: the certification
 /// notes say so.
 #[test]
-fn rustshot_declares_ms_screenclip() {
+fn clipit_declares_ms_screenclip() {
     let b = body();
     let apps = applications(&b);
     assert_eq!(b.matches("windows.protocol").count(), 1, "one protocol");
     let main = apps[0];
-    let i = main.find("<uap3:Extension Category=\"windows.protocol\"").expect("the protocol on the Rustshot application");
+    let i = main.find("<uap3:Extension Category=\"windows.protocol\"").expect("the protocol on the Clipit application");
     let ext = &main[i..i + main[i..].find("</uap3:Extension>").unwrap()];
-    assert_eq!(attr(ext, "Executable"), Some("rustshot.exe"));
+    assert_eq!(attr(ext, "Executable"), Some("clipit.exe"));
     assert_eq!(attr(ext, "EntryPoint"), Some("Windows.FullTrustApplication"));
     let p = &ext[ext.find("<uap3:Protocol ").unwrap()..];
     assert_eq!(attr(p, "Name"), Some("ms-screenclip"));
     assert_eq!(attr(p, "Parameters"), Some("screenclip &quot;%1&quot;"));
-    assert!(p.contains("<uap:DisplayName>Rustshot screen capture</uap:DisplayName>"));
+    assert!(p.contains("<uap:DisplayName>Clipit screen capture</uap:DisplayName>"));
     assert!(MANIFEST.contains("xmlns:uap3=\"http://schemas.microsoft.com/appx/manifest/uap/windows10/3\""));
-    let listing = include_str!("../docs/store/msstore-listing.md");
+    let listing = include_str!("../packaging/windows/certification.md");
     assert!(listing.contains("Settings > Apps > Default apps"), "the certification notes say where the user picks it");
     assert!(listing.contains("never changes"), "and that the app never changes the default itself");
 }

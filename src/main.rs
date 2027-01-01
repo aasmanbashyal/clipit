@@ -5,6 +5,7 @@
 mod i18n;
 mod actions;
 mod anim;
+mod app_icon;
 mod autostart;
 mod busy;
 mod cam;
@@ -32,12 +33,14 @@ mod imgedit;
 mod base64;
 mod instance;
 mod keymap;
-// The capture launcher (tray "Capture…", `rustshot launcher`) and its delay.
+// The capture launcher (tray "Capture…", `clipit launcher`) and its delay.
 mod launcher;
 // Blocks, delegate classes and dispatch for the macOS recorder; the block
 // layout is tested everywhere.
 #[cfg(any(target_os = "macos", test))]
 mod macos_objc;
+#[cfg(target_os = "macos")]
+mod macos_image;
 mod notice;
 mod objects;
 mod ocr;
@@ -136,7 +139,7 @@ enum Cmd {
     /// Handle an `ms-screenclip:` URI (Win+Shift+S, Print Screen): the
     /// running daemon captures, or a one-shot capture runs here.
     Screenclip(String),
-    /// Offer Rustshot as the `ms-screenclip:` handler (or undo it).
+    /// Offer Clipit as the `ms-screenclip:` handler (or undo it).
     RegisterScreenclip(bool),
     /// Show or validate the config file.
     Config {
@@ -177,9 +180,9 @@ enum Parsed {
 }
 
 const HELP: &str = "\
-Rustshot: capture, annotate and record the screen
+Clipit: capture, annotate and record the screen
 
-Usage: rustshot [COMMAND] [OPTIONS]
+Usage: clipit [COMMAND] [OPTIONS]
 
 Commands:
   gui       Interactive capture: select a region, annotate, then export
@@ -197,7 +200,7 @@ Commands:
   launcher  Open the capture launcher (source, delay, what follows)
   config    Show or validate the config file (--check)
   register-screenclip on|off
-            (Windows) Offer Rustshot for Win+Shift+S and Print Screen, or undo it
+            (Windows) Offer Clipit for Win+Shift+S and Print Screen, or undo it
   screenclip <URI>
             (Windows) Handle an ms-screenclip: URI (what Win+Shift+S launches)
   help      Print this help
@@ -249,7 +252,7 @@ fn parse_from(args: &[String]) -> Result<Parsed, String> {
         && (v == "-V" || v == "--version")
     {
         return Ok(Parsed::Help(format!(
-            "Rustshot {}\n",
+            "Clipit {}\n",
             env!("CARGO_PKG_VERSION")
         )));
     }
@@ -585,7 +588,7 @@ fn delayed(ms: u32) {
     }
 }
 
-/// What `rustshot daemon` (or a plain `rustshot`) does.
+/// What `clipit daemon` (or a plain `clipit`) does.
 #[derive(Debug, PartialEq, Eq)]
 enum DaemonStart {
     Run,
@@ -595,7 +598,7 @@ enum DaemonStart {
     /// process", and nobody said they know: the one-time notice (Settings,
     /// with Set up Win+Shift+S / Show tray icon again / OK).
     Notice,
-    /// `rustshot daemon` with the tray icon off (Windows; the login item):
+    /// `clipit daemon` with the tray icon off (Windows; the login item):
     /// nothing runs in the background, so it exits at once.
     Exit,
 }
@@ -688,7 +691,7 @@ fn main() {
     }
 }
 
-/// End the process; first, with `RUSTSHOT_MEMLOG=<path>` set (Windows),
+/// End the process; first, with `CLIPIT_MEMLOG=<path>` set (Windows),
 /// append this process' private and peak commit to that file (one line:
 /// `pid=.. phase=exit private=.. peak_private=..`, bytes) for memory
 /// measurements. The editor also logs `phase=overlay` just before the
@@ -701,14 +704,14 @@ fn exit(code: i32) -> ! {
     std::process::exit(code)
 }
 
-/// One `RUSTSHOT_MEMLOG` line tagged `phase` (see [`exit`]).
+/// One `CLIPIT_MEMLOG` line tagged `phase` (see [`exit`]).
 #[cfg(windows)]
 pub fn memlog(phase: &str) {
     use windows::Win32::System::ProcessStatus::{
         GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX,
     };
     use windows::Win32::System::Threading::GetCurrentProcess;
-    let Some(path) = std::env::var_os("RUSTSHOT_MEMLOG").filter(|p| !p.is_empty()) else { return };
+    let Some(path) = std::env::var_os("CLIPIT_MEMLOG").filter(|p| !p.is_empty()) else { return };
     let mut c = PROCESS_MEMORY_COUNTERS_EX {
         cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
         ..Default::default()
@@ -746,11 +749,16 @@ fn run() -> Result<()> {
         }
         Err(e) => {
             eprintln!("error: {e}");
-            eprintln!("\nUsage: rustshot [COMMAND] --help");
+            eprintln!("\nUsage: clipit [COMMAND] --help");
             exit(2);
         }
     };
     capture::enable_dpi_awareness();
+    if !matches!(cmd, Cmd::Config { check: true })
+        && let Err(e) = config::import_legacy(&config::config_dir())
+    {
+        eprintln!("warning: could not import Rustshot settings: {e}");
+    }
 
     match cmd {
         Cmd::Config { check } => {
@@ -778,7 +786,7 @@ fn run() -> Result<()> {
                 println!(
                     "{}",
                     if on {
-                        "The Store package already offers Rustshot for Win+Shift+S and Print Screen; choose it in Settings > Apps > Default apps > Rustshot > MS-SCREENCLIP (or Always when Windows asks)."
+                        "The Store package already offers Clipit for Win+Shift+S and Print Screen; choose it in Settings > Apps > Default apps > Clipit > MS-SCREENCLIP (or Always when Windows asks)."
                     } else {
                         "Only you can change which app opens Win+Shift+S: choose another app for MS-SCREENCLIP in Settings > Apps > Default apps."
                     }
@@ -790,7 +798,7 @@ fn run() -> Result<()> {
             println!(
                 "{}",
                 if on {
-                    "Rustshot is offered for Win+Shift+S and Print Screen; choose it when Windows asks (Always)."
+                    "Clipit is offered for Win+Shift+S and Print Screen; choose it when Windows asks (Always)."
                 } else {
                     "Win+Shift+S and Print Screen open the Snipping Tool again."
                 }
@@ -840,7 +848,7 @@ fn run() -> Result<()> {
         }
         Cmd::Daemon { force, plain } => {
             // Windows, tray icon off: no background process. Win+Shift+S /
-            // Print Screen start Rustshot on demand; a plain launch opens
+            // Print Screen start Clipit on demand; a plain launch opens
             // Settings (the way back in).
             // `--force` while an on-demand run (or a daemon) holds the
             // instance: it becomes the forced daemon.
@@ -854,7 +862,7 @@ fn run() -> Result<()> {
             }
             // The Store build's startup task starts the app with no
             // arguments, as Start does: at sign-in it is the Run value's
-            // `rustshot daemon` (with the tray icon off, nothing runs).
+            // `clipit daemon` (with the tray icon off, nothing runs).
             let plain = plain && !started_at_sign_in();
             match daemon_start(&config::load(), force, plain, tray::hidden_means_no_daemon(), instance::daemon_running) {
                 DaemonStart::Run => {}
@@ -863,7 +871,7 @@ fn run() -> Result<()> {
                     // daemon then): say once what it means now.
                     let edit = [("tray_off_mode_seen".to_string(), Some("true".to_string()))];
                     if let Err(e) = config::edit_top_keys_at(&config::config_path(), &edit) {
-                        eprintln!("rustshot: could not save tray_off_mode_seen: {e}");
+                        eprintln!("clipit: could not save tray_off_mode_seen: {e}");
                     }
                     settings_ui::run_tray_off_notice();
                     return Ok(());
@@ -875,7 +883,7 @@ fn run() -> Result<()> {
                     return Ok(());
                 }
                 DaemonStart::Exit => {
-                    eprintln!("Rustshot: Show icon in tray is off, so nothing runs in the background (Win+Shift+S / Print Screen start Rustshot when it is set up); `rustshot daemon --force` runs it anyway");
+                    eprintln!("Clipit: Show icon in tray is off, so nothing runs in the background (Win+Shift+S / Print Screen start Clipit when it is set up); `clipit daemon --force` runs it anyway");
                     return Ok(());
                 }
             }
@@ -947,7 +955,7 @@ fn started_at_sign_in() -> bool {
     false
 }
 
-/// `rustshot screenclip <uri>`: wait the URI's delay, then have the
+/// `clipit screenclip <uri>`: wait the URI's delay, then have the
 /// running daemon capture in the mode it asks for, or capture here.
 #[cfg(windows)]
 fn screenclip(uri: &str) -> Result<()> {
@@ -984,7 +992,7 @@ fn screenclip(_uri: &str) -> Result<()> {
     Err(anyhow!("screenclip is only for Windows"))
 }
 
-/// The app icon that build.rs compiles into rustshot.exe (resource 1).
+/// The app icon that build.rs compiles into clipit.exe (resource 1).
 #[cfg(test)]
 mod icon_resource_tests {
     /// Every image below 256 px is a classic 32-bit DIB (BITMAPINFOHEADER):
@@ -996,9 +1004,9 @@ mod icon_resource_tests {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         // build.rs hands this very file to rc.exe, unchanged.
         let build = std::fs::read_to_string(root.join("build.rs")).unwrap();
-        assert!(build.contains(r#"manifest.join("packaging").join("icons").join("rustshot.ico")"#));
+        assert!(build.contains(r#"manifest.join("packaging").join("icons").join("clipit.ico")"#));
         assert!(build.contains(r#"1 ICON "{ico}""#));
-        let b = std::fs::read(root.join("packaging/icons/rustshot.ico")).unwrap();
+        let b = std::fs::read(root.join("packaging/icons/clipit.ico")).unwrap();
         let u16_at = |i: usize| u16::from_le_bytes([b[i], b[i + 1]]);
         let u32_at = |i: usize| u32::from_le_bytes(b[i..i + 4].try_into().unwrap()) as usize;
         assert_eq!((u16_at(0), u16_at(2)), (0, 1), "an icon file");
@@ -1044,7 +1052,7 @@ mod cli_tests {
         }
     }
 
-    /// Tray icon off (Windows): `rustshot daemon` exits, a plain launch
+    /// Tray icon off (Windows): `clipit daemon` exits, a plain launch
     /// opens Settings, `--force` runs anyway; elsewhere it always runs.
     #[test]
     fn daemon_start_follows_the_tray_switch() {
@@ -1390,7 +1398,7 @@ mod cli_tests {
     /// fails (code 1) when a task fails.
     #[test]
     fn direct_capture_crops_and_saves() {
-        let dir = std::env::temp_dir().join(format!("rustshot-direct-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-direct-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let out = dir.join("c.png");

@@ -241,7 +241,7 @@ mod imp {
             std::thread::sleep(Duration::from_millis(50)); // its last words
             let why = lock(&self.errs).text();
             let msg = format!("parec -d {} ended ({st}){}{why}", self.source, if why.is_empty() { "" } else { ": " });
-            eprintln!("rustshot: {msg}; the rest of the recording has no sound from it");
+            eprintln!("clipit: {msg}; the rest of the recording has no sound from it");
             *lock(&self.ended) = Some(msg);
         }
     }

@@ -278,7 +278,7 @@ pub fn apply(path: &Path, c: Choice) -> Outcome {
         Ok(tmp) => match crate::rec::cut::replace_with(path, &tmp) {
             Ok(()) => Outcome::Trimmed(path.to_path_buf(), end - start),
             Err(e) => {
-                eprintln!("rustshot: {e:#}; the trimmed recording is {}", tmp.display());
+                eprintln!("clipit: {e:#}; the trimmed recording is {}", tmp.display());
                 Outcome::Trimmed(tmp, end - start)
             }
         },

@@ -274,7 +274,7 @@ struct Run {
 }
 
 fn setup(tag: &str, format: RecFormat, fps: u32) -> Run {
-    let dir = std::env::temp_dir().join(format!("rustshot-rec-{tag}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-rec-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("sub")).unwrap();
     let spec = RecSpec {

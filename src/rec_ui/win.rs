@@ -32,7 +32,7 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("rustshot_rec");
+const CLASS: PCWSTR = w!("clipit_rec");
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 /// Input on the control bar, queued for the owner's tick.
@@ -161,12 +161,12 @@ impl Layer {
         }
         let hwnd = unsafe {
             let inst = GetModuleHandleW(None)?;
-            CreateWindowExW(ex, CLASS, w!("Rustshot recording"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)
+            CreateWindowExW(ex, CLASS, w!("Clipit recording"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None)
         }
         .context("create a recording window")?;
         // Never in the recording (nor in screenshots); Windows 10 2004+.
         if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } {
-            eprintln!("rustshot: cannot exclude the recording frame from capture: {e}");
+            eprintln!("clipit: cannot exclude the recording frame from capture: {e}");
         }
         Ok(Layer { hwnd, shown: false, dib: Dib::default() })
     }
@@ -448,7 +448,7 @@ fn prepare(spec: &RecSpec, mic: MicFlags) -> Result<Parts> {
         }
     }
     for w in &warnings {
-        eprintln!("rustshot: {w}");
+        eprintln!("clipit: {w}");
     }
     let part = spec.part_path();
     let enc: Box<dyn VideoEncoder> = match spec.format {
@@ -461,7 +461,7 @@ fn prepare(spec: &RecSpec, mic: MicFlags) -> Result<Parts> {
             }
             let e = MfEncoder::create(&part, w, h, spec.capture_fps(), spec.quality, !audio.is_empty())?;
             let hw = if e.hardware() { "hardware" } else { "software" };
-            eprintln!("rustshot: recording {w}x{h} with {} ({hw})", e.encoder_name());
+            eprintln!("clipit: recording {w}x{h} with {} ({hw})", e.encoder_name());
             Box::new(e)
         }
         RecFormat::Gif => Box::new(GifEncoder::create(&part, w, h, spec.capture_fps())?),

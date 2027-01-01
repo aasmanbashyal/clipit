@@ -24,9 +24,9 @@ const RECONNECT: Duration = Duration::from_secs(5);
 
 /// Start the tray thread; events go to `tx`.
 pub fn spawn(tx: Sender<HotEvent>) {
-    let spawned = std::thread::Builder::new().name("rustshot-tray".into()).spawn(move || run(tx));
+    let spawned = std::thread::Builder::new().name("clipit-tray".into()).spawn(move || run(tx));
     if let Err(e) = spawned {
-        eprintln!("rustshot: no tray icon: {e}");
+        eprintln!("clipit: no tray icon: {e}");
     }
 }
 
@@ -36,13 +36,13 @@ fn run(tx: Sender<HotEvent>) {
         let conn = match Conn::session() {
             Ok(c) => c,
             Err(e) => {
-                eprintln!("rustshot: no tray icon: {e:#}");
+                eprintln!("clipit: no tray icon: {e:#}");
                 return;
             }
         };
         match session(conn, &tx, &mut told) {
             Ok(()) => return,
-            Err(e) => eprintln!("rustshot: tray: {e:#}; connecting again"),
+            Err(e) => eprintln!("clipit: tray: {e:#}; connecting again"),
         }
         std::thread::sleep(RECONNECT);
     }
@@ -77,10 +77,10 @@ fn session(mut c: Conn, tx: &Sender<HotEvent>, told: &mut bool) -> Result<()> {
                 Ok(true) => *told = false,
                 Ok(false) if !*told => {
                     *told = true;
-                    eprintln!("rustshot: no tray on this desktop (no StatusNotifierWatcher on the session bus); the icon shows once one starts");
+                    eprintln!("clipit: no tray on this desktop (no StatusNotifierWatcher on the session bus); the icon shows once one starts");
                 }
                 Ok(false) => {}
-                Err(e) => eprintln!("rustshot: tray: could not register the icon: {e:#}"),
+                Err(e) => eprintln!("clipit: tray: could not register the icon: {e:#}"),
             }
         }
         if let Some(m) = c.wait_any(TICK)? {
@@ -133,7 +133,7 @@ fn session(mut c: Conn, tx: &Sender<HotEvent>, told: &mut bool) -> Result<()> {
 }
 
 /// The tray against the live session bus with a watcher (the Docker
-/// harness starts `docker/linux-test/sni_watcher.py`): registers, answers
+/// harness starts `tests/linux/sni_watcher.py`): registers, answers
 /// GetLayout, and registers again when the watcher comes back.
 #[cfg(test)]
 mod tests {
@@ -174,7 +174,7 @@ mod tests {
         );
         let r = probe.call(m, dbus::CALL_TIMEOUT).unwrap();
         let text = format!("{:?}", r.body);
-        assert!(text.contains("Capture") && text.contains("Quit Rustshot"), "{text}");
+        assert!(text.contains("Capture") && text.contains("Quit Clipit"), "{text}");
         println!("SNI registered as {name}; GetLayout ok");
     }
 }

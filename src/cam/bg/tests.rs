@@ -417,7 +417,7 @@ fn blur_state_notes() {
     assert!(d.starts_with("To blur, download selfie-f11cb3ec.bin (https://github.com/x) and save it as "), "{d}");
     // No data folder at all: never a relative path (M-8).
     let nowhere = Blur::Off { asset: "selfie-f11cb3ec.bin", url: "u".into(), path: std::path::PathBuf::new() };
-    assert!(nowhere.settings_detail().unwrap().contains("RUSTSHOT_DATA_DIR"));
+    assert!(nowhere.settings_detail().unwrap().contains("CLIPIT_DATA_DIR"));
     assert!(Blur::Damaged("/d/m".into()).settings_detail().unwrap().contains("again"));
     assert_eq!(Blur::Ready.settings_detail(), None);
     assert!(Blur::Damaged("/d/m".into()).settings_note().starts_with(DAMAGED.get()));
@@ -498,122 +498,5 @@ fn bg_frame_bench() {
         let (mut tmp, mut acc) = (Vec::new(), Vec::new());
         let bl = best(&mut || crate::objects::blur::blur_block_on(&mut b, d as usize, d as usize, 18.0, &mut tmp, &mut acc, 1));
         println!("BENCH bubble {d}: prepare {prep:.3} ms, refine {r:.3} ms, composite (sigma 18) {c:.3} ms (its blur {bl:.3}), total {:.3} ms", prep + r + c);
-    }
-}
-
-/// A camera-like picture: a person (head and shoulders) before a busy
-/// background (a bookshelf of colored stripes, a window), and the
-/// person's coarse mask (as a model gives: low resolution, soft edge).
-pub(crate) fn person_scene(w: u32, h: u32) -> (CamFrame, impl Fn(f32, f32) -> f32) {
-    // Normalized to the frame's height, around the centre square's middle:
-    // (head, shoulders) as distances in units of their own size.
-    let parts = move |x: f32, y: f32| {
-        let cx = x - w as f32 / (2.0 * h as f32);
-        let head = ((cx / 0.15).powi(2) + ((y - 0.38) / 0.19).powi(2)).sqrt();
-        let neck = if (0.5..0.7).contains(&y) && cx.abs() < 0.07 { 0.5 } else { 9.0 };
-        let body = if y > 0.62 { ((cx / 0.38).powi(2) + ((y - 1.05) / 0.45).powi(2)).sqrt() } else { 9.0 };
-        (head.min(neck), body)
-    };
-    let inside = move |x: f32, y: f32| {
-        let (a, b) = parts(x, y);
-        a.min(b)
-    };
-    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
-    for y in 0..h {
-        for x in 0..w {
-            let (u, v) = (x as f32 / h as f32, y as f32 / h as f32);
-            let (head, body) = parts(u, v);
-            let c: [u8; 3] = if body < 1.0 {
-                [150, 80, 40] // a blue shirt (BGR)
-            } else if head < 1.0 {
-                [120, 150, 205] // skin
-            } else if (0.08..0.42).contains(&v) && u > 1.25 {
-                [235, 225, 200] // a bright window
-            } else {
-                // Shelves: bands of colored book spines.
-                let band = ((v * 6.0) as u32) % 3;
-                let spine = ((u * 40.0) as u32 * 7 + band * 3) % 6;
-                let pal = [[40, 60, 160], [60, 140, 60], [150, 50, 50], [30, 160, 200], [120, 40, 140], [90, 90, 90]];
-                if (v * 6.0).fract() < 0.08 { [40, 50, 70] } else { pal[spine as usize] }
-            };
-            bgra.extend_from_slice(&[c[0], c[1], c[2], 255]);
-        }
-    }
-    // Soft over 8 % of a part's size, centred on its edge.
-    let soft = move |x: f32, y: f32| (0.5 - (inside(x, y) - 1.0) / 0.08).clamp(0.0, 1.0);
-    (CamFrame { w, h, bgra, note: None }, soft)
-}
-
-/// Preview PNGs: the M and XL bubbles (circle and rounded) with the
-/// background off, light and strong, from a synthetic person and mask,
-/// dark and light, at 2x, under `RUSTSHOT_PREVIEW_DIR`.
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_blur_previews() {
-    use super::super::{compose, fit_square, template, CamSize, Look, Shape};
-    use crate::pixbuf::PixBuf;
-    use crate::theme::{DARK, LIGHT};
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let (raw, soft) = person_scene(1280, 720);
-    // The coarse mask of the square, as the model's 144 px would have it.
-    let n = 144usize;
-    let side = 720.0f32;
-    let x0 = (1280.0 - side) / 2.0;
-    let m = SqMask {
-        n,
-        v: (0..n * n)
-            .map(|k| {
-                let (i, j) = ((k % n) as f32 + 0.5, (k / n) as f32 + 0.5);
-                soft((x0 + i * side / n as f32) / 720.0, j * side / n as f32 / 720.0)
-            })
-            .collect(),
-    };
-    // And the real model's own mask of the scene (models/selfie.bin).
-    let mut masks = vec![("", m)];
-    if let Ok(bytes) = std::fs::read(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("models/selfie.bin")) {
-        let mut net = seg::Net::selfie(&bytes).unwrap();
-        let mut inp = SegInput::default();
-        inp.prepare(&raw, 256, 144);
-        let mut mm = SqMask::default();
-        assert!(net.segment(&inp, &mut mm));
-        masks.push(("-model", mm));
-    }
-    let cases = [(Shape::Circle, CamSize::M), (Shape::Rounded, CamSize::Xl)];
-    for (tn, th, bg) in [("dark", &DARK, [38u8, 44, 58]), ("light", &LIGHT, [214, 222, 232])] {
-        for ((suffix, m), (shape, size)) in masks.iter().flat_map(|m| cases.iter().map(move |c| (m, *c))) {
-            let look = Look { shape, size, mirror: true, ring: None, ring_w: 2, bg: Bg::Off };
-            let t = template(look, 2.0, th);
-            let mut cells = Vec::new();
-            for b in Bg::ALL {
-                let mut pic = fit_square(&raw, t.d);
-                let (mut mask, mut s) = (Vec::new(), Scratch::default());
-                refine(m, &pic, &mut mask, &mut s);
-                composite(&mut pic, &mask, b.sigma(), &mut s);
-                let mut out = Vec::new();
-                compose(&t, Some(&pic), look.mirror, &mut out);
-                cells.push(crate::rec_ui::layer_over(&out, bg));
-            }
-            // No mask to be had: blurred whole, with each badge.
-            for badge in [super::LOADING_BADGE.get(), super::UNAVAILABLE_BADGE.get()] {
-                let mut pic = fit_square(&raw, t.d);
-                super::blur_all(&mut pic, &mut Scratch::default());
-                pic.note = Some(badge);
-                let mut out = Vec::new();
-                compose(&t, Some(&pic), look.mirror, &mut out);
-                cells.push(crate::rec_ui::layer_over(&out, bg));
-            }
-            let (cw, n) = (t.w, cells.len() as u32);
-            let mut sheet = vec![0u8; (cw * n * cw * 4) as usize];
-            for (k, c) in cells.iter().enumerate() {
-                for y in 0..cw {
-                    let at = ((y * cw * n + k as u32 * cw) * 4) as usize;
-                    sheet[at..at + (cw * 4) as usize].copy_from_slice(&c[(y * cw * 4) as usize..][..(cw * 4) as usize]);
-                }
-            }
-            let name = format!("{tn}-bubble-blur-{}-{}{suffix}@2x.png", shape.key(), size.key());
-            std::fs::write(dir.join(name), PixBuf::from_raw(cw * n, cw, sheet).unwrap().to_png().unwrap()).unwrap();
-        }
     }
 }

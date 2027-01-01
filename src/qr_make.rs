@@ -302,11 +302,7 @@ mod window {
             if self.canvas.width() == 0 || self.closing {
                 return None;
             }
-            if self.out.dimensions() != self.canvas.dimensions() {
-                self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-            }
-            self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-            Some(&mut self.out)
+            Some(wind::cached_frame(&mut self.canvas, &mut self.out))
         }
 
         fn cursor(&self) -> Cursor {
@@ -325,7 +321,7 @@ mod window {
         let mut w = Window::new(Form::new(&pre), th, rx);
         let spec = WindowSpec { title: tr!("qr.make_title").into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::MinClose };
         if let Err(e) = wind::run_window(spec, &mut w) {
-            eprintln!("rustshot: QR code window: {e:#}");
+            eprintln!("clipit: QR code window: {e:#}");
         }
         super::release();
     }
@@ -364,7 +360,7 @@ pub fn show() {
         let (tx, rx) = crate::chan::channel();
         *open = Some(tx);
         drop(open);
-        let spawned = std::thread::Builder::new().name("rustshot-qr".into()).spawn(move || window::run(rx));
+        let spawned = std::thread::Builder::new().name("clipit-qr".into()).spawn(move || window::run(rx));
         if spawned.is_err() {
             release();
         }
@@ -428,7 +424,7 @@ mod tests {
     fn previews() {
         for (name, th) in [("dark", DARK), ("light", LIGHT)] {
             for k in [1.0f32, 2.0] {
-                for (what, text) in [("link", "https://github.com/rustshot/rustshot"), ("empty", ""), ("long", &*"y".repeat(2500))] {
+                for (what, text) in [("link", "https://github.com/aasmanbashyal/clipit"), ("empty", ""), ("long", &*"y".repeat(2500))] {
                     let mut f = Form::new(text);
                     let mut focus = FocusState::default();
                     let (img, _) = render(&mut f, &th, k, &Input::default(), &mut focus);
@@ -440,7 +436,7 @@ mod tests {
 
                     if what == "link" {
                         // What shows on screen reads back.
-                        assert_eq!(qr::read(&img), vec!["https://github.com/rustshot/rustshot".to_string()], "{name} {k}");
+                        assert_eq!(qr::read(&img), vec!["https://github.com/aasmanbashyal/clipit".to_string()], "{name} {k}");
                     }
                     preview::save(&format!("qr_make_{what}_{name}_{k}x.png"), &img);
                 }
@@ -455,7 +451,7 @@ mod tests {
         for lang in preview::LANGS {
             crate::i18n::with_lang(lang, || {
                 for k in [1.0f32, 1.5] {
-                    for (what, text) in [("link", "https://github.com/rustshot/rustshot"), ("empty", ""), ("long", &*"y".repeat(2500))] {
+                    for (what, text) in [("link", "https://github.com/aasmanbashyal/clipit"), ("empty", ""), ("long", &*"y".repeat(2500))] {
                         let mut f = Form::new(text);
                         let mut focus = FocusState::default();
                         let (img, _) = render(&mut f, &DARK, k, &Input::default(), &mut focus);

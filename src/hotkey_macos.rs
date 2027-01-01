@@ -23,7 +23,6 @@ struct EventHotKeyID {
 #[link(name = "Carbon", kind = "framework")]
 unsafe extern "C" {
     fn GetApplicationEventTarget() -> *mut c_void;
-    fn GetEventDispatcherTarget() -> *mut c_void;
     fn InstallEventHandler(
         target: *mut c_void,
         handler: unsafe extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32,
@@ -42,14 +41,6 @@ unsafe extern "C" {
         out_ref: *mut *mut c_void,
     ) -> i32;
     fn UnregisterEventHotKey(hotkey_ref: *mut c_void) -> i32;
-    fn ReceiveNextEvent(
-        num_types: u32,
-        list: *const EventTypeSpec,
-        timeout: f64,
-        pull: u8, // Boolean
-        out_event: *mut *mut c_void,
-    ) -> i32;
-    fn SendEventToEventTarget(event: *mut c_void, target: *mut c_void) -> i32;
     fn GetEventParameter(
         event: *mut c_void,
         name: u32,
@@ -61,16 +52,10 @@ unsafe extern "C" {
     ) -> i32;
 }
 
-#[link(name = "CoreFoundation", kind = "framework")]
-unsafe extern "C" {
-    // EventRef is a CFType; `ReleaseEvent` may be a macro, CFRelease is not.
-    fn CFRelease(cf: *const c_void);
-}
-
 // --- Carbon constants (FourCCs are stable ABI values) --------------------
 
-/// 'rsth' — tags our EventHotKeyIDs (and every event we register).
-const SIGNATURE: u32 = 0x7273_7468;
+/// Private signature for this application's Carbon registrations.
+const SIGNATURE: u32 = u32::from_be_bytes(*b"Clip");
 /// 'keyb' (kEventClassKeyboard).
 const KEY_CLASS: u32 = 0x6b65_7962;
 /// kEventHotKeyPressed within the keyboard class.
@@ -112,9 +97,7 @@ impl Hotkeys {
             let mut sender = Box::new(self.tx.clone());
             let mut handler = core::ptr::null_mut();
             let kind = EventTypeSpec { class_: KEY_CLASS, kind: HOT_PRESSED };
-            let status = InstallEventHandler(
-                target, hotkey_handler, 1, &kind, (&raw mut *sender).cast(), &mut handler,
-            );
+            let status = InstallEventHandler(target, hotkey_handler, 1, &kind, (&raw mut *sender).cast(), &mut handler);
             if status != 0 {
                 eprintln!("warning: could not install hotkey handler: OSStatus {status}");
                 return;
@@ -147,37 +130,11 @@ impl Hotkeys {
     }
 }
 
-/// Drain Carbon's queue without blocking; wind's pump calls this every pass
-/// *before* the Cocoa drain so hotkey events are never swallowed there.
-pub(crate) fn pump() {
-    unsafe {
-        let filter = EventTypeSpec {
-            class_: KEY_CLASS,
-            kind: HOT_PRESSED,
-        };
-        let mut ev: *mut c_void = core::ptr::null_mut();
-        // 0.0 = kEventDurationNoWait: wind's loop owns the blocking wait.
-        // The filter keeps NSEvents queued for `nextEventMatchingMask`.
-        while ReceiveNextEvent(1, &filter, 0.0, 1, &mut ev) == 0 {
-            if ev.is_null() {
-                break;
-            }
-            SendEventToEventTarget(ev, GetEventDispatcherTarget());
-            CFRelease(ev); // ReceiveNextEvent returns +1
-            ev = core::ptr::null_mut();
-        }
-    }
-}
-
 // --- dispatch -------------------------------------------------------------
 
 /// Carbon handler installed on the application event target: read which of
 /// our hotkeys fired (`hkid` parameter) and forward the mapped event.
-unsafe extern "C" fn hotkey_handler(
-    _next: *mut c_void,
-    event: *mut c_void,
-    user_data: *mut c_void,
-) -> i32 {
+unsafe extern "C" fn hotkey_handler(_next: *mut c_void, event: *mut c_void, user_data: *mut c_void) -> i32 {
     unsafe {
         let tx = &*user_data.cast::<Sender<HotEvent>>();
         let mut id = EventHotKeyID::default();

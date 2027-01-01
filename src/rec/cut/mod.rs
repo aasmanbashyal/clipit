@@ -82,7 +82,7 @@ fn write_part(kind: Kind, path: &Path, part: &Path, start: Duration, end: Durati
         match exact_win::trim(path, part, start, end).and_then(|()| sync(part)) {
             Ok(()) => return Ok(()),
             Err(e) => {
-                eprintln!("rustshot: trimming with an edit list ({e:#})");
+                eprintln!("clipit: trimming with an edit list ({e:#})");
                 let _ = std::fs::remove_file(part);
             }
         }
@@ -146,7 +146,7 @@ mod tests {
         assert_eq!(Kind::of(Path::new("a/b.MP4")), Some(Kind::Mp4));
         assert_eq!(Kind::of(Path::new("b.gif")), Some(Kind::Gif));
         assert_eq!(Kind::of(Path::new("b.png")), None);
-        let dir = std::env::temp_dir().join(format!("rustshot-cut-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-cut-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("rec.mp4");
         assert_eq!(trimmed_path(&p), dir.join("rec-trimmed.mp4"));
@@ -160,7 +160,7 @@ mod tests {
     /// original is left as it was).
     #[test]
     fn a_bad_result_never_replaces_the_original() {
-        let dir = std::env::temp_dir().join(format!("rustshot-cut-validate-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-cut-validate-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut enc = crate::rec::gif::GifEncoder::new(std::io::Cursor::new(Vec::new()), 8, 8, 10).unwrap();
         for k in 0..10u64 {

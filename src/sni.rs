@@ -36,7 +36,7 @@ pub const ICON_SIZES: [u32; 3] = [22, 32, 48];
 #[derive(Clone, Debug, PartialEq)]
 pub struct View {
     pub recording: bool,
-    /// The tooltip's title ("Rustshot — recording 1:23").
+    /// The tooltip's title ("Clipit — recording 1:23").
     pub tip: String,
     pub menu: Vec<MenuItem>,
 }
@@ -237,8 +237,8 @@ impl Sni {
         let s = Value::str;
         Some(match p {
             "Category" => s("ApplicationStatus"),
-            "Id" => s("rustshot"),
-            "Title" => s("Rustshot"),
+            "Id" => s("clipit"),
+            "Title" => s("Clipit"),
             "Status" => s("Active"),
             "WindowId" => Value::I32(0),
             "IconName" | "OverlayIconName" | "AttentionIconName" | "AttentionMovieName" | "IconThemePath" => s(""),
@@ -334,7 +334,7 @@ pub fn icon_pixmaps(recording: bool) -> Value {
     let icons = ICON_SIZES
         .iter()
         .map(|&n| {
-            let rgba = tray::tray_icon_rgba(n, recording);
+            let rgba = crate::app_icon::rgba(n, recording);
             let mut argb = Vec::with_capacity(rgba.len());
             for p in rgba.as_chunks::<4>().0 {
                 argb.extend([p[3], p[0], p[1], p[2]].map(Value::Byte));

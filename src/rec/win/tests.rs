@@ -102,16 +102,16 @@ impl TestWindow {
         let thread = std::thread::spawn(move || unsafe {
             let inst = GetModuleHandleW(None).unwrap();
             let (class, proc_): (PCWSTR, WNDPROC) = if bars {
-                (w!("rustshot_rec_test_bars"), Some(bars_wndproc))
+                (w!("clipit_rec_test_bars"), Some(bars_wndproc))
             } else {
-                (w!("rustshot_rec_test_window"), Some(wndproc))
+                (w!("clipit_rec_test_window"), Some(wndproc))
             };
             let wc = WNDCLASSW { lpfnWndProc: proc_, hInstance: inst.into(), lpszClassName: class, ..Default::default() };
             RegisterClassW(&wc); // fails harmlessly when already registered
             let hwnd = CreateWindowExW(
                 WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class,
-                w!("Rustshot recording test"),
+                w!("Clipit recording test"),
                 WS_POPUP | WS_VISIBLE,
                 x,
                 y,
@@ -172,7 +172,7 @@ impl Drop for TestWindow {
 }
 
 pub(crate) fn out_dir() -> PathBuf {
-    let d = std::env::temp_dir().join(format!("rustshot-rec-test-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("clipit-rec-test-{}", std::process::id()));
     std::fs::create_dir_all(&d).unwrap();
     d
 }

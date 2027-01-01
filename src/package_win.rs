@@ -2,7 +2,7 @@
 //! through WinRT, with hand-rolled vtables as in `ocr/win.rs` (the
 //! `windows` crate supplies `RoGetActivationFactory`, `HSTRING` and GUIDs):
 //!
-//! - its startup task ("Start at login", the manifest's `RustshotDaemon`):
+//! - its startup task ("Start at login", the manifest's `ClipitDaemon`):
 //!   `Windows.ApplicationModel.StartupTask` (`GetAsync`, `State`,
 //!   `RequestEnableAsync`, `Disable`);
 //! - how this process was started: `AppInstance.GetActivatedEventArgs()`'s
@@ -20,7 +20,7 @@ use windows::Win32::System::WinRT::{RO_INIT_MULTITHREADED, RoGetActivationFactor
 use windows::core::{GUID, HRESULT, HSTRING, IInspectable, Interface};
 
 /// The manifest's startup task (`desktop:StartupTask TaskId`).
-pub const TASK_ID: &str = "RustshotDaemon";
+pub const TASK_ID: &str = "ClipitDaemon";
 
 const IID_STARTUP_TASK_STATICS: GUID = GUID::from_u128(0xee5b60bd_a148_41a7_b26e_e8b88a1e62f8);
 const IID_APP_INSTANCE_STATICS: GUID = GUID::from_u128(0x9d11e77f_9ea6_47af_a6ec_46784c5ba254);

@@ -41,7 +41,7 @@ fn worker(path: PathBuf, sh: Shared, tx: Sender<Pic>) {
     let mut dec = match crate::rec::cut::decode::open(&path) {
         Ok(d) => d,
         Err(e) => {
-            eprintln!("rustshot: trim preview: {e:#}");
+            eprintln!("clipit: trim preview: {e:#}");
             let _ = tx.send(Pic::None);
             return;
         }
@@ -467,11 +467,7 @@ impl Driver for Window {
         if self.canvas.width() == 0 || self.choice.is_some() {
             return None;
         }
-        if self.out.dimensions() != self.canvas.dimensions() {
-            self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-        }
-        self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-        Some(&mut self.out)
+        Some(wind::cached_frame(&mut self.canvas, &mut self.out))
     }
 
     fn cursor(&self) -> Cursor {
@@ -495,7 +491,7 @@ pub fn open(path: &Path, th: Theme) -> Option<Receiver<Outcome>> {
     let (otx, orx) = chan::channel();
     let path = path.to_path_buf();
     std::thread::Builder::new()
-        .name("rustshot-trim".into())
+        .name("clipit-trim".into())
         .spawn(move || {
             let c = run(&path, th);
             let _ = otx.send(apply(&path, c));
@@ -509,7 +505,7 @@ fn run(path: &Path, th: Theme) -> Choice {
     let (mut w, join) = Window::open(path, th);
     let spec = WindowSpec { title: text::TITLE.get().into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::MinClose };
     if let Err(e) = wind::run_window(spec, &mut w) {
-        eprintln!("rustshot: trim window: {e:#}");
+        eprintln!("clipit: trim window: {e:#}");
     }
     w.stop_worker(join);
     w.choice.unwrap_or(Choice::Full)
@@ -569,7 +565,7 @@ mod tests {
             return;
         }
         let _g = wind::test_window_lock();
-        let dir = std::env::temp_dir().join(format!("rustshot-trim-live-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-trim-live-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("clip.gif");
         let mut enc = crate::rec::gif::GifEncoder::new(std::io::Cursor::new(Vec::new()), 160, 90, 10).unwrap();

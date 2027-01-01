@@ -324,7 +324,7 @@ mod tests {
             enc.push_video(&crate::rec::Frame::bgra(80, 40, px, Duration::from_millis(k * 100))).unwrap();
         }
         let bytes = enc.into_inner().unwrap().into_inner();
-        let dir = std::env::temp_dir().join(format!("rustshot-decode-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-decode-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let p = dir.join("clip.gif");
         std::fs::write(&p, bytes).unwrap();

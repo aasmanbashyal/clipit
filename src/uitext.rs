@@ -331,7 +331,7 @@ mod tests {
         assert!(c.bytes <= MAX_BYTES, "{}", c.bytes);
     }
 
-    /// A preview of the scripts beside baked text (RUSTSHOT_PREVIEW_DIR).
+    /// A preview of the scripts beside baked text (CLIPIT_PREVIEW_DIR).
     #[test]
     fn preview_scripts() {
         use crate::uifb::{Fb, C4};

@@ -139,7 +139,7 @@ mod linux {
         let mut err: c_int = 0;
         // SAFETY: valid C strings and spec; the stream is freed below.
         unsafe {
-            let s = new(std::ptr::null(), c"Rustshot".as_ptr(), PA_STREAM_PLAYBACK, std::ptr::null(), c"shutter".as_ptr(), &spec, std::ptr::null(), std::ptr::null(), &mut err);
+            let s = new(std::ptr::null(), c"Clipit".as_ptr(), PA_STREAM_PLAYBACK, std::ptr::null(), c"shutter".as_ptr(), &spec, std::ptr::null(), std::ptr::null(), &mut err);
             if s.is_null() {
                 return;
             }

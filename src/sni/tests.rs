@@ -4,7 +4,7 @@ use crate::tray::RecMenu;
 use std::time::Duration;
 
 fn view(rec: Option<RecMenu>) -> View {
-    View { recording: rec.is_some(), tip: "Rustshot".into(), menu: tray::menu(Some(true), rec) }
+    View { recording: rec.is_some(), tip: "Clipit".into(), menu: tray::menu(Some(true), rec) }
 }
 
 /// A call from the host `:1.7` to us.
@@ -38,18 +38,18 @@ fn get_all(s: &mut Sni) -> Value {
 fn item_properties() {
     let mut s = Sni::new(view(None));
     let all = get_all(&mut s);
-    for (k, v) in [("Category", "ApplicationStatus"), ("Id", "rustshot"), ("Title", "Rustshot"), ("Status", "Active"), ("Menu", MENU_PATH)] {
+    for (k, v) in [("Category", "ApplicationStatus"), ("Id", "clipit"), ("Title", "Clipit"), ("Status", "Active"), ("Menu", MENU_PATH)] {
         assert_eq!(all.get(k).and_then(Value::as_str), Some(v), "{k}");
     }
     assert_eq!(all.get("ItemIsMenu").and_then(Value::as_bool), Some(false));
     // The tooltip: (icon name, icon pixmaps, title, text).
     let tip = all.get("ToolTip").expect("ToolTip");
     assert_eq!(tip.signature(), "(sa(iiay)ss)");
-    assert_eq!(tip.items()[2].as_str(), Some("Rustshot"));
+    assert_eq!(tip.items()[2].as_str(), Some("Clipit"));
     // One property, as a variant.
     let (r, _) = ask(&mut s, call(ITEM_PATH, PROPS, "Get", vec![Value::str(ITEM), Value::str("Id")]));
     assert_eq!(r.signature(), "v");
-    assert_eq!(r.body[0].as_str(), Some("rustshot"));
+    assert_eq!(r.body[0].as_str(), Some("clipit"));
     // An unknown one is an error; Set is refused.
     let (r, _) = ask(&mut s, call(ITEM_PATH, PROPS, "Get", vec![Value::str(ITEM), Value::str("Nope")]));
     assert_eq!((r.kind, r.error.as_deref()), (Kind::Error, Some("org.freedesktop.DBus.Error.UnknownProperty")));
@@ -86,9 +86,9 @@ fn icon_pixmaps_are_argb_in_network_order() {
             _ => panic!("bytes"),
         })
     };
-    // The centre dot: opaque white on the blue tile (A, R, G, B).
-    assert_eq!(centre(px, 1), [255, 255, 255, 255]);
-    assert_eq!(centre(&icon_pixmaps(true), 2), [255, tray::REC_RED.0, tray::REC_RED.1, tray::REC_RED.2]);
+    // The centre dot: mint when idle, red when recording (A, R, G, B).
+    assert_eq!(centre(px, 1), [255, 99, 255, 207]);
+    assert_eq!(centre(&icon_pixmaps(true), 2), [255, 255, 76, 83]);
     // Corners are transparent.
     let b = px.items()[0].items()[2].items();
     assert_eq!(b[0], Value::Byte(0));
@@ -130,7 +130,7 @@ fn get_layout_is_the_menu_model() {
         (11, "Settings…"),
         (13, "Start at login"),
         (100, "separator"),
-        (14, "Quit Rustshot"),
+        (14, "Quit Clipit"),
     ]
     .iter()
     .map(|(i, l)| (*i, l.to_string()))
@@ -239,7 +239,7 @@ fn changes_are_signalled() {
     assert!(s.update(view(None)).is_empty(), "nothing changed");
     // Recording: the menu, the icon and the tip change.
     let mut v = view(Some(RecMenu::default()));
-    v.tip = "Rustshot — recording 0:00".into();
+    v.tip = "Clipit — recording 0:00".into();
     let sig = s.update(v.clone());
     let names: Vec<(String, String)> = sig.iter().map(|m| (m.path.clone().unwrap(), m.member.clone().unwrap())).collect();
     assert_eq!(
@@ -258,7 +258,7 @@ fn changes_are_signalled() {
     assert_eq!(s.revision(), 2);
     // The layout now has the new revision and the tip the time.
     assert_eq!(get_layout(&mut s, 0, -1, &[]).body[0], Value::U32(2));
-    assert_eq!(get_all(&mut s).get("ToolTip").unwrap().items()[2].as_str(), Some("Rustshot — recording 0:00"));
+    assert_eq!(get_all(&mut s).get("ToolTip").unwrap().items()[2].as_str(), Some("Clipit — recording 0:00"));
     // Paused: only the menu (one item's label).
     v.menu = tray::menu(Some(true), Some(RecMenu { paused: true, ..RecMenu::default() }));
     let sig = s.update(v.clone());

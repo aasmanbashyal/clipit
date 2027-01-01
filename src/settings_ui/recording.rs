@@ -312,7 +312,7 @@ impl Lists {
             match spawned {
                 Ok(_) => self.rx = Some(rx),
                 Err(e) => {
-                    eprintln!("rustshot: cannot list recording devices: {e}");
+                    eprintln!("clipit: cannot list recording devices: {e}");
                     self.found = Some(Found::default());
                 }
             }

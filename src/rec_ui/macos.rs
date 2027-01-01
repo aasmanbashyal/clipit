@@ -209,7 +209,7 @@ fn prepare(spec: &RecSpec, mic_flags: MicFlags, keep: &[u32]) -> Result<Parts> {
         }
     }
     for w in &warnings {
-        eprintln!("rustshot: {w}");
+        eprintln!("clipit: {w}");
     }
     let part = spec.part_path();
     let enc: Box<dyn VideoEncoder> = match spec.format {

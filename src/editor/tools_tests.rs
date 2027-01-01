@@ -2,11 +2,11 @@
 //! and color memory (restored by the next capture, written to the config
 //! after a pause or when the overlay closes), the color picker (hue ring,
 //! square, hex field, opacity, eyedropper, recent colors) and the camera
-//! ring's controls; plus their preview PNGs.
+//! ring's controls.
 
-use super::tests::{annotated, assert_dirty_covers, edit_of, preview_app, preview_app_with, settled, settled_frame, snap_all, synthetic_shot};
+use super::tests::{annotated, assert_dirty_covers, edit_of, preview_app, preview_app_with, settled, snap_all, synthetic_shot};
 use super::*;
-use pick::{Part, Target};
+use pick::Part;
 
 fn ed(a: &mut App) -> &mut Edit {
     edit_of(a)
@@ -85,7 +85,7 @@ impl Scratch {
     fn new(tag: &str, text: &str) -> Scratch {
         static N: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let n = N.fetch_add(1, Ordering::SeqCst);
-        let d = std::env::temp_dir().join(format!("rustshot-tools-{}-{tag}-{n}", std::process::id()));
+        let d = std::env::temp_dir().join(format!("clipit-tools-{}-{tag}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let p = d.join("config.toml");
@@ -656,7 +656,7 @@ fn ring_controls_change_the_bubble() {
     let rb = item(&mut a, |k| *k == toolbar::Kind::Rainbow(Act::RingWheel));
     click(&mut a, mid(rb));
     let p = ed(&mut a).pick.clone().expect("picker");
-    assert_eq!((p.target, p.has_alpha()), (Target::Ring, false));
+    assert_eq!((p.target, p.has_alpha()), (pick::Target::Ring, false));
     item(&mut a, |k| *k == toolbar::Kind::PickHue);
     assert!(!ed(&mut a).toolbar.as_ref().unwrap().items.iter().any(|i| i.kind == toolbar::Kind::PickAlpha), "no opacity for the ring");
     type_str(&mut a, "#ff0000");
@@ -695,7 +695,7 @@ fn ring_picker_closed_unchanged_keeps_the_accent() {
         click(a, mid(sw));
         let rb = item(a, |k| *k == toolbar::Kind::Rainbow(Act::RingWheel));
         click(a, mid(rb));
-        assert_eq!(ed(a).pick.as_ref().map(|p| p.target), Some(Target::Ring));
+        assert_eq!(ed(a).pick.as_ref().map(|p| p.target), Some(pick::Target::Ring));
     };
     // Enter at once.
     open_ring(&mut a);
@@ -912,181 +912,4 @@ fn ring_settings_from_the_config() {
     assert_eq!((look.ring, look.ring_w), (Some(C4::rgb(0, 255, 0)), 6));
     let look = RecOpts::from_config(&Config::default()).cam_look();
     assert_eq!((look.ring, look.ring_w), (None, 2), "the board's 2 px ring");
-}
-
-// ---- previews ----------------------------------------------------------------
-
-/// The synthetic shot at twice the size and UI scale 2.
-fn shot2x() -> Shot {
-    let s = synthetic_shot();
-    let (w, h) = (s.size.0 * 2, s.size.1 * 2);
-    let mut img = PixBuf::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let p = s.image.get_pixel(x / 2, y / 2);
-            let i = (y as usize * w as usize + x as usize) * 4;
-            img.as_raw_mut()[i..i + 4].copy_from_slice(&p);
-        }
-    }
-    Shot { origin: (0, 0), size: (w, h), scale: 2.0, image: img, monitors: vec![(0, 0, w, h)] }
-}
-
-/// `annotated` on any shot (`k`: its scale, which the objects follow).
-fn annot(th: Theme, sel: FRect, shot: Shot) -> App {
-    let k = shot.scale;
-    let mut a = preview_app_with(th, Some(sel), shot);
-    let e = ed(&mut a);
-    e.tool = Some(Tool::Arrow);
-    e.last_tool = Tool::Arrow;
-    let red = C4::rgb(240, 68, 56);
-    e.objects.push(Obj::Rect { r: r(sel.x + 40.0 * k, sel.y + 40.0 * k, sel.w * 0.35, sel.h * 0.3), color: red, width: 3.0 * k, radius: None });
-    e.objects.push(Obj::Arrow {
-        a: Pt::new(sel.x + sel.w * 0.8, sel.y + sel.h * 0.8),
-        b: Pt::new(sel.x + sel.w * 0.5, sel.y + sel.h * 0.5),
-        color: red,
-        width: 4.0 * k,
-    });
-    e.dirty = true;
-    a
-}
-
-fn paste(dst: &mut PixBuf, src: &PixBuf, x0: u32, y0: u32) {
-    let w = dst.width();
-    for y in 0..src.height() {
-        for x in 0..src.width() {
-            let (dx, dy) = (x0 + x, y0 + y);
-            if dx < w && dy < dst.height() {
-                let i = (dy as usize * w as usize + dx as usize) * 4;
-                dst.as_raw_mut()[i..i + 4].copy_from_slice(&src.get_pixel(x, y));
-            }
-        }
-    }
-}
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_tools_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |img: &PixBuf, name: &str| std::fs::write(dir.join(name), img.to_png().unwrap()).unwrap();
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        for (sn, k) in [("1x", 1.0f32), ("2x", 2.0)] {
-            let shot = || if k == 1.0 { synthetic_shot() } else { shot2x() };
-            let sel = |x: f32, y: f32, w: f32, h: f32| r(x * k, y * k, w * k, h * k);
-            let big = sel(240.0, 140.0, 960.0, 540.0);
-            let name = |what: &str| format!("{tn}-{sn}-{what}.png");
-            // The toolbar centred, and at the edges.
-            for (what, s) in [
-                ("toolbar-centred", big),
-                ("toolbar-right-edge", sel(1180.0, 200.0, 250.0, 300.0)),
-                ("toolbar-left-edge", sel(8.0, 200.0, 250.0, 300.0)),
-                ("toolbar-narrow", sel(660.0, 300.0, 120.0, 90.0)),
-                ("toolbar-above", sel(300.0, 700.0, 840.0, 160.0)),
-                ("toolbar-inside", sel(0.0, 0.0, 1440.0, 900.0)),
-            ] {
-                let mut a = annot(th, s, shot());
-                save(&settled_frame(&mut a), &name(what));
-            }
-            // The palette with the rainbow swatch.
-            let mut a = annot(th, big, shot());
-            ed(&mut a).palette_open = true;
-            settled_frame(&mut a);
-            let rb = item(&mut a, |k| matches!(k, toolbar::Kind::Rainbow(_)));
-            let i = ed(&mut a).toolbar.as_ref().unwrap().items.iter().position(|it| it.r == rb);
-            ed(&mut a).hover = i;
-            ed(&mut a).hover_at = Instant::now() - Duration::from_secs(2);
-            save(&settled_frame(&mut a), &name("palette-rainbow"));
-            // The picker: fresh; typing a color that does not read; with
-            // recents and 60 % opacity, the slider focused; the eyedropper.
-            let recents: Vec<String> = ["#f04438", "#3b82f6cc", "#2dc06f", "#111318", "#ffffff", "#ec489966"].iter().map(|s| s.to_string()).collect();
-            for (what, setup) in [
-                ("picker", 0),
-                ("picker-hex-invalid", 1),
-                ("picker-recents-alpha", 2),
-                ("picker-eyedropper", 3),
-                ("picker-hue-focus", 4),
-            ] {
-                let mut a = annot(th, big, shot());
-                if setup >= 2 {
-                    ed(&mut a).cfg.recent_colors = recents.clone();
-                }
-                ed(&mut a).tool = Some(Tool::Line);
-                ed(&mut a).open_picker(Target::Tool);
-                let e = ed(&mut a);
-                let p = e.pick.as_mut().unwrap();
-                match setup {
-                    1 => {
-                        p.focus = Some(Part::Hex);
-                        p.hex = "#3b8zz".into();
-                        p.hex_ok = false;
-                    }
-                    2 => {
-                        p.set_color(C4::new(59, 130, 246, 153));
-                        p.focus = Some(Part::Alpha);
-                    }
-                    3 => {
-                        p.eyedrop = true;
-                        e.loupe = Some(Pt::new(BLUE_AT.0 as f32 * k, BLUE_AT.1 as f32 * k));
-                    }
-                    4 => {
-                        p.set_color(C4::rgb(139, 92, 246));
-                        p.focus = Some(Part::Hue);
-                    }
-                    _ => {}
-                }
-                e.pick_changed();
-                save(&settled_frame(&mut a), &name(what));
-            }
-            // The camera row with the ring controls; its palette; no ring;
-            // the picker for the ring.
-            for (what, setup) in [("record-ring", 0), ("record-ring-palette", 1), ("record-ring-off", 2), ("record-ring-picker", 3)] {
-                let mut a = annot(th, big, shot());
-                let e = ed(&mut a);
-                e.rec.open = true;
-                e.rec.load_cams();
-                e.rec.opts.camera = true;
-                match setup {
-                    1 => {
-                        e.rec.ring_pal = true;
-                        e.rec.opts.cam_ring = Some(C4::rgb(0x2d, 0xc0, 0x6f));
-                    }
-                    2 => e.rec.opts.cam_ring_w = 0,
-                    3 => {
-                        e.rec.opts.cam_ring_w = 6;
-                        e.open_picker(Target::Ring);
-                    }
-                    _ => e.rec.opts.cam_ring_w = 5,
-                }
-                save(&settled_frame(&mut a), &name(what));
-            }
-            // The size readout per tool at several sizes: one sheet.
-            let sizes = [1.0f32, 3.0, 8.0, 16.0, 24.0, 50.0, 96.0];
-            let mut cells = Vec::new();
-            for t in toolbar::TOOL_ORDER {
-                for &v in &sizes {
-                    let mut a = annot(th, big, shot());
-                    let e = ed(&mut a);
-                    e.tool = Some(t);
-                    let (lo, hi) = tools::range(t);
-                    e.mem.set_size(t, v.clamp(lo, hi));
-                    e.mem.set_color(t, if t == Tool::Marker { C4::rgb(250, 220, 0) } else { C4::rgb(240, 68, 56) });
-                    let img = settled_frame(&mut a);
-                    let tb = ed(&mut a).toolbar.clone().unwrap();
-                    let at = |a: Act| tb.items.iter().find(|i| i.kind == toolbar::Kind::Btn(a)).unwrap().r;
-                    let (m, p) = (at(Act::Size(-1)), at(Act::Palette));
-                    let pad = 4.0 * k;
-                    cells.push(img.crop((m.x - pad) as u32, (m.y - pad) as u32, (p.x1() - m.x + 2.0 * pad) as u32, (m.h + 2.0 * pad) as u32));
-                }
-            }
-            let (cw, ch) = (cells[0].width(), cells[0].height());
-            let cols = sizes.len() as u32;
-            let rows = toolbar::TOOL_ORDER.len() as u32;
-            let mut sheet = PixBuf::from_pixel(cols * cw, rows * ch, [0, 0, 0, 255]);
-            for (i, c) in cells.iter().enumerate() {
-                paste(&mut sheet, c, (i as u32 % cols) * cw, (i as u32 / cols) * ch);
-            }
-            save(&sheet, &name("size-preview-sheet"));
-        }
-    }
 }

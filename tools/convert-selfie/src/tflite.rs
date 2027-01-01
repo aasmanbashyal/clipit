@@ -1,4 +1,4 @@
-//! TensorFlow Lite (the `TFL3` flatbuffer, schema v3) to Rustshot's
+//! TensorFlow Lite (the `TFL3` flatbuffer, schema v3) to Clipit's
 //! segmentation model ([`crate::format::Model`]). Only what MediaPipe's
 //! Selfie Segmentation needs is understood; anything else is refused by
 //! name, so a different model fails loudly instead of converting wrong.

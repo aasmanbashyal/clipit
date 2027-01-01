@@ -188,7 +188,7 @@ fn queue() -> &'static Mutex<crate::chan::Sender<(char, FbKey)>> {
     static Q: OnceLock<Mutex<crate::chan::Sender<(char, FbKey)>>> = OnceLock::new();
     Q.get_or_init(|| {
         let (tx, rx) = crate::chan::channel::<(char, FbKey)>();
-        let _ = std::thread::Builder::new().name("rustshot-fallback-fonts".into()).spawn(move || {
+        let _ = std::thread::Builder::new().name("clipit-fallback-fonts".into()).spawn(move || {
             while let Ok((c, key)) = rx.recv() {
                 let found = fc_match_face(&format!("sans-serif:charset={:x}:lang={}", c as u32, key.1)).and_then(|(p, i)| {
                     if let Some(id) = fallbacks().fonts.iter().position(|(q, _)| *q == (p.clone(), i)) {
@@ -282,7 +282,7 @@ pub fn wait_fallbacks() {
 fn warm() {
     static STARTED: std::sync::Once = std::sync::Once::new();
     STARTED.call_once(|| {
-        let _ = std::thread::Builder::new().name("rustshot-fonts".into()).spawn(|| {
+        let _ = std::thread::Builder::new().name("clipit-fonts".into()).spawn(|| {
             for f in Family::ALL {
                 for i in 0..4 {
                     let _ = found(f, i);

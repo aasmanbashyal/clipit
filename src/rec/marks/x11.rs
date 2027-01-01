@@ -2,7 +2,7 @@
 //! window, read on a thread with its own Display: raw key presses and
 //! releases, and raw button presses (the pointer's place is asked then).
 //! Raw events are only listened to (nothing is grabbed, nothing passes
-//! through Rustshot). Key codes become Win32-numbered keys through their
+//! through Clipit). Key codes become Win32-numbered keys through their
 //! unshifted keysym. Wayland gives no app the input of others: not
 //! available there (the recording says so once saved).
 

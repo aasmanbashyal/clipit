@@ -310,11 +310,7 @@ impl Driver for Window {
         if self.canvas.width() == 0 || self.closing {
             return None;
         }
-        if self.out.dimensions() != self.canvas.dimensions() {
-            self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-        }
-        self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-        Some(&mut self.out)
+        Some(wind::cached_frame(&mut self.canvas, &mut self.out))
     }
 
     fn cursor(&self) -> Cursor {
@@ -333,7 +329,7 @@ pub fn run(rx: Receiver<()>) {
     let mut w = Window::new(Form::new(Plan::from_config(&cfg)), th, rx);
     let spec = WindowSpec { title: tr!("launcher.window_title").into(), w: W, h: H, resizable: false, min: (W, H), controls: wind::Controls::MinClose };
     if let Err(e) = wind::run_window(spec, &mut w) {
-        eprintln!("rustshot: launcher window: {e:#}");
+        eprintln!("clipit: launcher window: {e:#}");
     }
     super::release();
     // Destroyed: give it time to leave the screen, then capture.

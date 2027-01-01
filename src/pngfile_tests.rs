@@ -245,7 +245,7 @@ fn decodes_interlaced_files() {
     }
 }
 
-/// The repo's own screenshots and boards: the same pixels as the png crate.
+/// The repo's own screenshots and icons: the same pixels as the png crate.
 #[test]
 fn decodes_the_repos_pngs_like_the_png_crate() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -430,7 +430,7 @@ fn ancillary_and_split_chunks() {
 fn png_codec_bench() {
     let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut pics = Vec::new();
-    for dir in ["docs/screenshots", "docs/design/rustshot-ui"] {
+    for dir in ["docs/screenshots", "packaging/icons"] {
         for e in std::fs::read_dir(root.join(dir)).unwrap().flatten() {
             if e.path().extension().is_some_and(|x| x == "png") {
                 pics.push((e.file_name().to_string_lossy().into_owned(), decode(&std::fs::read(e.path()).unwrap()).unwrap()));

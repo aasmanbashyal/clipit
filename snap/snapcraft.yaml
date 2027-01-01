@@ -1,28 +1,28 @@
-name: rustshot
-title: Rustshot
+name: clipit
+title: Clipit
 base: core24
-adopt-info: rustshot
+adopt-info: clipit
 summary: Screenshots, editing and video capture
 description: |
   Tiny yet powerful, beautiful, open-source and cross-platform tool for screenshots, editing and video capture.
-  Rustshot captures a region, a window or the whole screen, lets you annotate it (arrows, shapes, text, callouts, blur, numbered tags and more), and copies, saves, pins or uploads it. It also records the screen to MP4 or GIF with sound, microphone and a camera bubble, keeps a history of captures you can re-edit, and recognises text (OCR). One small native binary, no runtime.
+  Clipit captures a region, a window or the whole screen, lets you annotate it (arrows, shapes, text, callouts, blur, numbered tags and more), and copies, saves, pins or uploads it. It also records the screen to MP4 or GIF with sound, microphone and a camera bubble, keeps a history of captures you can re-edit, and recognises text (OCR). One small native binary, no runtime.
 grade: stable
 confinement: strict
 license: Apache-2.0
-icon: packaging/icons/rustshot-256.png
+icon: packaging/icons/clipit-256.png
 platforms:
   amd64:
 
 apps:
-  rustshot:
-    command: bin/rustshot
-    common-id: io.github.nappsllc.rustshot
-    desktop: usr/share/applications/io.github.nappsllc.rustshot.desktop
+  clipit:
+    command: bin/clipit
+    common-id: io.github.aasmanbashyal.clipit
+    desktop: usr/share/applications/io.github.aasmanbashyal.clipit.desktop
     # desktop: the xdg-desktop-portal interfaces (ScreenCast for recording on
     # Wayland, Screenshot, the camera portal); camera: the camera bubble
     # (V4L2); audio-record + pulseaudio: system sound and the microphone
     # while recording. No screencast-legacy: it is a privileged interface
-    # and the portals need none (docs/STORES.md). unity7: the tray icon
+    # and the portals need none (docs/packaging.md). unity7: the tray icon
     # (StatusNotifierItem): owning org.kde.StatusNotifierItem-<pid>-1,
     # registering with org.kde.StatusNotifierWatcher and serving
     # /StatusNotifierItem and the /MenuBar dbusmenu; desktop alone does
@@ -36,7 +36,7 @@ apps:
       SPA_PLUGIN_DIR: $SNAP/usr/lib/x86_64-linux-gnu/spa-0.2
 
 parts:
-  rustshot:
+  clipit:
     plugin: rust
     source: .
     rust-channel: stable
@@ -57,16 +57,16 @@ parts:
       - libspa-0.2-modules
       - bzip2
       - curl
-    parse-info: [usr/share/metainfo/io.github.nappsllc.rustshot.metainfo.xml]
+    parse-info: [usr/share/metainfo/io.github.aasmanbashyal.clipit.metainfo.xml]
     override-build: |
       craftctl default
       craftctl set version="$(sed -n 's/^version *= *"\(.*\)"/\1/p' "$CRAFT_PART_SRC/Cargo.toml" | head -n1)"
-      install -Dm644 packaging/linux/io.github.nappsllc.rustshot.desktop \
-        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.nappsllc.rustshot.desktop"
-      install -Dm644 packaging/linux/io.github.nappsllc.rustshot.metainfo.xml \
-        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.nappsllc.rustshot.metainfo.xml"
-      install -Dm644 packaging/icons/rustshot-256.png \
-        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/256x256/apps/io.github.nappsllc.rustshot.png"
-      install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/rustshot/LICENSE"
-      install -Dm644 THIRD_PARTY_NOTICES.md "$CRAFT_PART_INSTALL/usr/share/doc/rustshot/THIRD_PARTY_NOTICES.md"
-      install -Dm644 NOTICE "$CRAFT_PART_INSTALL/usr/share/doc/rustshot/NOTICE"
+      install -Dm644 packaging/linux/io.github.aasmanbashyal.clipit.desktop \
+        "$CRAFT_PART_INSTALL/usr/share/applications/io.github.aasmanbashyal.clipit.desktop"
+      install -Dm644 packaging/linux/io.github.aasmanbashyal.clipit.metainfo.xml \
+        "$CRAFT_PART_INSTALL/usr/share/metainfo/io.github.aasmanbashyal.clipit.metainfo.xml"
+      install -Dm644 packaging/icons/clipit-256.png \
+        "$CRAFT_PART_INSTALL/usr/share/icons/hicolor/256x256/apps/io.github.aasmanbashyal.clipit.png"
+      install -Dm644 LICENSE "$CRAFT_PART_INSTALL/usr/share/doc/clipit/LICENSE"
+      install -Dm644 THIRD_PARTY_NOTICES.md "$CRAFT_PART_INSTALL/usr/share/doc/clipit/THIRD_PARTY_NOTICES.md"
+      install -Dm644 NOTICE "$CRAFT_PART_INSTALL/usr/share/doc/clipit/NOTICE"

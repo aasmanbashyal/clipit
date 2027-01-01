@@ -386,7 +386,7 @@ fn trial(api: &Api, w: u32, h: u32, fps: u32, quality: Quality) -> Result<()> {
         return Ok(());
     }
     let n = N.fetch_add(1, Ordering::Relaxed);
-    let path = std::env::temp_dir().join(format!("rustshot-h264-trial-{}-{n}.mp4", std::process::id()));
+    let path = std::env::temp_dir().join(format!("clipit-h264-trial-{}-{n}.mp4", std::process::id()));
     let r = (|| -> Result<()> {
         let SendWriter(writer, video, _, _, hw) = open_writer(api, &path, w, h, fps, quality, false, true)?;
         if !hw {

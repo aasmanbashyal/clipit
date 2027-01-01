@@ -1,6 +1,6 @@
 //! Translations as files: `lang/<tag>.txt` in the data folders
 //! ([`crate::datadir::data_dirs`]), read at run time, never embedded. The
-//! format is i18n/en.txt's (the template): UTF-8, `key = value` lines,
+//! format is assets/lang/en.txt's (the template): UTF-8, `key = value` lines,
 //! `key[one]` / `key[other]`... for plural forms, `@name` / `@dir` /
 //! `@plural` metadata, `#` comments, `\n` `\t` `\s` `\\` escapes.
 //!
@@ -136,7 +136,7 @@ pub fn load(tag: &str, files: &[PathBuf]) -> Parsed {
         p.problems.push(format!("and {more} more"));
     }
     for w in &p.problems {
-        eprintln!("rustshot: language file {w}");
+        eprintln!("clipit: language file {w}");
     }
     // One leaked buffer per language: values in key order, plural forms
     // joined by 0x1F (as English's table).
@@ -221,10 +221,13 @@ pub fn parse_into(text: &str, file: &str, forms: &mut [[Option<String>; 6]], p: 
             p.problems.push(format!("{}: {base} leaves out {{{miss}}}: English is used", at()));
             continue;
         }
-        // Published packs are checksum-verified. Normalize their older
-        // Settings caption here without changing the downloaded bytes.
+        // The verified upstream packs keep their original keys and bytes.
+        // Adapt only displayed values, after validating placeholders.
+        let v = if v.contains("Rustshot") { v.replace("Rustshot", "Clipit") } else { v };
+        let v = if v.contains("rustshot") { v.replace("rustshot", "clipit") } else { v };
+        let v = if v.contains("RUSTSHOT_DATA_DIR") { v.replace("RUSTSHOT_DATA_DIR", "CLIPIT_DATA_DIR") } else { v };
         let v = if base == "settings.window_title" {
-            v.replacen("Rustshot \u{2014} ", "Rustshot ", 1)
+            v.replacen("Clipit \u{2014} ", "Clipit ", 1)
         } else {
             v
         };
@@ -237,7 +240,7 @@ pub fn lang_dirs() -> Vec<PathBuf> {
     crate::datadir::data_dirs().into_iter().map(|d: PathBuf| Path::new(&d).join("lang")).collect()
 }
 
-/// The user's own language folder (`RUSTSHOT_DATA_DIR`'s `lang/`), if set:
+/// The user's own language folder (`CLIPIT_DATA_DIR`'s `lang/`), if set:
 /// its files are taken as they are, over the downloaded copy.
 pub fn override_lang_dir() -> Option<PathBuf> {
     crate::datadir::override_dir().map(|d| d.join("lang"))

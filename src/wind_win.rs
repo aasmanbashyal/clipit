@@ -94,7 +94,7 @@ unsafe fn register_class() {
         wc.lpfnWndProc = Some(wndproc);
         wc.hInstance = HINSTANCE(h);
         wc.hCursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-        wc.lpszClassName = w!("rustshot_overlay");
+        wc.lpszClassName = w!("clipit_overlay");
         if class_ok(RegisterClassExW(&wc)) {
             CLASS_REGISTERED.store(true, std::sync::atomic::Ordering::Relaxed);
         }
@@ -934,8 +934,8 @@ pub fn run(driver: &mut dyn Driver) -> i32 {
         let slot: Box<*mut dyn Driver> = Box::new(driver);
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
-            w!("rustshot_overlay"),
-            w!("Rustshot"),
+            w!("clipit_overlay"),
+            w!("Clipit"),
             WS_POPUP,
             -32000,
             -32000,
@@ -1102,14 +1102,14 @@ unsafe fn sync_frame(hwnd: HWND, st: &WinState<'_>, drv: &dyn Driver) {
         st.frame.set(want);
         unsafe { apply_frame(hwnd, want.as_ref()) };
     }
-    // The unsaved marker ("*name — Rustshot") follows the document.
+    // The unsaved marker ("*name — Clipit") follows the document.
     let marked = st.title.borrow_mut().set_edited(drv.edited());
     if let Some(t) = marked {
         set_title(hwnd, &t);
     }
 }
 
-const WINDOW_CLASS: PCWSTR = w!("rustshot_window");
+const WINDOW_CLASS: PCWSTR = w!("clipit_window");
 /// Registered successfully (a failure is not cached: the next call retries).
 static WINDOW_CLASS_OK: std::sync::Mutex<bool> = std::sync::Mutex::new(false);
 
@@ -1683,7 +1683,7 @@ mod tests {
             helper: None,
         };
         let spec = WindowSpec {
-            title: "rustshot wind test".into(),
+            title: "clipit wind test".into(),
             w: 400,
             h: 300,
             resizable: true,
@@ -1748,7 +1748,7 @@ mod tests {
             // The UI size is per thread under test: this window's alone.
             crate::uisize::set(crate::uisize::UiSize::Pct(150));
             let mut d = Sizer { hwnd: HWND::default(), fb: PixBuf::new(1, 1), dpi: 96, sizes: Vec::new(), sized_for: 0.0 };
-            let spec = WindowSpec { title: "rustshot ui size test".into(), w: 400, h: 300, resizable: false, min: (400, 300), controls: Controls::MinClose };
+            let spec = WindowSpec { title: "clipit ui size test".into(), w: 400, h: 300, resizable: false, min: (400, 300), controls: Controls::MinClose };
             run_window(spec, &mut d).expect("window loop");
             (d.dpi, d.sizes)
         })
@@ -1792,7 +1792,7 @@ mod tests {
         let here = module_path!().split_once("::").map_or(module_path!(), |m| m.1);
         let out = std::process::Command::new(std::env::current_exe().unwrap())
             .args([&format!("{here}::window_leak_probe"), "--exact", "--ignored", "--nocapture", "--test-threads=1"])
-            .env("RUSTSHOT_LEAK_PROBE", "1")
+            .env("CLIPIT_LEAK_PROBE", "1")
             .output()
             .expect("run the leak probe");
         let text = String::from_utf8_lossy(&out.stdout);
@@ -1802,7 +1802,7 @@ mod tests {
     }
 
     /// Printed by `window_leak_probe` once its checks passed.
-    const LEAK_PROBE_DONE: &str = "rustshot-leak-probe: done";
+    const LEAK_PROBE_DONE: &str = "clipit-leak-probe: done";
 
     /// Run alone in a child process by the test above: windows in a row do
     /// not grow the GDI/USER object counts per window. Windows allocates
@@ -1817,7 +1817,7 @@ mod tests {
         use windows::Win32::System::Threading::{
             GetGuiResources, OpenProcess, GR_GDIOBJECTS, GR_USEROBJECTS, PROCESS_QUERY_INFORMATION,
         };
-        if std::env::var_os("RUSTSHOT_LEAK_PROBE").is_none() {
+        if std::env::var_os("CLIPIT_LEAK_PROBE").is_none() {
             return;
         }
         // A real handle: the GetCurrentProcess pseudo handle reads 0.
@@ -1912,7 +1912,7 @@ mod tests {
                     start: None,
                     ticks: 0,
                 };
-                let title = if idle_again { "rustshot dialog" } else { "rustshot animating" };
+                let title = if idle_again { "clipit dialog" } else { "clipit animating" };
                 let spec = WindowSpec { title: title.into(), w: 200, h: 150, resizable: false, min: (0, 0), controls: Controls::MinClose };
                 run_window(spec, &mut d).expect("window loop");
                 let _ = hw_tx.send((idle_again, d.hwnd.0 as isize));
@@ -1942,7 +1942,7 @@ mod tests {
     }
 
     /// Interactive: a 400x300 window rendering a filled rect; close it
-    /// with its close button or Esc. `RUSTSHOT_TEST_AUTOCLOSE_MS=1500`
+    /// with its close button or Esc. `CLIPIT_TEST_AUTOCLOSE_MS=1500`
     /// samples the rect's centre pixel from the window DC, then posts
     /// WM_CLOSE (the close-button path) instead of waiting for a human.
     /// `cargo test interactive_window -- --ignored --nocapture`
@@ -2003,12 +2003,12 @@ mod tests {
                 Cursor::Arrow
             }
         }
-        let deadline = std::env::var("RUSTSHOT_TEST_AUTOCLOSE_MS")
+        let deadline = std::env::var("CLIPIT_TEST_AUTOCLOSE_MS")
             .ok()
             .and_then(|v| v.parse().ok())
             .map(|ms| std::time::Instant::now() + std::time::Duration::from_millis(ms));
         let mut d = Rect { hwnd: HWND::default(), fb: PixBuf::new(1, 1), deadline, sampled: None, painted: false };
-        let spec = WindowSpec { title: "rustshot window test".into(), w: 400, h: 300, resizable: true, min: (200, 150), controls: Controls::MinMaxClose };
+        let spec = WindowSpec { title: "clipit window test".into(), w: 400, h: 300, resizable: true, min: (200, 150), controls: Controls::MinMaxClose };
         let _guard = windows_lock();
         run_window(spec, &mut d).expect("window loop");
         assert!(d.painted);
@@ -2475,7 +2475,7 @@ mod tests {
     unsafe fn reference_probe(style: u32, at: RECT) -> Hits {
         unsafe {
             let h = HINSTANCE(module_handle().expect("module"));
-            let class = w!("rustshot_caption_reference");
+            let class = w!("clipit_caption_reference");
             let wc = WNDCLASSEXW {
                 cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
                 lpfnWndProc: Some(reference_proc),
@@ -2487,7 +2487,7 @@ mod tests {
             let win = CreateWindowExW(
                 WS_EX_APPWINDOW,
                 class,
-                w!("rustshot caption reference"),
+                w!("clipit caption reference"),
                 WINDOW_STYLE(style & !WS_VISIBLE.0),
                 at.left,
                 at.top,
@@ -2599,7 +2599,7 @@ mod tests {
         let s2 = seen.clone();
         let closes = std::thread::spawn(move || {
             let mut d = Captioned { hwnd: HWND::default(), fb: PixBuf::new(1, 1), seen: s2, helper: None, closes: 0 };
-            let spec = WindowSpec { title: "rustshot caption test".into(), w: 400, h: 300, resizable, min: (200, 150), controls };
+            let spec = WindowSpec { title: "clipit caption test".into(), w: 400, h: 300, resizable, min: (200, 150), controls };
             run_window(spec, &mut d).expect("window loop");
             d.helper.take().expect("helper").join().expect("helper thread");
             assert!(unsafe { !IsWindow(Some(d.hwnd)).as_bool() }, "closed by the close button");
@@ -2834,7 +2834,7 @@ mod tests {
     /// and follows a theme switch while the window is open (Windows 11:
     /// DWMWA_CAPTION_COLOR; older builds keep their own caption, so the
     /// colour check is skipped there). Writes `caption-*.png` (the whole
-    /// window, frame included) under `RUSTSHOT_PREVIEW_DIR`.
+    /// window, frame included) under `CLIPIT_PREVIEW_DIR`.
     #[test]
     fn run_window_caption_takes_the_design_colours() {
         let _guard = windows_lock();
@@ -2842,7 +2842,7 @@ mod tests {
             let dark = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
             let mut d = Themed { hwnd: HWND::default(), fb: PixBuf::new(1, 1), dark, helper: None };
             let spec = WindowSpec {
-                title: "Rustshot Settings".into(),
+                title: "Clipit Settings".into(),
                 w: 480,
                 h: 200,
                 resizable: false,
@@ -2926,7 +2926,7 @@ mod tests {
     }
 
     /// The Edit window's title carries the unsaved marker on the file
-    /// name it starts with ("*name — Rustshot"), and drops it once saved.
+    /// name it starts with ("*name — Clipit"), and drops it once saved.
     #[test]
     fn run_window_title_marks_unsaved_changes() {
         let _guard = windows_lock();
@@ -2934,7 +2934,7 @@ mod tests {
             let edited = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
             let mut d = Dirty { hwnd: HWND::default(), fb: PixBuf::new(1, 1), edited, helper: None };
             let spec = WindowSpec {
-                title: "2026-10-05_14-32.png \u{2014} Rustshot".into(),
+                title: "2026-10-05_14-32.png \u{2014} Clipit".into(),
                 w: 320,
                 h: 160,
                 resizable: true,
@@ -2948,7 +2948,7 @@ mod tests {
         .expect("window thread");
         assert_eq!(
             seen,
-            ["2026-10-05_14-32.png \u{2014} Rustshot", "*2026-10-05_14-32.png \u{2014} Rustshot", "2026-10-05_14-32.png \u{2014} Rustshot"]
+            ["2026-10-05_14-32.png \u{2014} Clipit", "*2026-10-05_14-32.png \u{2014} Clipit", "2026-10-05_14-32.png \u{2014} Clipit"]
         );
     }
 }

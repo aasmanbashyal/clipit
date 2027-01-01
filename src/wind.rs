@@ -250,7 +250,7 @@ impl Overlap {
 
 /// A window's title with the unsaved-changes marker where the OS has no
 /// other: a leading `*` on Windows and X11 ("*2026-10-05_14-32.png —
-/// Rustshot"); macOS shows the document-edited dot in the close button
+/// Clipit"); macOS shows the document-edited dot in the close button
 /// instead (`setDocumentEdited:`), so the text stays as it is there.
 pub(crate) fn marked_title(title: &str, edited: bool) -> String {
     if edited && !cfg!(target_os = "macos") { format!("*{title}") } else { title.to_string() }
@@ -384,6 +384,19 @@ pub struct Hwnd(pub u64);
 #[cfg(target_os = "macos")]
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Hwnd(pub usize);
+
+/// Keep a retained UI canvas intact when the presenter swaps channels
+/// in place. Core Animation can display the original RGBA pixels.
+pub fn cached_frame<'a>(canvas: &'a mut PixBuf, out: &'a mut PixBuf) -> &'a mut PixBuf {
+    if cfg!(target_os = "macos") {
+        return canvas;
+    }
+    if out.dimensions() != canvas.dimensions() {
+        *out = PixBuf::new(canvas.width(), canvas.height());
+    }
+    out.as_raw_mut().copy_from_slice(canvas.as_raw());
+    out
+}
 
 pub trait Driver {
     /// Window created; stash the handle.
@@ -783,17 +796,17 @@ mod tests {
     /// switch keeps it.
     #[test]
     fn title_marks_unsaved_changes() {
-        let mut t = Title::new("2026-10-05_14-32.png \u{2014} Rustshot");
-        assert_eq!(t.shown(), "2026-10-05_14-32.png \u{2014} Rustshot");
+        let mut t = Title::new("2026-10-05_14-32.png \u{2014} Clipit");
+        assert_eq!(t.shown(), "2026-10-05_14-32.png \u{2014} Clipit");
         assert_eq!(t.set_edited(false), None, "no change");
         let star = if cfg!(target_os = "macos") { "" } else { "*" };
-        assert_eq!(t.set_edited(true).as_deref(), Some(format!("{star}2026-10-05_14-32.png \u{2014} Rustshot").as_str()));
+        assert_eq!(t.set_edited(true).as_deref(), Some(format!("{star}2026-10-05_14-32.png \u{2014} Clipit").as_str()));
         assert!(t.is_edited());
         assert_eq!(t.set_edited(true), None);
         assert_eq!(t.retitle(None), None, "no title: kept");
-        assert_eq!(t.retitle(Some("2026-10-05_14-32.png \u{2014} Rustshot".into())), None, "the same title");
-        assert_eq!(t.retitle(Some("x.png \u{2014} Rustshot".into())).as_deref(), Some(format!("{star}x.png \u{2014} Rustshot").as_str()));
-        assert_eq!(t.set_edited(false).as_deref(), Some("x.png \u{2014} Rustshot"));
+        assert_eq!(t.retitle(Some("2026-10-05_14-32.png \u{2014} Clipit".into())), None, "the same title");
+        assert_eq!(t.retitle(Some("x.png \u{2014} Clipit".into())).as_deref(), Some(format!("{star}x.png \u{2014} Clipit").as_str()));
+        assert_eq!(t.set_edited(false).as_deref(), Some("x.png \u{2014} Clipit"));
         assert_eq!(marked_title("a", false), "a");
     }
 
@@ -825,7 +838,7 @@ mod tests {
 
     #[test]
     fn window_icon_png_decodes_to_argb() {
-        let d = icon_argb(include_bytes!("../packaging/icons/rustshot-48.png")).expect("decodes");
+        let d = icon_argb(include_bytes!("../packaging/icons/clipit-48.png")).expect("decodes");
         assert_eq!(&d[..2], &[48, 48]);
         assert_eq!(d.len(), 2 + 48 * 48);
         assert!(d[2..].iter().any(|p| p >> 24 == 0xff), "has opaque pixels");
@@ -848,7 +861,7 @@ Xft.dpi:	144
 
     /// Interactive (X11 / macOS main thread): a 400x300 window rendering a
     /// filled rect; Esc or the close button closes it, as does
-    /// `RUSTSHOT_TEST_AUTOCLOSE_MS`. Windows has its own variant in
+    /// `CLIPIT_TEST_AUTOCLOSE_MS`. Windows has its own variant in
     /// wind_win.rs (posted WM_CLOSE + pixel readback).
     /// `cargo test interactive_window -- --ignored --nocapture --test-threads=1`
     #[cfg(not(windows))]
@@ -895,13 +908,13 @@ Xft.dpi:	144
                 Cursor::Arrow
             }
         }
-        let deadline = std::env::var("RUSTSHOT_TEST_AUTOCLOSE_MS")
+        let deadline = std::env::var("CLIPIT_TEST_AUTOCLOSE_MS")
             .ok()
             .and_then(|v| v.parse().ok())
             .map(|ms| std::time::Instant::now() + std::time::Duration::from_millis(ms));
         let mut d = Rect { hwnd: Hwnd::default(), fb: PixBuf::new(1, 1), deadline, painted: false };
         let spec = WindowSpec {
-            title: "rustshot window test".into(),
+            title: "clipit window test".into(),
             w: 400,
             h: 300,
             resizable: true,

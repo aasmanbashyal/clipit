@@ -462,10 +462,10 @@ pub fn local_ymdhms() -> Tm {
     }
 }
 
-/// `save_path`, or `<Pictures>/rustshot` when it is empty (the Pictures
+/// `save_path`, or `<Pictures>/clipit` when it is empty (the Pictures
 /// folder as `desktop::pictures` finds it: Windows' known folder, which
 /// follows OneDrive; `XDG_PICTURES_DIR`; `~/Pictures`), falling back to
-/// `<home>/rustshot`, then the current directory. Not created here.
+/// `<home>/clipit`, then the current directory. Not created here.
 pub fn default_save_dir(cfg: &Config) -> PathBuf {
     #[cfg(windows)]
     let home = std::env::var_os("USERPROFILE");
@@ -490,10 +490,10 @@ pub fn save_dir_with(
         return PathBuf::from(&cfg.save_path);
     }
     if let Some(pics) = pictures().filter(|p| !p.as_os_str().is_empty() && is_dir(p)) {
-        return pics.join("rustshot");
+        return pics.join("clipit");
     }
     if let Some(home) = home.filter(|h| is_dir(h)) {
-        return home.join("rustshot");
+        return home.join("clipit");
     }
     cwd()
 }
@@ -578,10 +578,10 @@ impl<'a> Output<'a> {
 }
 
 /// The suffix of [`write_atomic`]'s temporary files.
-pub const TMP_SUFFIX: &str = ".rustshot.tmp";
+pub const TMP_SUFFIX: &str = ".clipit.tmp";
 
 /// A temporary file's name next to `path`, never the same twice (the
-/// process and a counter): `<name>.<pid>-<n>.rustshot.tmp`.
+/// process and a counter): `<name>.<pid>-<n>.clipit.tmp`.
 fn tmp_path(path: &Path) -> PathBuf {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -952,7 +952,7 @@ mod tests {
 
     #[test]
     fn auto_save_paths() {
-        let base = std::env::temp_dir().join("rustshot_auto");
+        let base = std::env::temp_dir().join("clipit_auto");
         let cfg = Config {
             save_path: base.to_string_lossy().into(),
             ..Config::default()
@@ -985,7 +985,7 @@ mod tests {
 
     #[test]
     fn saving_to_the_same_folder_uses_the_chosen_format_and_collision_suffix() {
-        let root = std::env::temp_dir().join(format!("rustshot-save-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
+        let root = std::env::temp_dir().join(format!("clipit-save-{}-{}", std::process::id(), SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos()));
         let cfg = Config {
             save_path: root.display().to_string(), save_subfolder: false,
             filename_pattern: "example".into(), save_format: "bmp".into(),
@@ -1001,11 +1001,11 @@ mod tests {
     }
 
     #[test]
-    fn default_dir_is_pictures_rustshot() {
+    fn default_dir_is_pictures_clipit() {
         let d = default_save_dir(&Config::default());
-        assert_eq!(d.file_name().unwrap(), "rustshot", "{}", d.display());
+        assert_eq!(d.file_name().unwrap(), "clipit", "{}", d.display());
         if let Some(pics) = crate::desktop::pictures().filter(|p| p.is_dir()) {
-            assert_eq!(d, pics.join("rustshot"));
+            assert_eq!(d, pics.join("clipit"));
         }
         let set = Config { save_path: "X:/shots".into(), ..Config::default() };
         assert_eq!(default_save_dir(&set), PathBuf::from("X:/shots"));
@@ -1022,11 +1022,11 @@ mod tests {
         let home = || Some(PathBuf::from("/home/me"));
         let d = Config::default();
         let od = PathBuf::from(r"C:\Users\me\OneDrive\Pictures");
-        assert_eq!(save_dir_with(&d, || Some(od.clone()), home(), &is_dir, &cwd), od.join("rustshot"));
+        assert_eq!(save_dir_with(&d, || Some(od.clone()), home(), &is_dir, &cwd), od.join("clipit"));
         let xdg = PathBuf::from("/home/me/Изображения");
-        assert_eq!(save_dir_with(&d, || Some(xdg.clone()), home(), &is_dir, &cwd), xdg.join("rustshot"));
+        assert_eq!(save_dir_with(&d, || Some(xdg.clone()), home(), &is_dir, &cwd), xdg.join("clipit"));
         let gone = || Some(PathBuf::from("/home/me/Pictures")); // not made yet
-        assert_eq!(save_dir_with(&d, gone, home(), &is_dir, &cwd), PathBuf::from("/home/me/rustshot"));
+        assert_eq!(save_dir_with(&d, gone, home(), &is_dir, &cwd), PathBuf::from("/home/me/clipit"));
         assert_eq!(save_dir_with(&d, || None, None, &is_dir, &cwd), PathBuf::from("/cwd"));
         let set = Config { save_path: "D:/shots".into(), ..Config::default() };
         assert_eq!(save_dir_with(&set, || panic!("not looked up"), home(), &is_dir, &cwd), PathBuf::from("D:/shots"));
@@ -1152,7 +1152,7 @@ mod tests {
 
     #[test]
     fn saves_by_extension() {
-        let dir = std::env::temp_dir().join("rustshot_test_formats");
+        let dir = std::env::temp_dir().join("clipit_test_formats");
         let _ = std::fs::remove_dir_all(&dir);
         let img = PixBuf::from_pixel(3, 2, [10, 20, 30, 255]);
         for (name, magic) in [("a.png", &[0x89, b'P'][..]), ("b.JPG", &[0xFF, 0xD8]), ("c.bmp", b"BM")] {
@@ -1176,7 +1176,7 @@ mod tests {
 
     #[test]
     fn unique_paths() {
-        let dir = std::env::temp_dir().join("rustshot_test_unique");
+        let dir = std::env::temp_dir().join("clipit_test_unique");
         let _ = std::fs::create_dir_all(&dir);
         let f = dir.join("x.png");
         let _ = std::fs::remove_file(&f);
@@ -1192,7 +1192,7 @@ mod tests {
     /// (no temporary file left); a save that fails leaves it as it was.
     #[test]
     fn saves_replace_files_atomically() {
-        let dir = std::env::temp_dir().join(format!("rustshot_test_atomic_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit_test_atomic_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("shot.png");
@@ -1221,7 +1221,7 @@ mod tests {
     #[test]
     fn a_save_replaces_a_file_while_the_reader_holds_it_open() {
         use std::io::Read;
-        let dir = std::env::temp_dir().join(format!("rustshot_test_atomic_posix_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit_test_atomic_posix_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("meta.json");
@@ -1244,7 +1244,7 @@ mod tests {
     /// in `concurrent_updates_all_land`).
     #[test]
     fn a_save_waits_for_a_reader_of_the_old_file() {
-        let dir = std::env::temp_dir().join(format!("rustshot_test_atomic_open_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit_test_atomic_open_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let f = dir.join("meta.json");
@@ -1298,7 +1298,7 @@ mod border_tests {
     /// What is saved and what is encoded carry the border.
     #[test]
     fn saved_files_carry_the_border() {
-        let dir = std::env::temp_dir().join(format!("rustshot-border-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("clipit-border-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("b.png");
         let img = with_border(PixBuf::from_pixel(4, 4, [255, 255, 255, 255]), &cfg(1, "#00ff00"), 1.0);
@@ -1353,11 +1353,11 @@ mod watermark_tests {
         assert!(export_watermark(&cfg).is_none(), "off by default");
         cfg.export_watermark = true;
         assert!(export_watermark(&cfg).is_none(), "nothing to draw");
-        cfg.watermark_text = "Rustshot".into();
+        cfg.watermark_text = "Clipit".into();
         cfg.watermark_anchor = "top-left".into();
         cfg.watermark_opacity = 50;
         let w = export_watermark(&cfg).unwrap();
-        assert!(!w.image && w.text.as_str() == "Rustshot" && w.anchor == 0 && w.opacity == 0.5);
+        assert!(!w.image && w.text.as_str() == "Clipit" && w.anchor == 0 && w.opacity == 0.5);
         cfg.watermark_image = "C:\\logo.png".into();
         assert!(export_watermark(&cfg).unwrap().image, "an image wins over the text");
         cfg.watermark_image.clear();

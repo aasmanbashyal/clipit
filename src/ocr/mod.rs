@@ -249,7 +249,7 @@ pub fn spawn(img: PixBuf) -> Receiver<Result<String, OcrError>> {
     let (tx, rx) = mpsc::channel();
     #[cfg(test)]
     let fake = FAKE.with(|f| f.get());
-    let spawned = std::thread::Builder::new().name("rustshot-ocr".into()).spawn({
+    let spawned = std::thread::Builder::new().name("clipit-ocr".into()).spawn({
         let tx = tx.clone();
         move || {
             #[cfg(test)]
@@ -271,7 +271,7 @@ pub fn spawn_lines(img: PixBuf) -> Receiver<Result<Vec<Line>, OcrError>> {
     let (tx, rx) = mpsc::channel();
     #[cfg(test)]
     let fake = FAKE_LINES.with(|f| f.get());
-    let spawned = std::thread::Builder::new().name("rustshot-ocr".into()).spawn({
+    let spawned = std::thread::Builder::new().name("clipit-ocr".into()).spawn({
         let tx = tx.clone();
         move || {
             #[cfg(test)]
@@ -348,12 +348,12 @@ mod tests {
     fn lines_go_top_to_bottom_with_words_joined_by_spaces() {
         let lines = vec![
             line(&[("second", 0.0, 40.0), ("row", 50.0, 41.0)]),
-            line(&[("Hello", 5.0, 2.0), ("Rustshot", 60.0, 0.0), ("123", 140.0, 1.0)]),
+            line(&[("Hello", 5.0, 2.0), ("Clipit", 60.0, 0.0), ("123", 140.0, 1.0)]),
             line(&[("  ", 0.0, 20.0)]),
             line(&[]),
             line(&[("right", 200.0, 40.0)]),
         ];
-        assert_eq!(join_lines(lines), "Hello Rustshot 123\nsecond row\nright");
+        assert_eq!(join_lines(lines), "Hello Clipit 123\nsecond row\nright");
         assert_eq!(join_lines(Vec::new()), "");
         // The engine's word order is kept (right-to-left scripts).
         assert_eq!(join_lines(vec![line(&[("b", 50.0, 0.0), ("a", 0.0, 0.0)])]), "b a");
@@ -363,7 +363,7 @@ mod tests {
 
     #[test]
     fn tidy_text_drops_blank_lines_and_extra_spaces() {
-        assert_eq!(tidy_text("Hello  Rustshot 123 \n\n second\trow\n\u{c}"), "Hello Rustshot 123\nsecond row");
+        assert_eq!(tidy_text("Hello  Clipit 123 \n\n second\trow\n\u{c}"), "Hello Clipit 123\nsecond row");
         assert_eq!(tidy_text("\n \n\u{c}"), "");
     }
 

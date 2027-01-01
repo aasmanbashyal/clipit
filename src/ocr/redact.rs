@@ -704,7 +704,7 @@ mod tests {
     fn emails() {
         assert_eq!(one("Mail jane.doe+news@example.co.uk today", Kind::Email), "jane.doe+news@example.co.uk");
         assert_eq!(one("<a.b@c-d.io>.", Kind::Email), "a.b@c-d.io");
-        assert_eq!(one("ops@rustshot.dev.", Kind::Email), "ops@rustshot.dev");
+        assert_eq!(one("ops@clipit.dev.", Kind::Email), "ops@clipit.dev");
         for s in ["@handle on social", "me@localhost", "a@b.c", "x@.com", "x@y..com", "just text"] {
             none(s);
         }
@@ -879,6 +879,20 @@ mod tests {
 
     fn line(words: &[&str]) -> Line {
         Line { words: words.iter().enumerate().map(|(i, t)| Word { text: (*t).into(), x: i as f32 * 50.0, y: 0.0, w: 40.0, h: 12.0 }).collect() }
+    }
+
+    #[test]
+    fn a_single_message_can_contain_multiple_kinds_of_private_data() {
+        let lines = [
+            line(&["Contact:", "jane.cooper@example.com", "or", "+1", "415", "555", "0132"]),
+            line(&["Card", "on", "file:", "4111", "1111", "1111", "1111"]),
+            line(&["Server", "203.0.113.42", "returned", "502"]),
+            line(&["API", "key:", "sample-key"]),
+        ];
+        let hits = find(&lines, &Kind::ALL);
+        for kind in [Kind::Email, Kind::Phone, Kind::Card, Kind::Ip, Kind::Url] {
+            assert!(hits.iter().any(|h| h.kind == kind), "{kind:?} missing from {hits:?}");
+        }
     }
 
     #[test]

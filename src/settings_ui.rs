@@ -13,7 +13,7 @@
 //! **Overlay actions**, **Edit window** (one key per row, in two columns:
 //! [`draw::KEY_PAGES`]), and **About**, with a footer of **OK** / **Cancel** / **Apply** (the board
 //! leaves it out; the window keeps its explicit save). Drawn in [`draw`].
-//! Opened from the tray ("Settings…") and by `rustshot settings`
+//! Opened from the tray ("Settings…") and by `clipit settings`
 //! ([`show`], [`run_here`]).
 //!
 //! The form ([`Form`]) is a plain copy of the settings it edits; saving
@@ -203,11 +203,11 @@ pub const GLOBALS: [(Key, usize); 9] = [
 pub const HIDE_TRAY: Key = key!("settings.tray.hide_win");
 #[cfg(not(windows))]
 pub const HIDE_TRAY: Key = key!("settings.tray.hide");
-/// [`HIDE_TRAY`]'s extra line while Win+Shift+S does not open Rustshot.
+/// [`HIDE_TRAY`]'s extra line while Win+Shift+S does not open Clipit.
 pub const HIDE_TRAY_SETUP: Key = key!("settings.tray.hide_setup");
 /// The "Show icon in tray" row's help (Windows).
 pub const TRAY_HELP: Key = key!("settings.tray.help");
-/// Where the icon off keeps the daemon (no Win+Shift+S to start Rustshot
+/// Where the icon off keeps the daemon (no Win+Shift+S to start Clipit
 /// on demand): the question and the row's help.
 pub const HIDE_TRAY_KEEP: Key = key!("settings.tray.hide_keep");
 pub const TRAY_HELP_KEEP: Key = key!("settings.tray.help_keep");
@@ -238,7 +238,7 @@ pub const TOKENS: [(Key, &str); 15] = [
     (key!("settings.token.year4"), "%Y"),
 ];
 
-/// Asked once before the first save over a file rustshot would not write
+/// Asked once before the first save over a file clipit would not write
 /// that way (comments, unknown keys).
 pub const REWRITE: Key = key!("settings.rewrite");
 
@@ -343,7 +343,7 @@ pub struct Form {
     pub snap: bool,
     /// Start at login; `None` hides it (store installs).
     pub autostart: Option<bool>,
-    /// Win+Shift+S and Print Screen open Rustshot (the `ms-screenclip:`
+    /// Win+Shift+S and Print Screen open Clipit (the `ms-screenclip:`
     /// handler, Windows; the Store build's is declared in its manifest);
     /// `None` hides it (other systems).
     pub screenclip: Option<bool>,
@@ -894,7 +894,7 @@ enum Modal {
     Broken(String),
     /// [`RESET`] over [`Modal::Broken`] (its error, to go back to).
     Reset(String),
-    /// How to make Windows open Rustshot for Win+Shift+S
+    /// How to make Windows open Clipit for Win+Shift+S
     /// ([`crate::screenclip_win::GUIDE_TITLE`]); `broken`: the choice
     /// names an app that is gone; `dont_show`: "Don't show again" ticked.
     Guide { broken: bool, dont_show: bool },
@@ -986,7 +986,7 @@ pub struct Settings {
     /// the toggle; read again when the window gets the focus back).
     pub handler: Handler,
     /// The guide's Open Default apps was clicked: when the window gets
-    /// the focus back and Windows now opens Rustshot, a toast says so.
+    /// the focus back and Windows now opens Clipit, a toast says so.
     guide_away: bool,
     /// The guide waits for the open question to close.
     guide_queued: bool,
@@ -1100,7 +1100,7 @@ impl Settings {
     }
 
     /// Show the Win+Shift+S guide (now, or once the open question
-    /// closes); nothing when Windows already opens Rustshot or the toggle
+    /// closes); nothing when Windows already opens Clipit or the toggle
     /// is not on.
     pub fn open_guide(&mut self) {
         if self.screenclip != Some(true) {
@@ -1166,7 +1166,7 @@ impl Settings {
     }
 
     /// Close the guide however it closes (Remind me later, Esc, the
-    /// window's close button, or Rustshot chosen); a ticked "Don't show
+    /// window's close button, or Clipit chosen); a ticked "Don't show
     /// again" writes `screenclip_hint = false` (that line only). A write
     /// that fails leaves the error showing.
     fn close_guide(&mut self) -> Vec<Act> {
@@ -1190,7 +1190,7 @@ impl Settings {
 
     /// The window has the focus again (back from Default apps): while the
     /// guide is up or its Open Default apps was clicked, read which app
-    /// Win+Shift+S opens; once it is Rustshot the guide closes and a toast
+    /// Win+Shift+S opens; once it is Clipit the guide closes and a toast
     /// says so. Other focus changes read nothing (the read may load a
     /// package's resources). Returns whether anything changed.
     pub fn refocused(&mut self) -> bool {
@@ -1343,14 +1343,14 @@ impl Settings {
         }
     }
 
-    /// Win+Shift+S / Print Screen open Rustshot: registered and chosen.
+    /// Win+Shift+S / Print Screen open Clipit: registered and chosen.
     /// (`None` where it cannot be: nothing to set up.)
     pub fn screenclip_ready(&self) -> Option<bool> {
         self.screenclip.map(|on| on && self.handler == Handler::Ours)
     }
 
     /// The tray-icon-off question: [`HIDE_TRAY`], and while Win+Shift+S
-    /// does not open Rustshot, [`HIDE_TRAY_SETUP`].
+    /// does not open Clipit, [`HIDE_TRAY_SETUP`].
     pub fn hide_tray_text(&self) -> String {
         if !self.no_background {
             return HIDE_TRAY_KEEP.get().to_string();
@@ -1722,13 +1722,13 @@ impl Settings {
                 }
                 Err(e) => {
                     // The Store build, turned off while Windows opens
-                    // Rustshot: only the user can pick another app, there
+                    // Clipit: only the user can pick another app, there
                     // (the switch shows it as it is).
                     if !on && crate::screenclip_win::packaged() && !cfg!(test) {
                         self.form.screenclip = self.screenclip;
                         std::thread::spawn(|| {
                             if let Err(e) = crate::screenclip_win::open_default_apps() {
-                                eprintln!("rustshot: {}", crate::screenclip_win::open_failed_text(&e));
+                                eprintln!("clipit: {}", crate::screenclip_win::open_failed_text(&e));
                             }
                         });
                     }
@@ -1863,7 +1863,7 @@ fn reload_daemon() {
     }
 }
 
-/// Start `rustshot daemon` beside this window's process unless one runs.
+/// Start `clipit daemon` beside this window's process unless one runs.
 fn start_daemon() {
     #[cfg(windows)]
     if !crate::instance::daemon_running() {
@@ -1871,7 +1871,7 @@ fn start_daemon() {
             .map_err(|e| e.to_string())
             .and_then(|exe| crate::proc_win::spawn_detached(&exe, &[std::ffi::OsStr::new("daemon")], &[]));
         if let Err(e) = r {
-            eprintln!("rustshot: could not start the daemon: {e}");
+            eprintln!("clipit: could not start the daemon: {e}");
         }
     }
 }
@@ -1989,7 +1989,7 @@ pub fn run_tray_off_notice() {
     run_here();
 }
 
-/// `rustshot settings` with no daemon running: the window on this thread
+/// `clipit settings` with no daemon running: the window on this thread
 /// (returns when it closes).
 pub fn run_here() {
     #[cfg(target_os = "macos")]
@@ -2036,7 +2036,7 @@ fn run(rx: Receiver<Msg>) {
         s.notify(text);
     }
     let th = crate::theme::resolve(&s.loaded);
-    // Opened without a daemon (`rustshot settings`): the file's UI size.
+    // Opened without a daemon (`clipit settings`): the file's UI size.
     // In the daemon an overlay may have set it and still have the write
     // pending, so the file is older: `init` leaves a set size alone.
     if !s.stale {
@@ -2045,7 +2045,7 @@ fn run(rx: Receiver<Msg>) {
     let mut w = Window::new(s, th, rx);
     let spec = WindowSpec { title: tr!("settings.window_title").into(), w: W, h: win_h(), resizable: false, min: (W, win_h()), controls: wind::Controls::MinClose };
     if let Err(e) = wind::run_window(spec, &mut w) {
-        eprintln!("rustshot: settings window: {e:#}");
+        eprintln!("clipit: settings window: {e:#}");
     }
     let mut open = lock(&OPEN);
     let mut late = false;
@@ -2167,7 +2167,7 @@ impl Window {
             Act::OpenDefaultApps => {
                 std::thread::spawn(|| {
                     if let Err(e) = crate::screenclip_win::open_default_apps() {
-                        eprintln!("rustshot: opening Default apps: {e}");
+                        eprintln!("clipit: opening Default apps: {e}");
                         if let Some(tx) = lock(&OPEN).as_ref() {
                             let _ = tx.send(Msg::DefaultAppsFailed(crate::screenclip_win::open_failed_text(&e)));
                         }
@@ -2184,13 +2184,13 @@ impl Window {
         self.report_focus();
     }
 
-    /// End-to-end tests: `RUSTSHOT_TEST_FOCUS_FILE` gets the focused
+    /// End-to-end tests: `CLIPIT_TEST_FOCUS_FILE` gets the focused
     /// control's id ([`crate::ui::id_of`] its name, decimal; `none`) after
     /// every render, so a test can Tab to a control by name instead of
     /// counting the rows before it.
     fn report_focus(&mut self) {
         static PATH: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
-        let Some(path) = PATH.get_or_init(|| std::env::var_os("RUSTSHOT_TEST_FOCUS_FILE").map(PathBuf::from)) else { return };
+        let Some(path) = PATH.get_or_init(|| std::env::var_os("CLIPIT_TEST_FOCUS_FILE").map(PathBuf::from)) else { return };
         let now = self.focus.focused_id().map_or_else(|| "none".to_string(), |id| id.to_string());
         if self.reported.as_deref() != Some(now.as_str()) {
             // A temporary file renamed over the old one: a reader never
@@ -2412,11 +2412,7 @@ impl Driver for Window {
         if self.canvas.width() == 0 || self.closing {
             return None;
         }
-        if self.out.dimensions() != self.canvas.dimensions() {
-            self.out = PixBuf::new(self.canvas.width(), self.canvas.height());
-        }
-        self.out.as_raw_mut().copy_from_slice(self.canvas.as_raw());
-        Some(&mut self.out)
+        Some(wind::cached_frame(&mut self.canvas, &mut self.out))
     }
 
     fn cursor(&self) -> Cursor {

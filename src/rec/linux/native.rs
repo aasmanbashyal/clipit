@@ -1,4 +1,4 @@
-//! MP4 without ffmpeg: OpenH264 pictures and Opus sound in Rustshot's own
+//! MP4 without ffmpeg: OpenH264 pictures and Opus sound in Clipit's own
 //! muxer ([`crate::rec::mp4`]), written to the `.part` as they come.
 //!
 //! Frames keep their session timestamps (the MP4 has variable frame
@@ -96,7 +96,7 @@ mod imp {
             let opus = match opus.map(OpusEnc::new).transpose() {
                 Ok(o) => o,
                 Err(e) => {
-                    eprintln!("rustshot: {e:#}; recording without sound");
+                    eprintln!("clipit: {e:#}; recording without sound");
                     None
                 }
             };

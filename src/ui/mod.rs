@@ -271,7 +271,7 @@ impl Clipboard for SystemClipboard {
 
     fn set(&mut self, text: &str) {
         if let Err(e) = crate::export::copy_text_to_clipboard(text) {
-            eprintln!("rustshot: clipboard: {e:#}");
+            eprintln!("clipit: clipboard: {e:#}");
         }
     }
 }
@@ -840,24 +840,12 @@ pub mod preview {
     pub const LANGS: &[&str] = &["en", "qps", "qps-rtl"];
 
     /// The fit tests' languages: [`LANGS`], then the real catalogs named
-    /// in `RUSTSHOT_FIT_LANGS` (`de,fi,ar`: the source tree's
-    /// `lang/<tag>.txt`; see docs/translating.md).
+    /// in `CLIPIT_FIT_LANGS` (`de,fi,ar`: the source tree's
+    /// `assets/lang/<tag>.txt`; see docs/translating.md).
     pub fn langs() -> Vec<&'static str> {
         let mut v = LANGS.to_vec();
         v.extend(crate::i18n::fit_langs());
         v
-    }
-
-    /// The Microsoft Store screenshots' languages: English, then the
-    /// catalogs `RUSTSHOT_FIT_LANGS` names (`all`: every `lang/*.txt`).
-    pub fn store_langs() -> Vec<&'static str> {
-        std::iter::once("en").chain(crate::i18n::fit_langs()).collect()
-    }
-
-    /// Write `img` as `<lang>/<name>` under `RUSTSHOT_PREVIEW_DIR` (the
-    /// Store screenshots, one folder per language; no-op when unset).
-    pub fn save_lang(lang: &str, name: &str, img: &PixBuf) {
-        save(&format!("{lang}/{name}"), img);
     }
 
     /// Note problems in the frames drawn on this thread from now on, in a
@@ -907,9 +895,9 @@ pub mod preview {
         img
     }
 
-    /// Write `img` as `name` under `RUSTSHOT_PREVIEW_DIR` (no-op when unset).
+    /// Write `img` as `name` under `CLIPIT_PREVIEW_DIR` (no-op when unset).
     pub fn save(name: &str, img: &PixBuf) {
-        let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
+        let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") else { return };
         let dir = std::path::PathBuf::from(dir);
         let path = dir.join(name);
         std::fs::create_dir_all(path.parent().unwrap_or(&dir)).unwrap();

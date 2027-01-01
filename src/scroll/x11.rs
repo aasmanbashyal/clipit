@@ -5,7 +5,7 @@
 //! still there with the same top-level window under it: the user moving
 //! the pointer away (or another window coming over) ends the run, keeping
 //! what was stitched, and never scrolls something else. The pointer goes
-//! back where it was at the end unless the user has moved it. Rustshot's
+//! back where it was at the end unless the user has moved it. Clipit's
 //! own windows are never the target.
 //! Wayland has no way for one app to scroll another's window: not
 //! offered there.
@@ -196,7 +196,7 @@ impl XWheel {
             if target == 0 {
                 bail!(text::NO_TARGET);
             }
-            // Never one of Rustshot's own windows (an overlay not yet gone).
+            // Never one of Clipit's own windows (an overlay not yet gone).
             if !own && pid_of(dpy.0, target) == Some(std::process::id()) {
                 bail!(text::NO_TARGET);
             }

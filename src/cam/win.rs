@@ -113,7 +113,7 @@ pub fn list() -> Vec<CamDevice> {
     let Ok(api) = api() else { return Vec::new() };
     in_mta(|| {
         let devs = devices(api).unwrap_or_else(|e| {
-            eprintln!("rustshot: cannot list cameras: {e:#}");
+            eprintln!("clipit: cannot list cameras: {e:#}");
             Vec::new()
         });
         devs.iter()
@@ -276,7 +276,7 @@ impl WinCam {
         if !matches!(px.mode.fmt, Fmt::Nv12 | Fmt::Yuy2) {
             bail!(super::NO_FORMAT);
         }
-        eprintln!("rustshot: camera mode changed to {:?}", px.mode);
+        eprintln!("clipit: camera mode changed to {:?}", px.mode);
         self.px = px;
         Ok(())
     }
@@ -290,7 +290,7 @@ impl WinCam {
         let Some(l) = super::layout(mode.fmt, w, h, coded_h, stride, data.len()) else {
             self.drops += 1;
             if self.drops == 1 || self.drops.is_multiple_of(100) {
-                eprintln!("rustshot: camera picture dropped ({} bytes, {w}x{h} at pitch {stride}); {} so far", data.len(), self.drops);
+                eprintln!("clipit: camera picture dropped ({} bytes, {w}x{h} at pitch {stride}); {} so far", data.len(), self.drops);
             }
             return false;
         };

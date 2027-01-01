@@ -748,7 +748,7 @@ fn crosshair_leaves_the_pointers_pixel_in_sight() {
 
 // ---- preview PNGs -------------------------------------------------------------
 
-/// `RUSTSHOT_PREVIEW_DIR=<dir> cargo test assist_previews`: the round and
+/// `CLIPIT_PREVIEW_DIR=<dir> cargo test assist_previews`: the round and
 /// square magnifier, the ring and the hint card, dark and light.
 #[test]
 fn assist_previews() {
@@ -794,7 +794,7 @@ fn assist_previews() {
             }
         }
         shots.push((format!("assist_cross_center_{name}.png"), z));
-        if let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") {
+        if let Some(dir) = std::env::var_os("CLIPIT_PREVIEW_DIR") {
             let dir = std::path::PathBuf::from(dir);
             std::fs::create_dir_all(&dir).unwrap();
             for (n, f) in shots {
@@ -1135,12 +1135,12 @@ fn magnifier_moves_leave_nothing_behind() {
     }
 }
 
-/// `RUSTSHOT_MAG_CROPS=<dir> cargo test magnifier_crops`: the round loupe
+/// `CLIPIT_MAG_CROPS=<dir> cargo test magnifier_crops`: the round loupe
 /// over a light page, light theme, at 100, 150 and 200 %, 4x nearest-neighbour
-/// (`RUSTSHOT_MAG_TAG` names them, "after" by default).
+/// (`CLIPIT_MAG_TAG` names them, "after" by default).
 #[test]
 fn magnifier_crops() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_MAG_CROPS") else { return };
+    let Some(dir) = std::env::var_os("CLIPIT_MAG_CROPS") else { return };
     let dir = std::path::PathBuf::from(dir);
     std::fs::create_dir_all(&dir).unwrap();
     for s in [1.0f32, 1.5, 2.0] {
@@ -1178,7 +1178,7 @@ fn magnifier_crops() {
                 z.as_raw_mut()[i..i + 4].copy_from_slice(&c);
             }
         }
-        let tag = std::env::var("RUSTSHOT_MAG_TAG").unwrap_or_else(|_| "after".into());
+        let tag = std::env::var("CLIPIT_MAG_TAG").unwrap_or_else(|_| "after".into());
         std::fs::write(dir.join(format!("mag_{tag}_{}pct_light_4x.png", (s * 100.0) as u32)), z.to_png().unwrap()).unwrap();
     }
 }

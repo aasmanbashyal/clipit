@@ -7,11 +7,11 @@ peeking at the exe: strings, panic locations (by the source path they
 point to), the rest "anon".
 
 Windows (keeps .cargo/config.toml's rustflags, which RUSTFLAGS would replace):
-  cargo rustc --release --bin rustshot -- -C link-arg=/MAP:<dir>\\rustshot.map
-  python tools/size-map.py <dir>\\rustshot.map <target>\\release\\rustshot.exe [top]
+  cargo rustc --release --bin clipit -- -C link-arg=/MAP:<dir>\\clipit.map
+  python tools/size-map.py <dir>\\clipit.map <target>\\release\\clipit.exe [top]
 Linux:
-  RUSTFLAGS="-C link-arg=-Wl,-Map=<dir>/rustshot.map" cargo build --release
-  python tools/size-map.py <dir>/rustshot.map - [top]
+  RUSTFLAGS="-C link-arg=-Wl,-Map=<dir>/clipit.map" cargo build --release
+  python tools/size-map.py <dir>/clipit.map - [top]
 ANON=1 lists the biggest unclassified anonymous rdata items.
 """
 import re, sys, struct, collections, os
@@ -81,7 +81,7 @@ def group(segs, lib):
     if not segs:
         return (lib or '?', '')
     c = segs[0]
-    if c in ('rustshot',) and len(segs) > 1:
+    if c in ('clipit',) and len(segs) > 1:
         mod = segs[1]
         if len(segs) > 2 and mod in ('cam', 'rec', 'editor', 'edit_ui', 'objects', 'ui', 'settings_ui', 'history', 'rec_ui', 'imgedit', 'ocr', 'share', 's3', 'keystore', 'uploads', 'dbus', 'sni', 'launcher', 'history_ui') and not segs[2][0].isupper() and segs[2] not in ('new',):
             mod += '::' + segs[2]
@@ -119,7 +119,7 @@ def guess_anon(data):
         return ('anon-src', m.group(1))
     m = re.search(r'src[\\/]([\w\\/]+)\.rs', t)
     if m:
-        return ('anon-src', 'rustshot::' + m.group(1).replace('\\', '/').split('/')[0])
+        return ('anon-src', 'clipit::' + m.group(1).replace('\\', '/').split('/')[0])
     return None
 
 

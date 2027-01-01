@@ -338,7 +338,7 @@ impl PcmFeed {
     fn warn(&self, e: String) {
         let mut p = self.problem.lock().unwrap_or_else(|e| e.into_inner());
         if p.is_none() {
-            eprintln!("rustshot: sound dropped: {e}");
+            eprintln!("clipit: sound dropped: {e}");
             *p = Some(e);
         }
     }
@@ -459,7 +459,7 @@ impl SampleSink {
         let sck_stop: unsafe extern "C" fn(*mut c_void, usize, *mut c_void, *mut c_void) = sck_stopped;
         let av_out: unsafe extern "C" fn(*mut c_void, usize, *mut c_void, Cf, *mut c_void) = av_output;
         let cls = objc::make_class(
-            c"RustshotSampleSink",
+            c"ClipitSampleSink",
             &[
                 c"SCStreamOutput",
                 c"SCStreamDelegate",
@@ -587,7 +587,7 @@ impl Capture {
             }
             let _: () = msg1(s, objc_sel(c"addInput:"), input);
             let _: () = msg1(s, objc_sel(c"addOutput:"), output.ptr());
-            let queue = objc::Queue::serial(c"rustshot.capture");
+            let queue = objc::Queue::serial(c"clipit.capture");
             let _: () = msg2(output.ptr(), objc_sel(c"setSampleBufferDelegate:queue:"), sink.ptr(), queue.ptr());
             let _: () = msg0(s, objc_sel(c"commitConfiguration"));
             let _: () = msg0(s, objc_sel(c"startRunning"));

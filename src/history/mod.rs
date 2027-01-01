@@ -1,7 +1,7 @@
 //! Capture history: every capture is kept (unless `history = false`) in
-//! `%LOCALAPPDATA%\rustshot-data\history\<yyyy-mm-dd>\<hhmmss>\` (Linux:
-//! `$XDG_DATA_HOME/rustshot/history`, macOS: `~/Library/Application
-//! Support/rustshot/history`) as
+//! `%LOCALAPPDATA%\clipit-data\history\<yyyy-mm-dd>\<hhmmss>\` (Linux:
+//! `$XDG_DATA_HOME/clipit/history`, macOS: `~/Library/Application
+//! Support/clipit/history`) as
 //!
 //! * `original.png`: the selection as captured, without annotations
 //!   (never changed afterwards, so a capture can always be edited again);
@@ -575,28 +575,14 @@ pub fn meta_from_json(s: &str) -> Result<Meta> {
 /// The history folder: always a local (never a roaming, synced) one;
 /// None when there is no such folder (then nothing is kept).
 pub fn find_root() -> Option<PathBuf> {
-    let get = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from).filter(|p| p.is_absolute());
-    #[cfg(windows)]
-    let base = get("LOCALAPPDATA").or_else(|| get("USERPROFILE").map(|h| h.join("AppData").join("Local")));
-    #[cfg(target_os = "macos")]
-    let base = get("HOME").map(|h| h.join("Library").join("Application Support"));
-    #[cfg(all(unix, not(target_os = "macos")))]
-    let base = get("XDG_DATA_HOME").or_else(|| get("HOME").map(|h| h.join(".local").join("share")));
-    base.map(|b| root_in(&b))
-}
-
-/// The history folder under the local data folder `base`. On Windows it
-/// is in `rustshot-data`, not `rustshot`: `%LOCALAPPDATA%\rustshot` is the
-/// installer's program folder.
-pub fn root_in(base: &Path) -> PathBuf {
-    let app = if cfg!(windows) { "rustshot-data" } else { "rustshot" };
-    base.join(app).join("history")
+    // Keep Clipit's retention policy separate from earlier installations.
+    crate::datadir::cache_dir().map(|p| p.join("history"))
 }
 
 /// The history folder the windows show ([`find_root`]; without one, an
 /// empty folder in the temporary directory, where nothing is recorded).
 pub fn default_root() -> PathBuf {
-    find_root().unwrap_or_else(|| std::env::temp_dir().join("rustshot").join("history"))
+    find_root().unwrap_or_else(|| std::env::temp_dir().join("clipit").join("history"))
 }
 
 /// The history folder.
@@ -1127,7 +1113,7 @@ pub fn render(original: &PixBuf, objects: &[Obj], crop: Option<crate::objects::F
 
 /// The saved files of `entries` that are still there: how many, their
 /// bytes, and the folder most of them are in (for "Also delete saved
-/// files (1.2 GB in ~/Pictures/rustshot)").
+/// files (1.2 GB in ~/Pictures/clipit)").
 pub fn saved_files(entries: &[Entry]) -> (usize, u64, Option<PathBuf>) {
     let mut n = 0;
     let mut bytes = 0;
@@ -1154,7 +1140,7 @@ pub fn saved_files(entries: &[Entry]) -> (usize, u64, Option<PathBuf>) {
     (n, bytes, dirs.into_iter().next().map(|d| d.0))
 }
 
-/// One line of `rustshot history --list`, tab-separated: when it was
+/// One line of `clipit history --list`, tab-separated: when it was
 /// captured, the kind (screenshot, mp4, gif), the size in px, the bytes
 /// and its file (where it was saved, a recording's file, else its
 /// `original.png`).
@@ -1178,7 +1164,7 @@ pub fn list_line(e: &Entry) -> String {
     )
 }
 
-/// `p` with the home folder as `~` ("~/Pictures/rustshot").
+/// `p` with the home folder as `~` ("~/Pictures/clipit").
 pub fn tilde(p: &Path) -> String {
     #[cfg(windows)]
     let home = std::env::var_os("USERPROFILE");
@@ -1223,7 +1209,7 @@ fn send(job: Job) {
     let mut w = lock(&WORKER);
     let tx = w.get_or_insert_with(|| {
         let (tx, rx) = crate::chan::channel();
-        std::thread::Builder::new().name("rustshot-history".into()).spawn(move || run(rx)).expect("history thread");
+        std::thread::Builder::new().name("clipit-history".into()).spawn(move || run(rx)).expect("history thread");
         tx
     });
     // The thread never ends while we hold its sender (a panic aborts).
@@ -1248,7 +1234,7 @@ fn run(rx: Receiver<Job>) {
             Job::Shot { root, id, dir, shot, days, max } => {
                 let st = Store::new(root);
                 if let Err(e) = st.write_shot(&dir, &shot.original, &shot.objects, shot.png.as_deref().map(Vec::as_slice), &shot.meta) {
-                    eprintln!("rustshot: history: {e:#}");
+                    eprintln!("clipit: history: {e:#}");
                     let _ = std::fs::remove_dir_all(&dir);
                 }
                 lock(&WRITING).retain(|w| *w != id);
@@ -1258,7 +1244,7 @@ fn run(rx: Receiver<Job>) {
             Job::Recording { root, id, dir, poster, meta, days, max } => {
                 let st = Store::new(root);
                 if let Err(e) = st.write_recording(&dir, poster.as_ref(), &meta) {
-                    eprintln!("rustshot: history: {e:#}");
+                    eprintln!("clipit: history: {e:#}");
                     let _ = std::fs::remove_dir_all(&dir);
                 }
                 lock(&WRITING).retain(|w| *w != id);
@@ -1305,7 +1291,7 @@ pub fn record(cfg: &crate::config::Config, root: &Path, shot: ShotRec) -> Option
         return None;
     }
     let st = Store::new(root);
-    let (id, dir) = st.reserve(shot.meta.captured).map_err(|e| eprintln!("rustshot: history: {e:#}")).ok()?;
+    let (id, dir) = st.reserve(shot.meta.captured).map_err(|e| eprintln!("clipit: history: {e:#}")).ok()?;
     lock(&WRITING).push(id.clone());
     let (days, max) = limits(cfg);
     send(Job::Shot { root: root.to_path_buf(), id: id.clone(), dir, shot: Box::new(shot), days, max });
@@ -1319,7 +1305,7 @@ pub fn record_recording(cfg: &crate::config::Config, root: &Path, poster: Option
         return None;
     }
     let st = Store::new(root);
-    let (id, dir) = st.reserve(meta.captured).map_err(|e| eprintln!("rustshot: history: {e:#}")).ok()?;
+    let (id, dir) = st.reserve(meta.captured).map_err(|e| eprintln!("clipit: history: {e:#}")).ok()?;
     lock(&WRITING).push(id.clone());
     let (days, max) = limits(cfg);
     send(Job::Recording { root: root.to_path_buf(), id: id.clone(), dir, poster, meta: Box::new(meta), days, max });
@@ -1348,7 +1334,7 @@ pub fn keep_pruned(root: &Path, cfg: &crate::config::Config) {
         send(Job::Prune { root: root.to_path_buf(), days, max });
     }
     PRUNER.call_once(|| {
-        let _ = std::thread::Builder::new().name("rustshot-history-prune".into()).spawn(|| loop {
+        let _ = std::thread::Builder::new().name("clipit-history-prune".into()).spawn(|| loop {
             std::thread::sleep(PRUNE_EVERY);
             if let Some((root, days, max)) = lock(&LIMITS).clone() {
                 send(Job::Prune { root, days, max });

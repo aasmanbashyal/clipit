@@ -120,7 +120,7 @@ fn layout_fits_the_window() {
     assert!((x_of(&l, ms(10_000), ms(5_000)) - (l.strip.x + l.strip.w / 2.0)).abs() < 0.01);
 }
 
-/// The window drawn (dark and light, previews under RUSTSHOT_PREVIEW_DIR):
+/// The window drawn (dark and light, previews under CLIPIT_PREVIEW_DIR):
 /// the buttons are there, Save trimmed only does something once trimmed.
 #[cfg(not(target_os = "macos"))]
 #[test]
@@ -255,7 +255,7 @@ fn right_to_left_mirrors_the_window_not_its_media() {
 
 #[test]
 fn applying_a_choice() {
-    let dir = std::env::temp_dir().join(format!("rustshot-trim-apply-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-trim-apply-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("rec.gif");
     let mut enc = crate::rec::gif::GifEncoder::new(std::io::Cursor::new(Vec::new()), 20, 20, 10).unwrap();

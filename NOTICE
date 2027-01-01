@@ -1,3 +1,9 @@
+Clipit — modifications by Aasman Bashyal, 2027
+
+Clipit is based on Rustshot by PowerNapps (Denis Platonov).
+Changes include the Clipit name and icon, multi-display capture, editor
+tools, event handling, rendering and export performance.
+
 Rustshot — Copyright 2026 PowerNapps
 
 This product includes software developed at PowerNapps

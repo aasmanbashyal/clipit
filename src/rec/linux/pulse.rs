@@ -142,7 +142,7 @@ mod imp {
             let s = unsafe {
                 (api.new)(
                     std::ptr::null(),
-                    c"Rustshot".as_ptr(),
+                    c"Clipit".as_ptr(),
                     PA_STREAM_RECORD,
                     dev.as_ptr(),
                     c"Recording".as_ptr(),
@@ -169,7 +169,7 @@ mod imp {
                         // SAFETY: `buf` has READ_BYTES bytes; the stream is live.
                         if unsafe { (api.read)(stream.0, buf.as_mut_ptr().cast(), buf.len(), &mut e) } < 0 {
                             let msg = format!("PulseAudio source {name} stopped: {}", api.error(e));
-                            eprintln!("rustshot: {msg}; the rest of the recording has no sound from it");
+                            eprintln!("clipit: {msg}; the rest of the recording has no sound from it");
                             *lock(&ended) = Some(msg);
                             break;
                         }
@@ -290,7 +290,7 @@ mod imp {
                 if r.is_finished() {
                     let _ = r.join();
                 } else {
-                    eprintln!("rustshot: PulseAudio source {} did not stop in time; left to end", self.name);
+                    eprintln!("clipit: PulseAudio source {} did not stop in time; left to end", self.name);
                 }
             }
         }

@@ -362,7 +362,7 @@ fn run(ep: Endpoint, ready: Ready, ring: &Ring, stop: &AtomicBool) {
         std::thread::sleep(POLL);
         if let Err(e) = drain(&s, &qpc, ring, &mut raw, &mut buf) {
             // Device unplugged or changed: the source goes quiet (silence).
-            eprintln!("rustshot: audio capture stopped: {e}");
+            eprintln!("clipit: audio capture stopped: {e}");
             break;
         }
     }

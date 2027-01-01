@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-pub const LABEL: &str = "io.github.nappsllc.rustshot";
+pub const LABEL: &str = "io.github.aasmanbashyal.clipit";
 
 /// Windows Run-key value data: `"<exe>" daemon` (`daemon --force` for a
 /// forced daemon: it runs with the tray icon off too).
@@ -71,7 +71,7 @@ pub fn autostart_desktop(exe: &Path) -> String {
         p
     };
     format!(
-        "[Desktop Entry]\nType=Application\nName=Rustshot\nComment=Screenshots, editing and video capture\n\
+        "[Desktop Entry]\nType=Application\nName=Clipit\nComment=Screenshots, editing and video capture\n\
 Exec={exec} daemon\nIcon={LABEL}\nTerminal=false\nX-GNOME-Autostart-enabled=true\n"
     )
 }
@@ -118,7 +118,7 @@ impl Status {
         }
     }
 
-    /// Rustshot starts at login.
+    /// Clipit starts at login.
     pub fn on(self) -> bool {
         matches!(self, Status::On | Status::OnByPolicy)
     }
@@ -173,7 +173,7 @@ pub fn status() -> Option<Status> {
         return Some(match crate::package_win::startup_state() {
             Ok(s) => Status::from_task_state(s),
             Err(e) => {
-                eprintln!("rustshot: could not read the startup task: {e}");
+                eprintln!("clipit: could not read the startup task: {e}");
                 Status::Off
             }
         });
@@ -205,7 +205,7 @@ mod imp {
     use windows::Win32::System::Registry::*;
     use windows::core::{HSTRING, PCWSTR, w};
 
-    const VALUE: &str = "rustshot";
+    const VALUE: &str = "clipit";
     const SUBKEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
 
     pub fn is_enabled() -> bool {
@@ -267,8 +267,8 @@ mod imp {
 
         #[test]
         fn toggle_temp_value() {
-            let name = format!("rustshot-test-{}", std::process::id());
-            let exe = Path::new("C:\\Program Files\\rustshot\\rustshot.exe");
+            let name = format!("clipit-test-{}", std::process::id());
+            let exe = Path::new("C:\\Program Files\\clipit\\clipit.exe");
             assert!(!is_enabled_named(&name));
             set_named(&name, true, exe).unwrap();
             assert!(is_enabled_named(&name));
@@ -342,33 +342,33 @@ mod tests {
         assert_eq!(outcome(false, Status::Off), Ok(()));
         assert_eq!(outcome(false, Status::OffByUser), Ok(()));
         assert_eq!(outcome(false, Status::OnByPolicy), Err(Refusal::Policy));
-        assert_eq!(BY_USER_STEPS.get(), "Start at login is turned off in Windows. To turn it on, open Settings > Apps > Startup (or Task Manager > Startup apps) and turn on Rustshot.");
+        assert_eq!(BY_USER_STEPS.get(), "Start at login is turned off in Windows. To turn it on, open Settings > Apps > Startup (or Task Manager > Startup apps) and turn on Clipit.");
         assert_eq!(POLICY.get(), "Set by your organization");
     }
 
     #[test]
     fn run_command_quotes_exe() {
-        assert_eq!(run_command(Path::new("C:\\a b\\rustshot.exe"), false), "\"C:\\a b\\rustshot.exe\" daemon");
+        assert_eq!(run_command(Path::new("C:\\a b\\clipit.exe"), false), "\"C:\\a b\\clipit.exe\" daemon");
         assert_eq!(run_command(Path::new("C:\\r.exe"), true), "\"C:\\r.exe\" daemon --force");
         assert!(wants_force("\"C:\\r.exe\" daemon --force") && !wants_force("\"C:\\r.exe\" daemon"));
     }
 
     #[test]
     fn plist_contents() {
-        let p = launch_agent_plist(Path::new("/Applications/rust & shot.app/Contents/MacOS/rustshot"));
-        assert!(p.contains("<string>io.github.nappsllc.rustshot</string>"));
-        assert!(p.contains("<string>/Applications/rust &amp; shot.app/Contents/MacOS/rustshot</string>"));
+        let p = launch_agent_plist(Path::new("/Applications/rust & shot.app/Contents/MacOS/clipit"));
+        assert!(p.contains("<string>io.github.aasmanbashyal.clipit</string>"));
+        assert!(p.contains("<string>/Applications/rust &amp; shot.app/Contents/MacOS/clipit</string>"));
         assert!(p.contains("<string>daemon</string>"));
         assert!(p.contains("<key>RunAtLoad</key>\n\t<true/>"));
     }
 
     #[test]
     fn desktop_contents() {
-        let d = autostart_desktop(Path::new("/usr/bin/rustshot"));
-        assert!(d.contains("Exec=/usr/bin/rustshot daemon\n"));
+        let d = autostart_desktop(Path::new("/usr/bin/clipit"));
+        assert!(d.contains("Exec=/usr/bin/clipit daemon\n"));
         assert!(d.starts_with("[Desktop Entry]\n"));
-        let q = autostart_desktop(Path::new("/opt/my apps/rustshot"));
-        assert!(q.contains("Exec=\"/opt/my apps/rustshot\" daemon\n"));
+        let q = autostart_desktop(Path::new("/opt/my apps/clipit"));
+        assert!(q.contains("Exec=\"/opt/my apps/clipit\" daemon\n"));
         let t = autostart_desktop(Path::new("/o p/100%/a\\b"));
         assert!(t.contains("Exec=\"/o p/100%%/a\\\\\\\\b\" daemon\n"), "{t}");
     }
@@ -377,15 +377,15 @@ mod tests {
     fn file_locations() {
         assert_eq!(
             autostart_file(Some("/Users/a"), None, true),
-            Some(PathBuf::from("/Users/a/Library/LaunchAgents/io.github.nappsllc.rustshot.plist"))
+            Some(PathBuf::from("/Users/a/Library/LaunchAgents/io.github.aasmanbashyal.clipit.plist"))
         );
         assert_eq!(
             autostart_file(Some("/home/a"), Some("/cfg"), false),
-            Some(PathBuf::from("/cfg/autostart/io.github.nappsllc.rustshot.desktop"))
+            Some(PathBuf::from("/cfg/autostart/io.github.aasmanbashyal.clipit.desktop"))
         );
         assert_eq!(
             autostart_file(Some("/home/a"), Some(""), false),
-            Some(PathBuf::from("/home/a/.config/autostart/io.github.nappsllc.rustshot.desktop"))
+            Some(PathBuf::from("/home/a/.config/autostart/io.github.aasmanbashyal.clipit.desktop"))
         );
         assert_eq!(autostart_file(None, None, false), None);
     }

@@ -1,5 +1,5 @@
 // Bakes the UI font (Inter subset) into static tables, and embeds the app
-// icon (resource ID 1) and version info into rustshot.exe. The icon is
+// icon (resource ID 1) and version info into clipit.exe. The icon is
 // Windows MSVC targets only and never fails the build (a missing rc.exe
 // just means no icon). The font outlines are DEFLATE-compressed here with
 // the crate's own compressor and inflated on first use. The data files the
@@ -19,9 +19,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-changed=src/deflate.rs");
     println!("cargo:rerun-if-changed=src/sha256.rs");
-    println!("cargo:rerun-if-changed=lang");
-    lang_manifest();
-    println!("cargo:rerun-if-changed=packaging/icons/rustshot.ico");
+    println!("cargo:rerun-if-changed=packaging/icons/clipit.ico");
     println!("cargo:rerun-if-env-changed=RC");
     bake_font();
     pack_i18n();
@@ -32,7 +30,7 @@ fn main() {
         return;
     }
     if let Err(e) = embed() {
-        println!("cargo:warning=rustshot: not embedding icon/version info: {e}");
+        println!("cargo:warning=clipit: not embedding icon/version info: {e}");
     }
 }
 
@@ -40,7 +38,7 @@ fn embed() -> Result<(), String> {
     let rc = find_rc().ok_or("rc.exe not found (Windows SDK)")?;
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").map_err(|e| e.to_string())?);
     let out_dir = PathBuf::from(env::var("OUT_DIR").map_err(|e| e.to_string())?);
-    let ico = manifest.join("packaging").join("icons").join("rustshot.ico");
+    let ico = manifest.join("packaging").join("icons").join("clipit.ico");
     if !ico.exists() {
         return Err(format!("{} missing", ico.display()));
     }
@@ -66,11 +64,11 @@ BEGIN
   BEGIN
     BLOCK "040904B0"
     BEGIN
-      VALUE "FileDescription", "Rustshot (local build)"
+      VALUE "FileDescription", "Clipit (local build)"
       VALUE "FileVersion", "{ver}"
-      VALUE "InternalName", "rustshot"
-      VALUE "OriginalFilename", "rustshot.exe"
-      VALUE "ProductName", "Rustshot"
+      VALUE "InternalName", "clipit"
+      VALUE "OriginalFilename", "clipit.exe"
+      VALUE "ProductName", "Clipit"
       VALUE "ProductVersion", "{ver}"
     END
   END
@@ -81,8 +79,8 @@ BEGIN
 END
 "#
     );
-    let rc_path = out_dir.join("rustshot.rc");
-    let res_path = out_dir.join("rustshot.res");
+    let rc_path = out_dir.join("clipit.rc");
+    let res_path = out_dir.join("clipit.res");
     fs::write(&rc_path, rc_src).map_err(|e| e.to_string())?;
     let out = Command::new(&rc)
         .args(["/nologo", "/fo"])
@@ -275,47 +273,7 @@ fn bake_font() {
     fs::write(out_dir.join("font_baked.rs"), out).expect("write font_baked.rs");
 }
 
-/// `lang/<tag>.txt` (a missing or empty folder: none), each as the release
-/// asset `lang-<tag>.txt` with its size and SHA-256 (the release workflow
-/// publishes the same files under the same names), sorted by tag.
-fn lang_manifest() {
-    let mut langs: Vec<(String, u64, String)> = Vec::new();
-    if let Ok(rd) = fs::read_dir("lang") {
-        for e in rd.flatten() {
-            let name = e.file_name().to_string_lossy().into_owned();
-            let Some(tag) = name.strip_suffix(".txt") else { continue };
-            // A plain tag (`de`, `pt-BR`, `zh-Hans`): other files are not languages.
-            if tag.is_empty() || tag.len() > 16 || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
-                continue;
-            }
-            let bytes = fs::read(e.path()).expect("read a language file");
-            langs.push((tag.to_string(), bytes.len() as u64, sha256::hex(&sha256::digest(&bytes))));
-        }
-    }
-    langs.sort();
-    let mut out = String::from("/// The language files of this version (build.rs: `lang/*.txt`).
-pub static LANGS: &[DataFile] = &[
-");
-    for (tag, size, hex) in &langs {
-        out += &format!("    DataFile {{ asset: \"lang-{tag}.txt\", rel: \"lang/{tag}.txt\", size: {size}, sha256: \"{hex}\", strict: false }},
-");
-    }
-    out += "];
-";
-    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    fs::write(out_dir.join("lang_manifest.rs"), out).expect("write lang_manifest.rs");
-}
-
-/// The plural categories (CLDR), in the order a plural entry stores them.
 const PLURAL_FORMS: [&str; 6] = ["zero", "one", "two", "few", "many", "other"];
-
-/// One catalog file: its `@` metadata and `key = value` entries (plural
-/// forms as `key[one]`: (key, form, value, line)), in file order.
-struct Catalog {
-    code: String,
-    meta: std::collections::BTreeMap<String, String>,
-    entries: Vec<(String, Option<usize>, String, usize)>,
-}
 
 /// `\n`, `\t`, `\\` and `\s` (a space, for an edge the trim would eat).
 fn unescape(v: &str, at: &str) -> String {
@@ -337,12 +295,10 @@ fn unescape(v: &str, at: &str) -> String {
     out
 }
 
-fn read_catalog(path: &Path) -> Catalog {
-    let stem = path.file_stem().unwrap().to_string_lossy().into_owned();
-    let code = stem.split('.').next().unwrap_or_default().to_string();
+/// English entries, including any en.<part>.txt files.
+fn read_english(path: &Path) -> Vec<(String, Option<usize>, String, usize)> {
     let text = fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-    let mut cat = Catalog { code, meta: Default::default(), entries: Vec::new() };
-    let mut seen = std::collections::HashSet::new();
+    let mut entries = Vec::new();
     for (n, line) in text.lines().enumerate() {
         let at = format!("{}:{}", path.display(), n + 1);
         let line = line.trim_start_matches('\u{feff}').trim();
@@ -355,8 +311,7 @@ fn read_catalog(path: &Path) -> Catalog {
         if let Some(c) = v.chars().find(|&c| c.is_control() && c != '\n' && c != '\t') {
             panic!("{at}: control character U+{:04X} in a value", c as u32);
         }
-        if let Some(m) = k.strip_prefix('@') {
-            cat.meta.insert(m.to_string(), v);
+        if k.starts_with('@') {
             continue;
         }
         let (base, form) = match k.split_once('[') {
@@ -371,10 +326,9 @@ fn read_catalog(path: &Path) -> Catalog {
             !base.is_empty() && base.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b"._-".contains(&b)),
             "{at}: bad key {base:?} (a-z 0-9 . _ -)"
         );
-        assert!(seen.insert(k.to_string()), "{at}: duplicate key {k}");
-        cat.entries.push((base.to_string(), form, v, n + 1));
+        entries.push((base.to_string(), form, v, n + 1));
     }
-    cat
+    entries
 }
 
 /// The `{name}` placeholders of `s`, sorted.
@@ -396,19 +350,22 @@ fn placeholders(s: &str) -> Vec<String> {
     v
 }
 
-/// The languages of `lang/<tag>.txt` other than English: (tag, its own
-/// name, right to left), read leniently from each file's `@name` / `@dir`
-/// (a translation file never breaks the build; the app checks it when it
-/// loads it).
-fn available_languages(all: &[PathBuf]) -> Vec<(String, String, bool)> {
-    let mut v = Vec::new();
-    for p in all {
-        let Some(tag) = p.file_stem().and_then(|s| s.to_str()) else { continue };
-        let ok = !tag.is_empty() && tag.len() <= 16 && tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-');
-        if !ok || tag.split('.').next() == Some("en") {
+/// Build the language picker and download manifest together. Read every
+/// optional pack once and hash its original bytes, including line endings.
+fn translations(files: &[PathBuf], out_dir: &Path) -> Vec<(String, String, bool)> {
+    use std::fmt::Write;
+    let mut available = Vec::new();
+    let mut manifest = String::from("pub static LANGS: &[DataFile] = &[\n");
+    for path in files {
+        let Some(tag) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+        if tag == "en" || tag.is_empty() || tag.len() > 16 || !tag.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') {
             continue;
         }
-        let text = String::from_utf8_lossy(&fs::read(p).unwrap_or_default()).into_owned();
+        let bytes = fs::read(path).expect("read a language file");
+        let size = bytes.len();
+        let hex = sha256::hex(&sha256::digest(&bytes));
+        writeln!(manifest, r#"    DataFile {{ asset: "lang-{tag}.txt", rel: "lang/{tag}.txt", size: {size}, sha256: "{hex}", strict: false }},"#).unwrap();
+        let text = String::from_utf8_lossy(&bytes);
         let meta = |m: &str| {
             text.lines().find_map(|l| {
                 let (k, v) = l.trim_start_matches('\u{feff}').split_once('=')?;
@@ -417,13 +374,15 @@ fn available_languages(all: &[PathBuf]) -> Vec<(String, String, bool)> {
         };
         let name = meta("@name").filter(|n| !n.is_empty()).unwrap_or_else(|| tag.to_string());
         let rtl = meta("@dir").is_some_and(|d| d.eq_ignore_ascii_case("rtl"));
-        v.push((tag.to_string(), name, rtl));
+        available.push((tag.to_string(), name, rtl));
     }
-    v.sort_by_key(|a| a.0.to_ascii_lowercase());
-    v
+    manifest.push_str("];\n");
+    fs::write(out_dir.join("lang_manifest.rs"), manifest).expect("write lang_manifest.rs");
+    available.sort_by_key(|a| a.0.to_ascii_lowercase());
+    available
 }
 
-/// Pack the English catalog (`lang/en.txt`, and `en.<part>.txt` beside it)
+/// Pack the English catalog (`assets/lang/en.txt`, and `en.<part>.txt` beside it)
 /// into `$OUT_DIR/i18n_table.rs` (the sorted keys, their placeholders,
 /// which are plural; the other languages' tags and names) and
 /// `$OUT_DIR/i18n.bin` (the values in key order, NUL-terminated, a plural
@@ -433,57 +392,29 @@ fn available_languages(all: &[PathBuf]) -> Vec<(String, String, bool)> {
 fn pack_i18n() {
     use std::collections::BTreeMap;
     use std::fmt::Write as _;
-    println!("cargo:rerun-if-changed=lang");
-    let mut all: Vec<PathBuf> = fs::read_dir("lang")
-        .expect("read lang/")
-        .flatten()
-        .map(|e| e.path())
+    println!("cargo:rerun-if-changed=assets/lang");
+    let mut files: Vec<_> = fs::read_dir("assets/lang").expect("read assets/lang/")
+        .map(|e| e.expect("language file").path())
         .filter(|p| p.extension().is_some_and(|x| x == "txt"))
         .collect();
-    all.sort();
-    // Every catalog (not only English's): a file added or changed lists
-    // its language again (the directory itself covers one removed).
-    for f in &all {
-        println!("cargo:rerun-if-changed={}", f.display());
-    }
-    let others = available_languages(&all);
-    let mut files: Vec<PathBuf> =
-        all.iter().filter(|p| p.file_stem().and_then(|s| s.to_str()).and_then(|s| s.split('.').next()) == Some("en")).cloned().collect();
     files.sort();
-    for f in &files {
-        println!("cargo:rerun-if-changed={}", f.display());
-    }
-    // `<lang>.<part>.txt` is more of `<lang>.txt`.
-    let mut cats: Vec<Catalog> = Vec::new();
-    for c in files.iter().map(|p| read_catalog(p)) {
-        match cats.iter_mut().find(|o| o.code == c.code) {
-            Some(o) => {
-                for e in c.entries {
-                    let dup = o.entries.iter().any(|x| x.0 == e.0 && x.1 == e.1);
-                    assert!(!dup, "lang/{}*.txt: duplicate key {}", c.code, e.0);
-                    o.entries.push(e);
-                }
-                o.meta.extend(c.meta);
-            }
-            None => cats.push(c),
-        }
-    }
-    // Only English is embedded (the source and the fallback); every other
-    // language is a file the app loads at run time (`src/i18n/files.rs`).
-    let en_i = cats.iter().position(|c| c.code == "en").expect("lang/en.txt");
-    let en = cats.remove(en_i);
-    cats = vec![en];
-    // Each English key's forms (a plain entry in slot 5, "other").
+    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    let others = translations(&files, &out_dir);
+    // A plain key uses slot 5. Plurals store all six forms.
     let mut keys: BTreeMap<String, [Option<String>; 6]> = BTreeMap::new();
     let mut plural: BTreeMap<String, bool> = BTreeMap::new();
-    for (k, form, v, line) in &cats[0].entries {
-        if let Some(&p) = plural.get(k) {
-            assert_eq!(p, form.is_some(), "lang/en.txt:{line}: {k} is both plain and plural");
+    for path in files.iter().filter(|p| p.file_name().is_some_and(|s| s.as_encoded_bytes().starts_with(b"en."))) {
+        for (k, form, v, line) in read_english(path) {
+            let at = || format!("{}:{line}", path.display());
+            if let Some(p) = plural.insert(k.clone(), form.is_some()) {
+                assert_eq!(p, form.is_some(), "{}: {k} is both plain and plural", at());
+            }
+            assert!(!v.is_empty(), "{}: empty value for {k}", at());
+            let slot = &mut keys.entry(k.clone()).or_default()[form.unwrap_or(5)];
+            assert!(slot.replace(v).is_none(), "{}: duplicate key {k}", at());
         }
-        plural.insert(k.clone(), form.is_some());
-        assert!(!v.is_empty(), "lang/en.txt:{line}: empty value for {k}");
-        keys.entry(k.clone()).or_default()[form.unwrap_or(5)] = Some(v.clone());
     }
+    assert!(!keys.is_empty(), "missing assets/lang/en.txt");
     for (k, f) in &keys {
         if plural[k] {
             assert!(f[1].is_some() && f[5].is_some(), "lang/en.txt: plural {k} needs [one] and [other]");
@@ -501,48 +432,29 @@ fn pack_i18n() {
         })
         .collect();
 
-    let mut blob: Vec<u8> = Vec::new();
-    let mut langs = String::new();
-    for cat in &cats {
-        let mut vals: BTreeMap<&str, [Option<&str>; 6]> = BTreeMap::new();
-        for (k, form, v, line) in &cat.entries {
-            let Some(&is_plural) = plural.get(k) else {
-                println!("cargo:warning=i18n/{}.txt:{line}: {k} is not an English key", cat.code);
-                continue;
-            };
-            if is_plural != form.is_some() {
-                println!("cargo:warning=i18n/{}.txt:{line}: {k} is plural in one file only", cat.code);
-                continue;
-            }
-            vals.entry(k).or_default()[form.unwrap_or(5)] = Some(v);
-        }
-        let mut raw: Vec<u8> = Vec::new();
-        for k in keys.keys() {
-            if let Some(f) = vals.get(k.as_str()) {
-                if plural[k] {
-                    let forms: Vec<&str> = f.iter().map(|v| v.unwrap_or("")).collect();
-                    raw.extend(forms.join("\u{1f}").bytes());
-                } else {
-                    raw.extend(f[5].unwrap_or("").bytes());
+    let mut raw = Vec::new();
+    for (k, forms) in &keys {
+        if plural[k] {
+            for (i, form) in forms.iter().enumerate() {
+                if i != 0 {
+                    raw.push(0x1f);
                 }
+                raw.extend(form.as_deref().unwrap_or_default().bytes());
             }
-            raw.push(0);
+        } else {
+            raw.extend(forms[5].as_ref().unwrap().bytes());
         }
-        // Then the key names (the run time reads files and dynamic keys
-        // by name; compressed here they cost a few KB, not an array).
-        for k in keys.keys() {
-            raw.extend(k.bytes());
-            raw.push(0);
-        }
-        let z = deflate::deflate(&raw, deflate::Effort::BEST);
-        writeln!(langs, "pub const EN_RAW_LEN: usize = {};", raw.len()).unwrap();
-        blob.extend(z);
+        raw.push(0);
     }
-    let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
-    fs::write(out_dir.join("i18n.bin"), &blob).expect("write i18n.bin");
+    // Store key names compressed too. Imported catalogs look them up by name.
+    for k in keys.keys() {
+        raw.extend(k.bytes());
+        raw.push(0);
+    }
+    fs::write(out_dir.join("i18n.bin"), deflate::deflate(&raw, deflate::Effort::BEST)).expect("write i18n.bin");
     let mut w = String::new();
-    writeln!(w, "// @generated by build.rs from lang/*.txt; do not edit.").unwrap();
-    writeln!(w, "/// The other languages of lang/: (tag, name in itself, right to left).").unwrap();
+    writeln!(w, "// @generated by build.rs from assets/lang/*.txt; do not edit.").unwrap();
+    writeln!(w, "/// The other languages of assets/lang/: (tag, name in itself, right to left).").unwrap();
     writeln!(w, "pub static AVAILABLE: [(&str, &str, bool); {}] = {others:?};", others.len()).unwrap();
     writeln!(w, "pub const N: usize = {};", names.len()).unwrap();
     writeln!(w, "/// The English keys, sorted (byte order).").unwrap();
@@ -553,7 +465,7 @@ fn pack_i18n() {
     let pl: Vec<bool> = keys.keys().map(|k| plural[k]).collect();
     writeln!(w, "/// Whether each key is a plural entry.").unwrap();
     writeln!(w, "pub const PLURAL: [bool; N] = {pl:?};").unwrap();
-    w.push_str(&langs);
+    writeln!(w, "pub const EN_RAW_LEN: usize = {};", raw.len()).unwrap();
     writeln!(w, "/// English, DEFLATE-compressed: each key's value in key order, NUL-terminated (plural forms joined by 0x1F).").unwrap();
     writeln!(w, r#"pub static EN_Z: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/i18n.bin"));"#).unwrap();
     fs::write(out_dir.join("i18n_table.rs"), w).expect("write i18n_table.rs");

@@ -1,4 +1,4 @@
-//! `RUSTSHOT_PERFLOG=<path>`: per-event timings of the capture overlay,
+//! `CLIPIT_PERFLOG=<path>`: per-event timings of the capture overlay,
 //! one line per paint appended to `<path>`. Off (one relaxed load per
 //! probe) when the variable is unset.
 //!
@@ -91,7 +91,7 @@ pub fn on() -> bool {
         1 => false,
         2 => true,
         _ => {
-            let on = std::env::var_os("RUSTSHOT_PERFLOG").is_some_and(|p| !p.is_empty());
+            let on = std::env::var_os("CLIPIT_PERFLOG").is_some_and(|p| !p.is_empty());
             STATE.store(if on { 2 } else { 1 }, Ordering::Relaxed);
             on
         }
@@ -287,7 +287,7 @@ pub fn note(text: &str) {
 fn write_line(now: Instant, f: impl FnOnce(f64) -> String) {
     OUT.with_borrow_mut(|out| {
         if out.is_none() {
-            let Some(path) = std::env::var_os("RUSTSHOT_PERFLOG") else { return };
+            let Some(path) = std::env::var_os("CLIPIT_PERFLOG") else { return };
             let file = std::fs::OpenOptions::new().create(true).append(true).open(path).ok();
             *out = file.map(|file| (file, now));
         }

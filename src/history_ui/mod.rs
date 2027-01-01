@@ -369,7 +369,7 @@ impl History {
 
     /// The question's text: "Removes all 112 captures from History. This
     /// can't be undone." and "Also delete saved files (1.2 GB in
-    /// ~/Pictures/rustshot)".
+    /// ~/Pictures/clipit)".
     pub fn clear_texts(&self) -> (String, String) {
         let n = self.entries.len();
         let (_, bytes, dir) = history::saved_files(&self.entries);
@@ -653,7 +653,7 @@ static OPEN: Mutex<Option<Sender<Msg>>> = Mutex::new(None);
 /// The window [`show_clear`] opens starts with the question.
 static START_CLEAR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// `rustshot history`: the window on this thread; returns once it and
+/// `clipit history`: the window on this thread; returns once it and
 /// the Edit windows it opened are closed.
 pub fn run_here() {
     #[cfg(target_os = "macos")]
@@ -721,7 +721,7 @@ pub fn show() {
         let (tx, rx) = crate::chan::channel();
         *open = Some(tx);
         drop(open);
-        std::thread::Builder::new().name("rustshot-history-ui".into()).spawn(move || run(rx)).ok();
+        std::thread::Builder::new().name("clipit-history-ui".into()).spawn(move || run(rx)).ok();
     }
 }
 
@@ -736,7 +736,7 @@ fn run(rx: Receiver<Msg>) {
     let mut w = window::Window::new(h, rx);
     let spec = crate::wind::WindowSpec { title: tr!("history.window_title").into(), w: W, h: H, resizable: true, min: min_size(crate::wind::Overlap::native()), controls: crate::wind::Controls::MinMaxClose };
     if let Err(e) = crate::wind::run_window(spec, &mut w) {
-        eprintln!("rustshot: history window: {e:#}");
+        eprintln!("clipit: history window: {e:#}");
     }
     let mut open = lock(&OPEN);
     let late = w.rx.try_iter().any(|m| matches!(m, Msg::Raise));

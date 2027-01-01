@@ -20,7 +20,7 @@ use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-const CLASS: PCWSTR = w!("rustshot_notice");
+const CLASS: PCWSTR = w!("clipit_notice");
 const TIMER: usize = 1;
 const TICK_MS: u32 = 16;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -198,7 +198,7 @@ fn drag_out(hwnd: HWND, p: Pt) {
             }
         }
         Ok(false) => {}
-        Err(e) => eprintln!("rustshot: drag {}: {e}", file.display()),
+        Err(e) => eprintln!("clipit: drag {}: {e}", file.display()),
     }
 }
 
@@ -221,7 +221,7 @@ fn ole_once(init: impl FnOnce() -> windows::core::Result<()>) {
     if !DONE.with(|d| d.replace(true))
         && let Err(e) = init()
     {
-        eprintln!("rustshot: OLE: {e}");
+        eprintln!("clipit: OLE: {e}");
     }
 }
 
@@ -258,11 +258,11 @@ fn create() -> Option<HWND> {
     let ex = WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE;
     let hwnd = unsafe {
         let inst = GetModuleHandleW(None).ok()?;
-        CreateWindowExW(ex, CLASS, w!("Rustshot"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None).ok()?
+        CreateWindowExW(ex, CLASS, w!("Clipit"), WS_POPUP, 0, 0, 1, 1, None, None, Some(inst.into()), None).ok()?
     };
     // Never in a screenshot or a recording; Windows 10 2004+.
     if let Err(e) = unsafe { SetWindowDisplayAffinity(hwnd, WDA_EXCLUDEFROMCAPTURE) } {
-        eprintln!("rustshot: cannot exclude the notice from capture: {e}");
+        eprintln!("clipit: cannot exclude the notice from capture: {e}");
     }
     Some(hwnd)
 }
@@ -487,7 +487,7 @@ mod tests {
     #[test]
     fn the_drag_carries_the_file() {
         use windows::Win32::System::Com::{DVASPECT_CONTENT, FORMATETC, TYMED_HGLOBAL};
-        let f = std::env::temp_dir().join(format!("rustshot-drag-{}.png", std::process::id()));
+        let f = std::env::temp_dir().join(format!("clipit-drag-{}.png", std::process::id()));
         std::fs::write(&f, crate::pixbuf::PixBuf::from_pixel(2, 2, [1, 2, 3, 255]).to_png().unwrap()).unwrap();
         let data = data_object(&f).expect("a data object");
         let fmt = FORMATETC { cfFormat: 15, ptd: std::ptr::null_mut(), dwAspect: DVASPECT_CONTENT.0, lindex: -1, tymed: TYMED_HGLOBAL.0 as u32 };
@@ -502,7 +502,7 @@ mod tests {
     fn a_note_with_buttons_takes_clicks() {
         // Real windows: never alongside the other window tests.
         let _guard = crate::wind::test_window_lock();
-        let path = std::path::PathBuf::from("C:\\shots\\rustshot-2026-10-10-2131.gif");
+        let path = std::path::PathBuf::from("C:\\shots\\clipit-2026-10-10-2131.gif");
         let n = super::super::recording_saved(&path, std::time::Duration::from_secs(42), 1_400_000, &[]);
         assert_eq!(n.ttl, super::super::ACTION_TTL);
         assert!(show(n.clone(), (0, 0), crate::theme::LIGHT));

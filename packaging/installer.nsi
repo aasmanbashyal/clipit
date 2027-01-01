@@ -1,13 +1,13 @@
-; Rustshot NSIS installer (per-user, no admin required).
+; Clipit NSIS installer (per-user, no admin required).
 ; Build: makensis packaging\installer.nsi   (optionally /DPRODUCT_VERSION=x.y.z)
-; Output: dist\rustshot-<version>-setup.exe
+; Output: dist\clipit-<version>-setup.exe
 ; A silent install can optionally restart the tray app with /S /RELAUNCH.
 !ifndef PRODUCT_VERSION
   !define PRODUCT_VERSION "0.6.7"
 !endif
-!define PRODUCT_NAME "rustshot"
-!define PRODUCT_DISPLAY "Rustshot"
-!define PRODUCT_EXE "rustshot.exe"
+!define PRODUCT_NAME "clipit"
+!define PRODUCT_DISPLAY "Clipit"
+!define PRODUCT_EXE "clipit.exe"
 !define UNINST_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\${PRODUCT_NAME}"
 
 Unicode true
@@ -19,8 +19,8 @@ SetCompressor /SOLID lzma
 !include "Sections.nsh"
 
 Name "${PRODUCT_DISPLAY} ${PRODUCT_VERSION}"
-Icon "icons\rustshot.ico"
-UninstallIcon "icons\rustshot.ico"
+Icon "icons\clipit.ico"
+UninstallIcon "icons\clipit.ico"
 BrandingText "${PRODUCT_DISPLAY} ${PRODUCT_VERSION}"
 OutFile "..\dist\${PRODUCT_NAME}-${PRODUCT_VERSION}-setup.exe"
 InstallDir "$LOCALAPPDATA\${PRODUCT_NAME}"
@@ -42,8 +42,8 @@ RequestExecutionLevel user
   Delete "$DESKTOP\${PRODUCT_DISPLAY}.lnk"
 !macroend
 
-; A lowercase "rustshot" folder still there holds files of the user's own
-; (RMDir left it): renamed to "Rustshot" (a case-only rename keeps every
+; A lowercase "clipit" folder still there holds files of the user's own
+; (RMDir left it): renamed to "Clipit" (a case-only rename keeps every
 ; file), so the shortcuts land in a folder Start shows capitalized.
 !macro CapitalizeStartFolder
   ${If} ${FileExists} "$SMPROGRAMS\${PRODUCT_NAME}\*.*"
@@ -67,9 +67,9 @@ Section "${PRODUCT_DISPLAY} (required)" SecMain
   File "..\NOTICE"
   WriteUninstaller "$INSTDIR\uninstall.exe"
   WriteRegStr HKCU "Software\${PRODUCT_NAME}" "InstallDir" "$INSTDIR"
-  ; Start menu. 0.1.x made "rustshot\rustshot.lnk" (lowercase, no icon);
-  ; Windows paths ignore case, so writing "Rustshot\Rustshot.lnk" over it
-  ; would keep the old names (Start shows "rustshot"). Remove the old
+  ; Start menu. 0.1.x made "clipit\clipit.lnk" (lowercase, no icon);
+  ; Windows paths ignore case, so writing "Clipit\Clipit.lnk" over it
+  ; would keep the old names (Start shows "clipit"). Remove the old
   ; shortcuts and folder first, then make them fresh, the icon explicit.
   !insertmacro RemoveShortcuts
   !insertmacro CapitalizeStartFolder
@@ -133,11 +133,11 @@ Function .onInit
         !insertmacro UnselectSection ${SecStartup}
       ${EndIf}
     ${EndIf}
-    ; Wait up to 10 s for the running daemon (its hidden "rustshot_tray"
+    ; Wait up to 10 s for the running daemon (its hidden "clipit_tray"
     ; window) to exit.
     StrCpy $2 0
     ${Do}
-      FindWindow $0 "rustshot_tray"
+      FindWindow $0 "clipit_tray"
       ${If} $0 = 0
         ${Break}
       ${EndIf}
@@ -146,7 +146,7 @@ Function .onInit
     ${LoopUntil} $2 >= 100
     ${If} $0 != 0
       SetErrorLevel 1
-      Abort "Close Rustshot before installing."
+      Abort "Close Clipit before installing."
     ${EndIf}
   ${EndIf}
 FunctionEnd
@@ -172,11 +172,11 @@ FunctionEnd
 
 Section "-un.Main"
   ; Win+Shift+S back to the Snipping Tool (also drops the user's choice of
-  ; Rustshot and restores a RegisteredApplications value it replaced); our
-  ; ProgID again in case the exe could not run (Software\rustshot, with
+  ; Clipit and restores a RegisteredApplications value it replaced); our
+  ; ProgID again in case the exe could not run (Software\clipit, with
   ; the Capabilities, goes below).
   ExecWait '"$INSTDIR\${PRODUCT_EXE}" register-screenclip off'
-  DeleteRegKey HKCU "Software\Classes\Rustshot.ScreenClip"
+  DeleteRegKey HKCU "Software\Classes\Clipit.ScreenClip"
   Delete "$INSTDIR\${PRODUCT_EXE}"
   Delete "$INSTDIR\${PRODUCT_EXE}.old"
   Delete "$INSTDIR\uninstall.exe"

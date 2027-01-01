@@ -167,7 +167,7 @@ pub fn start(marks: Arc<Marks>) -> Result<Box<dyn Hooks>> {
         Ok(Some(rl)) => Ok(Box::new(MacHooks { rl, join: Some(join) })),
         _ => {
             let _ = join.join();
-            Err(anyhow!("allow Rustshot under Privacy & Security › Input Monitoring"))
+            Err(anyhow!("allow Clipit under Privacy & Security › Input Monitoring"))
         }
     }
 }

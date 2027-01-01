@@ -62,7 +62,7 @@ fn layer_for(through: bool) -> Option<()> {
             return Some(());
         }
         *w = None;
-        let layer = Layer::new(through, true).map_err(|e| eprintln!("rustshot: no notice window: {e:#}")).ok()?;
+        let layer = Layer::new(through, true).map_err(|e| eprintln!("clipit: no notice window: {e:#}")).ok()?;
         let input = Rc::new(RefCell::new(Input { scale: 1.0, ..Default::default() }));
         let inp = input.clone();
         layer.on_pointer(move |ev| {

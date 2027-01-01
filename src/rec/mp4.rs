@@ -721,7 +721,7 @@ impl<F: Media> Mp4Writer<F> {
         if let Some(free) = self.f.free_space()
             && free < shift + FREE_MARGIN
         {
-            eprintln!("rustshot: {free} bytes free, the MP4 index ({shift} bytes) stays at the end of the file");
+            eprintln!("clipit: {free} bytes free, the MP4 index ({shift} bytes) stays at the end of the file");
             return Ok((self.f, Finished::Partly(note(format!("the index stays at the end of the file: only {free} bytes free")))));
         }
         // Growing is the last step that can fail gracefully (see the

@@ -180,7 +180,7 @@ impl Blur {
     /// damaged: which file to put where.
     pub fn settings_detail(&self) -> Option<String> {
         let f = &crate::fetch::MODEL;
-        let url = f.url(env!("CARGO_PKG_VERSION"));
+        let url = f.url(crate::fetch::DATA_VERSION);
         match self {
             Blur::Off { asset, url, path } => Some(tr!("cam.blur_off_detail", asset, url, save = save_as(path))),
             Blur::Damaged(p) => Some(tr!("cam.blur_damaged_detail", path = p.display(), asset = f.asset, url)),
@@ -233,7 +233,7 @@ pub fn state() -> Blur {
         crate::fetch::State::Missing => Blur::Fetchable,
         crate::fetch::State::Downloading { got, total } => Blur::Downloading((got * 100 / total.max(1)).min(100) as u8),
         crate::fetch::State::Failed(e) => Blur::Failed(e),
-        crate::fetch::State::Off(path) => Blur::Off { asset: f.asset, url: f.url(env!("CARGO_PKG_VERSION")), path },
+        crate::fetch::State::Off(path) => Blur::Off { asset: f.asset, url: f.url(crate::fetch::DATA_VERSION), path },
         crate::fetch::State::Damaged(p) => Blur::Damaged(p),
     }
 }
@@ -273,7 +273,7 @@ fn request_model_now() {
     let f = &crate::fetch::MODEL;
     crate::fetch::ensure(f.asset, f.rel, |r| {
         if let Err(e) = r {
-            eprintln!("rustshot: camera blur: {e}");
+            eprintln!("clipit: camera blur: {e}");
         }
     });
 }
@@ -311,7 +311,7 @@ pub fn default_engine() -> Option<Box<dyn Segment>> {
     match seg::Net::selfie(&bytes) {
         Ok(n) => Some(Box::new(n)),
         Err(e) => {
-            eprintln!("rustshot: camera blur: {e}");
+            eprintln!("clipit: camera blur: {e}");
             crate::fetch::MODEL.forget();
             None
         }

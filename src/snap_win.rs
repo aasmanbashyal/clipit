@@ -181,12 +181,12 @@ pub fn windows(own_pid: Option<u32>, within: R) -> Option<Vec<Node>> {
     Some(t.out.into_iter().map(|(h, r)| Node::new(r, kids_of(h, &mut left, 1)).with_client(client_rect(h))).collect())
 }
 
-/// A Rustshot window, of this process or another (its classes are
-/// `rustshot_*`).
-fn rustshot_class(h: HWND) -> bool {
+/// A Clipit window, of this process or another (its classes are
+/// `clipit_*`).
+fn clipit_class(h: HWND) -> bool {
     let mut buf = [0u16; 64];
     let n = unsafe { GetClassNameW(h, &mut buf) }.clamp(0, buf.len() as i32) as usize;
-    String::from_utf16_lossy(&buf[..n]).starts_with("rustshot")
+    String::from_utf16_lossy(&buf[..n]).starts_with("clipit")
 }
 
 /// The radius of `h`'s rounded corners in px: Windows 11 rounds framed
@@ -251,7 +251,7 @@ fn hidden_top(h: HWND, t: &HiddenTops) -> Option<crate::hidden::Top> {
     // and nothing to explain.
     let mut pid = 0u32;
     unsafe { GetWindowThreadProcessId(h, Some(&mut pid)) };
-    if t.own_pid == Some(pid) || rustshot_class(h) {
+    if t.own_pid == Some(pid) || clipit_class(h) {
         return None;
     }
     unsafe {
@@ -326,11 +326,11 @@ mod tests {
         crate::capture::enable_dpi_awareness();
         unsafe {
             let ex = WS_EX_TOPMOST | WS_EX_NOACTIVATE;
-            let win = CreateWindowExW(ex, w!("STATIC"), w!("rustshot snap test"), WS_OVERLAPPEDWINDOW, 200, 150, 640, 420, None, None, None, None)
+            let win = CreateWindowExW(ex, w!("STATIC"), w!("clipit snap test"), WS_OVERLAPPEDWINDOW, 200, 150, 640, 420, None, None, None, None)
                 .expect("window");
             let btn = CreateWindowExW(Default::default(), w!("BUTTON"), w!("part"), WS_CHILD | WS_VISIBLE, 30, 40, 160, 48, Some(win), Some(HMENU(7 as _)), None, None)
                 .expect("button");
-            let pop = CreateWindowExW(ex, w!("STATIC"), w!("rustshot snap popup"), WS_POPUP, 700, 250, 120, 90, None, None, None, None)
+            let pop = CreateWindowExW(ex, w!("STATIC"), w!("clipit snap popup"), WS_POPUP, 700, 250, 120, 90, None, None, None, None)
                 .expect("popup");
             let _ = ShowWindow(win, SW_SHOWNOACTIVATE);
             let _ = ShowWindow(pop, SW_SHOWNOACTIVATE);
@@ -391,7 +391,7 @@ mod tests {
             for i in 0..300 {
                 let ex = WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW;
                 let (x, y) = (o.0 + (i % 20) * 60, o.1 + (i / 20) * 40);
-                let h = CreateWindowExW(ex, w!("STATIC"), w!("rustshot snap load"), WS_POPUP, x, y, 280, 180, None, None, None, None)
+                let h = CreateWindowExW(ex, w!("STATIC"), w!("clipit snap load"), WS_POPUP, x, y, 280, 180, None, None, None, None)
                     .expect("load window");
                 for j in 0..12 {
                     let _ = CreateWindowExW(Default::default(), w!("STATIC"), w!(""), WS_CHILD | WS_VISIBLE, (j % 4) * 70, (j / 4) * 60, 60, 50, Some(h), None, None, None);

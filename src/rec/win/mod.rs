@@ -39,7 +39,7 @@ pub fn open_source(area: IRect, nv12: Option<(u32, u32)>) -> Result<(Box<dyn Fra
     match dxgi {
         Ok(s) => Ok((Box::new(s), SourceKind::Dxgi)),
         Err(e) => {
-            eprintln!("rustshot: desktop duplication unavailable ({e:#}); recording with GDI");
+            eprintln!("clipit: desktop duplication unavailable ({e:#}); recording with GDI");
             Ok((Box::new(GdiPollSource::open(area)?), SourceKind::Gdi))
         }
     }

@@ -170,7 +170,7 @@ mod tests {
 
     fn all() -> Effects {
         Effects {
-            watermark: Some(Watermark { text: Str::new("© Rustshot \"q\""), anchor: 2, margin: 7, opacity: 0.5, size: 33.0, tiled: true, color: C4::new(1, 2, 3, 200), image: false }),
+            watermark: Some(Watermark { text: Str::new("© Clipit \"q\""), anchor: 2, margin: 7, opacity: 0.5, size: 33.0, tiled: true, color: C4::new(1, 2, 3, 200), image: false }),
             torn: Some(Torn { sides: effects::TOP | effects::LEFT, depth: 9, tooth: 21, seed: 77 }),
             shadow: Some(Shadow { dx: -3, dy: 11, blur: 30.0, color: C4::rgb(10, 20, 30), opacity: 0.75 }),
             reflection: Some(Reflection { height: 45.0, opacity: 0.25, gap: 4 }),

@@ -17,7 +17,7 @@
 //! transparent panel (`macos.rs`). The camera is opened only while the
 //! bubble is shown and released when it closes. The OS's own effects
 //! (Windows Studio Effects, macOS Center Stage and Portrait) apply to the
-//! feed by themselves; Rustshot can blur the background behind the person
+//! feed by themselves; Clipit can blur the background behind the person
 //! itself ([`bg`]: `rec_camera_bg`, segmented by the MediaPipe model
 //! ([`seg`]) or, on macOS 12+, by Vision).
 //!
@@ -709,7 +709,7 @@ pub fn clear_of(pos: (i32, i32), area: IRect, d: i32, scale: f32, avoid: &[IRect
 // Camera pixels
 // ---------------------------------------------------------------------------
 
-/// A camera's pixel format, as far as Rustshot cares.
+/// A camera's pixel format, as far as Clipit cares.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(not(windows), allow(dead_code))] // MJPG and others are only listed on Windows
 pub enum Fmt {

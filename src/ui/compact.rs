@@ -1,5 +1,4 @@
-//! The Settings window's compact controls, as on the Settings board
-//! (docs/design/rustshot-ui/Settings.dc.html): the section rail, section
+//! The Settings window's compact controls: the section rail, section
 //! headings, 32×18 toggles, segmented choices, accent swatches, 28 px
 //! buttons, links, and key-binding rows whose key caps record a new
 //! chord ("Press shortcut… Esc to cancel"). Colors are the board's

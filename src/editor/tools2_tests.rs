@@ -2,9 +2,9 @@
 //! the straight pencil and marker (Shift), numbered tags (numbering with
 //! undo/redo, moving, the tail, size and color remembered), the fill
 //! toggle (filled shapes, remembered), Save to Desktop (the export, the
-//! notice, the shortcut); plus their preview PNGs.
+//! notice, the shortcut).
 
-use super::tests::{annotated, edit_of, preview_app, preview_app_with, settled_frame, synthetic_shot};
+use super::tests::{edit_of, preview_app, settled_frame, synthetic_shot};
 use super::*;
 
 #[path = "annotation_tests.rs"]
@@ -503,7 +503,7 @@ fn half_of(c: C4, i: usize) -> f32 {
 /// The fill choice is written to the config file like the sizes.
 #[test]
 fn the_fill_choice_is_written_to_the_config() {
-    let d = std::env::temp_dir().join(format!("rustshot-tools2-fill-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("clipit-tools2-fill-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     let p = d.join("config.toml");
@@ -525,7 +525,7 @@ fn the_fill_choice_is_written_to_the_config() {
 /// suffix; the notice says where it went.
 #[test]
 fn save_to_desktop_writes_the_capture_there() {
-    let d = std::env::temp_dir().join(format!("rustshot-tools2-desk-{}", std::process::id()));
+    let d = std::env::temp_dir().join(format!("clipit-tools2-desk-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     crate::desktop::TEST_DIR.with(|t| *t.borrow_mut() = Some(Some(d.clone())));
@@ -600,178 +600,4 @@ fn new_buttons_have_tooltips_and_shortcuts() {
     assert_eq!(at(Act::Fill), at(Act::Size(1)) + 1, "next to the size");
     assert_eq!(at(Act::Tool(Tool::Callout)), at(Act::Tool(Tool::Text)) + 1);
     assert_eq!(at(Act::Tool(Tool::Counter)), at(Act::Tool(Tool::Callout)) + 1);
-}
-
-// ---- previews ---------------------------------------------------------------
-
-fn shot2x() -> Shot {
-    let s = synthetic_shot();
-    let (w, h) = (s.size.0 * 2, s.size.1 * 2);
-    let mut img = PixBuf::new(w, h);
-    for y in 0..h {
-        for x in 0..w {
-            let p = s.image.get_pixel(x / 2, y / 2);
-            let i = (y as usize * w as usize + x as usize) * 4;
-            img.as_raw_mut()[i..i + 4].copy_from_slice(&p);
-        }
-    }
-    Shot { origin: (0, 0), size: (w, h), scale: 2.0, image: img, monitors: vec![(0, 0, w, h)] }
-}
-
-/// Preview PNGs under `RUSTSHOT_PREVIEW_DIR`: the toolbar with the new
-/// buttons (the number tool, the fill toggle off and on, its tooltip, Save
-/// to Desktop's and Save As's tooltips), tags at several sizes and colors, filled and
-/// translucent shapes, the straight marker, the size preview sheet.
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_tools2_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |img: &PixBuf, name: &str| std::fs::write(dir.join(name), img.to_png().unwrap()).unwrap();
-    let colors = [C4::rgb(240, 68, 56), C4::rgb(59, 130, 246), C4::rgb(45, 192, 111), C4::rgb(250, 220, 0), C4::rgb(17, 19, 24), C4::rgb(255, 255, 255), C4::rgb(236, 72, 153), C4::new(139, 92, 246, 150)];
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        for (sn, k) in [("1x", 1.0f32), ("2x", 2.0)] {
-            let shot = || if k == 1.0 { synthetic_shot() } else { shot2x() };
-            let s = |v: f32| v * k;
-            let big = r(s(100.0), s(80.0), s(1240.0), s(700.0));
-            let name = |what: &str| format!("{tn}-{sn}-{what}.png");
-            let fresh = || {
-                let mut a = preview_app_with(th, Some(big), shot());
-                a.focus_tries = u8::MAX;
-                a
-            };
-            let hover = |a: &mut App, x: Act| {
-                settled_frame(a);
-                let i = ed(a).toolbar.as_ref().unwrap().items.iter().position(|it| it.kind == toolbar::Kind::Btn(x));
-                ed(a).hover = i;
-                ed(a).hover_at = Instant::now() - Duration::from_secs(2);
-            };
-            // The bar: the number tool chosen; the rectangle with the fill
-            // on (its tooltip); the ellipse filled; Save to Desktop's tip.
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Counter);
-            save(&settled_frame(&mut a), &name("toolbar-number"));
-            let mut a = fresh();
-            act(&mut a, Act::Tool(Tool::NumberedRect));
-            for (x, y, w, h) in [(140., 160., 410., 225.), (600., 95., 420., 110.), (760., 355., 420., 275.)] {
-                down(&mut a, s(x) as i32, s(y) as i32);
-                mv(&mut a, s(x+w) as i32, s(y+h) as i32);
-                up(&mut a, s(x+w) as i32, s(y+h) as i32);
-            }
-            hover(&mut a, Act::Tool(Tool::NumberedRect));
-            save(&settled_frame(&mut a), &name("numbered-rectangle"));
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Rect);
-            ed(&mut a).mem.toggle_fill(Tool::Rect);
-            hover(&mut a, Act::Fill);
-            save(&settled_frame(&mut a), &name("toolbar-fill-on"));
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Ellipse);
-            ed(&mut a).mem.toggle_fill(Tool::Ellipse);
-            save(&settled_frame(&mut a), &name("toolbar-ellipse-filled"));
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Rect);
-            save(&settled_frame(&mut a), &name("toolbar-fill-off"));
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Counter);
-            hover(&mut a, Act::Tool(Tool::Counter));
-            save(&settled_frame(&mut a), &name("toolbar-number-tip"));
-            // Narrow selection: the bar wraps.
-            let mut a = preview_app_with(th, Some(r(s(560.0), s(300.0), s(300.0), s(160.0))), shot());
-            ed(&mut a).tool = Some(Tool::Rect);
-            save(&settled_frame(&mut a), &name("toolbar-wrapped"));
-            // Tags: sizes across, colors down; with a tail; two-digit.
-            let mut a = fresh();
-            let e = ed(&mut a);
-            let mut n = 0;
-            for (row, c) in colors.iter().enumerate() {
-                for (col, d) in [16.0f32, 24.0, 32.0, 44.0, 60.0, 84.0].into_iter().enumerate() {
-                    n += 1;
-                    let x = 180.0 + col as f32 * 120.0;
-                    let y = 130.0 + row as f32 * 80.0;
-                    e.objects.push(Obj::Counter { c: Pt::new(s(x), s(y)), n: if col == 5 { n + 90 } else { n }, color: *c, d: s(d), tail: None });
-                }
-            }
-            for (i, c) in colors.iter().take(4).enumerate() {
-                let (x, y) = (1000.0 + (i % 2) as f32 * 160.0, 160.0 + (i / 2) as f32 * 220.0);
-                let tip = Pt::new(s(x + 70.0), s(y + 110.0 - (i % 2) as f32 * 160.0));
-                e.objects.push(Obj::Counter { c: Pt::new(s(x), s(y)), n: i as u32 + 1, color: *c, d: s(36.0), tail: Some(tip) });
-            }
-            e.tool = Some(Tool::Counter);
-            e.dirty = true;
-            save(&settled_frame(&mut a), &name("tags"));
-            // Shapes: outlined, filled, translucent highlight boxes over
-            // the capture, a filled square; the straight and freehand marker.
-            let mut a = fresh();
-            let e = ed(&mut a);
-            let red = C4::rgb(240, 68, 56);
-            e.objects.push(Obj::Rect { r: r(s(160.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0), radius: None });
-            e.objects.push(Obj::RectFill { r: r(s(420.0), s(120.0), s(220.0), s(120.0)), color: red, width: s(3.0), radius: None });
-            e.objects.push(Obj::RectFill { r: r(s(680.0), s(120.0), s(260.0), s(120.0)), color: C4::new(250, 220, 0, 110), width: s(2.0), radius: None });
-            e.objects.push(Obj::RectFill { r: r(s(980.0), s(120.0), s(200.0), s(200.0)), color: C4::new(59, 130, 246, 90), width: s(8.0), radius: None });
-            e.objects.push(Obj::Ellipse { r: r(s(160.0), s(300.0), s(220.0), s(140.0)), color: red, width: s(3.0) });
-            e.objects.push(Obj::EllipseFill { r: r(s(420.0), s(300.0), s(220.0), s(140.0)), color: C4::rgb(45, 192, 111), width: s(3.0) });
-            e.objects.push(Obj::EllipseFill { r: r(s(680.0), s(300.0), s(260.0), s(140.0)), color: C4::new(236, 72, 153, 100), width: s(3.0) });
-            let my = |c: C4| marker_color(c);
-            e.objects.push(Obj::Marker { a: Pt::new(s(170.0), s(520.0)), b: Pt::new(s(620.0), s(520.0)), color: my(C4::rgb(250, 220, 0)), width: s(18.0) });
-            e.objects.push(Obj::Marker { a: Pt::new(s(170.0), s(570.0)), b: Pt::new(s(420.0), s(720.0)), color: my(C4::rgb(45, 192, 111)), width: s(14.0) });
-            let wave: Vec<Pt> = (0..60).map(|i| Pt::new(s(680.0 + i as f32 * 8.0), s(560.0 + (i as f32 * 0.25).sin() * 30.0))).collect();
-            e.objects.push(Obj::MarkerPath { pts: wave, color: my(C4::rgb(250, 220, 0)), width: s(18.0) });
-            e.objects.push(Obj::Path { pts: vec![Pt::new(s(680.0), s(680.0)), Pt::new(s(1160.0), s(680.0))], color: red, width: s(3.0) });
-            e.tool = Some(Tool::Rect);
-            e.mem.toggle_fill(Tool::Rect);
-            e.dirty = true;
-            save(&settled_frame(&mut a), &name("shapes-marker"));
-            // A Shift-straight marker being drawn (the draft).
-            let mut a = fresh();
-            ed(&mut a).tool = Some(Tool::Marker);
-            let p0 = (s(300.0) as i32, s(400.0) as i32);
-            down(&mut a, p0.0, p0.1);
-            for i in 1..12 {
-                mv(&mut a, p0.0 + s(i as f32 * 30.0) as i32, p0.1 + s((i as f32).sin() * 25.0) as i32);
-            }
-            {
-                let _m = hold(SHIFT);
-                mv(&mut a, p0.0 + s(500.0) as i32, p0.1 + s(30.0) as i32);
-            }
-            assert!(matches!(ed(&mut a).draft, Some(Obj::Marker { .. })), "straight while Shift is held");
-            save(&settled_frame(&mut a), &name("marker-shift-draft"));
-            // The size preview of the number tool, sizes across.
-            let sizes = [12.0f32, 16.0, 24.0, 32.0, 48.0, 96.0];
-            let mut cells = Vec::new();
-            for c in [C4::rgb(240, 68, 56), C4::rgb(250, 220, 0)] {
-                for &v in &sizes {
-                    let mut a = fresh();
-                    let e = ed(&mut a);
-                    e.tool = Some(Tool::Counter);
-                    e.mem.set_size(Tool::Counter, v);
-                    e.mem.set_color(Tool::Counter, c);
-                    let img = settled_frame(&mut a);
-                    let tb = ed(&mut a).toolbar.clone().unwrap();
-                    let at = |a: Act| tb.items.iter().find(|i| i.kind == toolbar::Kind::Btn(a)).unwrap().r;
-                    let (m, p) = (at(Act::Size(-1)), at(Act::Palette));
-                    let pad = 4.0 * k;
-                    cells.push(img.crop((m.x - pad) as u32, (m.y - pad) as u32, (p.x1() - m.x + 2.0 * pad) as u32, (m.h + 2.0 * pad) as u32));
-                }
-            }
-            let (cw, ch) = (cells[0].width(), cells[0].height());
-            let cols = sizes.len() as u32;
-            let mut sheet = PixBuf::from_pixel(cols * cw, 2 * ch, [0, 0, 0, 255]);
-            for (i, c) in cells.iter().enumerate() {
-                let (ox, oy) = ((i as u32 % cols) * cw, (i as u32 / cols) * ch);
-                for y in 0..ch {
-                    for x in 0..cw {
-                        let p = c.get_pixel(x, y);
-                        let o = ((oy + y) as usize * (cols * cw) as usize + (ox + x) as usize) * 4;
-                        sheet.as_raw_mut()[o..o + 4].copy_from_slice(&p);
-                    }
-                }
-            }
-            save(&sheet, &name("number-size-preview"));
-        }
-    }
-    // The annotated preview at 1x for a quick look at the whole bar.
-    let mut a = annotated(theme::DARK, BIG);
-    save(&settled_frame(&mut a), "dark-1x-toolbar-annotated.png");
 }

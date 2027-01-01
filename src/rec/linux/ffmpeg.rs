@@ -1,6 +1,6 @@
 //! MP4 through one `ffmpeg` process (Linux, when ffmpeg is installed).
 //!
-//! Rustshot writes raw BGRA frames to ffmpeg's stdin at a constant frame
+//! Clipit writes raw BGRA frames to ffmpeg's stdin at a constant frame
 //! rate (`-f rawvideo -pix_fmt bgra -s WxH -r FPS -i -`; frames are
 //! duplicated or dropped to keep the rate, see [`Cfr`]) and, with sound,
 //! the session's mixed 48 kHz stereo f32 to a second pipe, ffmpeg's fd 3
@@ -30,7 +30,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant, SystemTime};
 
 /// Absolute path of the ffmpeg to use instead of the one on `PATH`.
-pub const ENV_OVERRIDE: &str = "RUSTSHOT_FFMPEG";
+pub const ENV_OVERRIDE: &str = "CLIPIT_FFMPEG";
 
 /// The VA-API render node tried for `h264_vaapi`.
 pub const VAAPI_DEVICE: &str = "/dev/dri/renderD128";
@@ -49,7 +49,7 @@ const RATE: u32 = crate::rec::mix::RATE;
 /// (relative and empty entries, which mean the current directory, are
 /// skipped). Always an absolute path.
 pub fn find() -> Option<PathBuf> {
-    find_tool("ffmpeg", std::env::var_os(ENV_OVERRIDE))
+    find_tool("ffmpeg", std::env::var_os(ENV_OVERRIDE).or_else(|| std::env::var_os("RUSTSHOT_FFMPEG")))
 }
 
 /// `ffprobe`, next to the ffmpeg in use or on `PATH` (tests).
@@ -72,7 +72,7 @@ pub fn find_with(name: &str, over: Option<&OsStr>, path: Option<&OsStr>, ok: imp
         if p.is_absolute() && ok(p) {
             return Some(p.to_path_buf());
         }
-        eprintln!("rustshot: {ENV_OVERRIDE}={} is not an absolute path to an executable; using PATH", p.display());
+        eprintln!("clipit: {ENV_OVERRIDE}={} is not an absolute path to an executable; using PATH", p.display());
     }
     std::env::split_paths(path?)
         .filter(|d| d.is_absolute())
@@ -253,7 +253,7 @@ fn run_listing(exe: &Path, what: &str) -> Option<String> {
     match run_bounded(cmd, PROBE_TIMEOUT) {
         Ok((_, out)) => Some(String::from_utf8_lossy(&out).into_owned()),
         Err(e) => {
-            eprintln!("rustshot: cannot run {} {what}: {e:?}", exe.display());
+            eprintln!("clipit: cannot run {} {what}: {e:?}", exe.display());
             None
         }
     }
@@ -267,7 +267,7 @@ fn vaapi_works(exe: &Path) -> bool {
     cmd.args(vaapi_probe_args());
     let ok = matches!(run_bounded(cmd, PROBE_TIMEOUT), Ok((true, _)));
     if !ok {
-        eprintln!("rustshot: h264_vaapi is listed but cannot encode here (or took over {} s); not used", PROBE_TIMEOUT.as_secs());
+        eprintln!("clipit: h264_vaapi is listed but cannot encode here (or took over {} s); not used", PROBE_TIMEOUT.as_secs());
     }
     ok
 }
@@ -670,9 +670,9 @@ mod imp {
         if t.is_empty() { "no output".into() } else { t }
     }
 
-    /// RUSTSHOT_FFMPEG_LOG set: ffmpeg's command line and log are printed.
+    /// CLIPIT_FFMPEG_LOG set: ffmpeg's command line and log are printed.
     fn verbose() -> bool {
-        std::env::var_os("RUSTSHOT_FFMPEG_LOG").is_some()
+        std::env::var_os("CLIPIT_FFMPEG_LOG").is_some()
     }
 
     type Writer = Option<JoinHandle<std::io::Result<()>>>;
@@ -726,7 +726,7 @@ mod imp {
             let plan = Plan { w, h, fps, quality, codec, sound, out: path.to_path_buf() };
             let args = plan.args();
             if verbose() {
-                eprintln!("rustshot: {} {}", exe.display(), args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
+                eprintln!("clipit: {} {}", exe.display(), args.iter().map(|a| a.to_string_lossy()).collect::<Vec<_>>().join(" "));
             }
             let pipe = if sound { Some(child::pipe().context("make the sound pipe")?) } else { None };
             let mut cmd = Command::new(&exe);
@@ -836,7 +836,7 @@ mod imp {
                 let _ = r.join();
             }
             if verbose() {
-                eprintln!("rustshot: ffmpeg ended ({status}):\n{}", tail_text(&self.tail));
+                eprintln!("clipit: ffmpeg ended ({status}):\n{}", tail_text(&self.tail));
             }
             even?;
             if killed {

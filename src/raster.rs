@@ -555,7 +555,7 @@ impl Mask {
 ///
 /// Derived from font-rs (Copyright 2015 Google Inc.) as modified in
 /// ab_glyph_rasterizer (Copyright 2020 Alex Butler), Apache License 2.0;
-/// adapted here to rustshot's buffers and outline format.
+/// adapted here to clipit's buffers and outline format.
 pub struct Coverage {
     w: usize,
     h: usize,

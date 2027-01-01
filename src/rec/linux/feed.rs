@@ -341,7 +341,7 @@ impl Feeder {
             && let Some(skipped) = self.late.allow(Instant::now())
         {
             let more = if skipped > 0 { format!(" ({skipped} more since the last report)") } else { String::new() };
-            eprintln!("rustshot: sound {gap} frames late at {ts:?}; filled with silence{more}");
+            eprintln!("clipit: sound {gap} frames late at {ts:?}; filled with silence{more}");
         }
         self.put_silence(gap)?;
         self.put_pcm(pcm)?;

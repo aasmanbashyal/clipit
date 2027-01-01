@@ -1,6 +1,6 @@
 //! Linux (and other Unix): the `tesseract` command, if it is on `PATH`.
 //! The PNG goes in on stdin, the text comes back on stdout
-//! (`tesseract - - --dpi N`); Rustshot never installs it. A run that
+//! (`tesseract - - --dpi N`); Clipit never installs it. A run that
 //! takes longer than [`super::TIMEOUT`] is killed.
 
 use super::OcrError;
@@ -124,11 +124,11 @@ mod tests {
 
     #[test]
     fn the_command_gets_stdin_and_its_stdout_comes_back() {
-        let r = run("sh", &sh("cat; echo done"), b"Hello Rustshot 123\n".to_vec(), Duration::from_secs(10));
-        assert_eq!(r, Ok("Hello Rustshot 123\ndone\n".to_string()));
+        let r = run("sh", &sh("cat; echo done"), b"Hello Clipit 123\n".to_vec(), Duration::from_secs(10));
+        assert_eq!(r, Ok("Hello Clipit 123\ndone\n".to_string()));
         let r = run("sh", &sh("echo 'Error: no tessdata' >&2; exit 1"), Vec::new(), Duration::from_secs(10));
         assert_eq!(r, Err(OcrError::Failed("Error: no tessdata".into())));
-        let r = run("rustshot-no-such-ocr-program", &[], Vec::new(), Duration::from_secs(10));
+        let r = run("clipit-no-such-ocr-program", &[], Vec::new(), Duration::from_secs(10));
         assert_eq!(r, Err(OcrError::NoTesseract));
     }
 

@@ -231,7 +231,7 @@ mod window_tests {
     }
 
     /// The board's look, dark and light, at 1x and 2x (PNGs under
-    /// RUSTSHOT_PREVIEW_DIR); the controls fit the 360 × 260 window.
+    /// CLIPIT_PREVIEW_DIR); the controls fit the 360 × 260 window.
     #[test]
     fn launcher_previews() {
         let mut f = Form::new(Plan { source: Source::Region, delay: 3, after: After::Edit });

@@ -4,7 +4,7 @@
 //! ([`parec`]), listed by [`pulse_list`] and mixed by the shared mixer.
 //! MP4 through one ffmpeg subprocess fed both ([`ffmpeg`]), or, without
 //! ffmpeg, through Cisco's OpenH264 (downloaded on request, [`openh264`])
-//! and the system's libopus ([`opus`]) in Rustshot's own muxer
+//! and the system's libopus ([`opus`]) in Clipit's own muxer
 //! ([`native`], [`crate::rec::mp4`]); [`codec_dialog`] asks which the
 //! first time neither is there.
 

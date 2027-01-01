@@ -1,5 +1,5 @@
 //! Scrolling capture (the overlay's "Scrolling capture", Shift+S by
-//! default, in the selection size label's menu): Rustshot scrolls the
+//! default, in the selection size label's menu): Clipit scrolls the
 //! window under the selected region at a steady pace, grabs the region
 //! after each step and stitches the frames into one tall picture
 //! ([`stitch`]), which then opens in the Edit window.
@@ -363,7 +363,7 @@ impl Job {
             let r = run(&mut grab, wheel.as_mut(), &c2, Pace::default(), &esc_down).map_err(|e| format!("{e:#}"));
             let _ = tx.send(r);
         })?;
-        let pill = pill::Pill::show(area, th, &ctl).map_err(|e| eprintln!("rustshot: scrolling capture pill: {e:#}")).ok();
+        let pill = pill::Pill::show(area, th, &ctl).map_err(|e| eprintln!("clipit: scrolling capture pill: {e:#}")).ok();
         Ok(Job { ctl, area, rx, pill })
     }
 

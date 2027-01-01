@@ -187,11 +187,11 @@ impl XShmSource {
             if XShmQueryExtension(dpy) != 0 {
                 match src.attach(XDefaultVisual(dpy, screen), depth as c_uint) {
                     Ok(s) => src.shm = Some(s),
-                    Err(e) => eprintln!("rustshot: MIT-SHM unavailable ({e:#}); recording with XGetImage"),
+                    Err(e) => eprintln!("clipit: MIT-SHM unavailable ({e:#}); recording with XGetImage"),
                 }
             }
             if !cursor {
-                eprintln!("rustshot: XFixes unavailable; the pointer is not recorded");
+                eprintln!("clipit: XFixes unavailable; the pointer is not recorded");
             }
             Ok(src)
         }
@@ -249,13 +249,13 @@ impl XShmSource {
             if !err {
                 return out;
             }
-            eprintln!("rustshot: XShmGetImage failed; recording with XGetImage");
+            eprintln!("clipit: XShmGetImage failed; recording with XGetImage");
             self.drop_shm();
         }
         let (out, err) = unsafe { guarded(self.dpy, || self.grab_plain()) };
         if err && !self.warned {
             self.warned = true;
-            eprintln!("rustshot: XGetImage failed (the area left the screen?); the picture stays still");
+            eprintln!("clipit: XGetImage failed (the area left the screen?); the picture stays still");
         }
         out.filter(|_| !err)
     }

@@ -1,5 +1,5 @@
 //! The ruler (U) and Read QR code (Q) in the overlay, driven the way the
-//! window drives the editor; plus their preview PNGs.
+//! window drives the editor.
 
 use super::tests::{edit_of, preview_app, settled_frame};
 use super::*;
@@ -135,29 +135,4 @@ fn the_ruler_has_an_icon_and_tip() {
     assert!(!toolbar::TOOL_ORDER.contains(&Tool::Ruler) && tools::ALL.contains(&Tool::Ruler));
     assert_eq!(chrome::act_icon(Act::Tool(Tool::Ruler)), "ruler");
     assert_eq!(chrome::act_icon(Act::ReadQr), "qr");
-}
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_ruler_previews() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    let save = |img: &PixBuf, name: &str| std::fs::write(dir.join(name), img.to_png().unwrap()).unwrap();
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        let mut a = preview_app(th, Some(BIG));
-        a.focus_tries = u8::MAX;
-        key_m(&mut a, 'U' as u32, NONE);
-        drag(&mut a, (300, 300), (700, 460));
-        save(&settled_frame(&mut a), &format!("{tn}-ruler-line.png"));
-        {
-            let _g = hold(CTRL);
-            drag(&mut a, (400, 200), (800, 500));
-        }
-        save(&settled_frame(&mut a), &format!("{tn}-ruler-area.png"));
-        key_m(&mut a, VK_RETURN, NONE);
-        drag(&mut a, (300, 600), (900, 600));
-        key_m(&mut a, VK_RETURN, NONE);
-        save(&settled_frame(&mut a), &format!("{tn}-ruler-kept.png"));
-    }
 }

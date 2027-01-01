@@ -310,7 +310,7 @@ fn rejects_bad_sizes_and_writes_files() {
     assert!(enc.push_video(&short).is_err());
     assert!(!enc.audio());
 
-    let dir = std::env::temp_dir().join(format!("rustshot-gif-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("clipit-gif-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let p = dir.join("t.gif");
     let mut enc: Box<dyn VideoEncoder> = Box::new(GifEncoder::create(&p, 8, 8, 10).unwrap());

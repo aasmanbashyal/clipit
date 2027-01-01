@@ -26,7 +26,7 @@ use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The window's name and type (what the Docker harness looks for).
-pub const TITLE: &str = "Rustshot notice";
+pub const TITLE: &str = "Clipit notice";
 const TICK: Duration = Duration::from_millis(16);
 /// How long a caller waits for the thread to answer.
 const REPLY: Duration = Duration::from_millis(500);
@@ -121,7 +121,7 @@ fn run(rx: Receiver<Cmd>, ok: Sender<bool>) {
     let (d, win) = match opened {
         Ok(v) => v,
         Err(e) => {
-            eprintln!("rustshot: no notice window: {e:#}");
+            eprintln!("clipit: no notice window: {e:#}");
             let _ = ok.send(false);
             return;
         }

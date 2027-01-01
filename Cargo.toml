@@ -1,5 +1,6 @@
 [package]
-name = "rustshot"
+name = "clipit"
+repository = "https://github.com/aasmanbashyal/clipit"
 version = "0.6.7"
 edition = "2024"
 license = "Apache-2.0"

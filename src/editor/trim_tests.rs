@@ -3,7 +3,7 @@
 //! "Trim margins automatically" trims every new region or window, a
 //! window's client area is tried when its frame has nothing to trim; the
 //! export border ("Add a border": around the export, previewed around the
-//! selection, never in the history's original); plus the preview PNGs.
+//! selection, never in the history's original).
 
 use super::tests::{assert_dirty_covers, edit_of, preview_app_with, settled};
 use super::*;
@@ -287,7 +287,7 @@ fn the_export_has_the_border_and_the_history_original_not() {
     let mut s = shot();
     s.scale = 1.5;
     let mut a = app_with(Some(fr(300.0, 200.0, 400.0, 250.0)), s);
-    a.history_root = Some(std::env::temp_dir().join("rustshot-border-hist-unused"));
+    a.history_root = Some(std::env::temp_dir().join("clipit-border-hist-unused"));
     let e = ed(&mut a);
     e.cfg.border_width = 4;
     e.cfg.border_color = "#ff0000".into();
@@ -324,7 +324,7 @@ fn save_at_one_x_halves_the_export_and_the_history_keeps_it_all() {
     let mut s = shot();
     s.scale = 2.0;
     let mut a = app_with(Some(fr(300.0, 200.0, 400.0, 250.0)), s);
-    a.history_root = Some(std::env::temp_dir().join("rustshot-saveat-hist-unused"));
+    a.history_root = Some(std::env::temp_dir().join("clipit-saveat-hist-unused"));
     let e = ed(&mut a);
     e.cfg.save_scale = "logical".into();
     e.cfg.border_width = 2;
@@ -379,23 +379,4 @@ fn the_border_is_previewed_around_the_selection() {
     assert_ne!(framed.get_pixel(300 - 3, 330), [0, 255, 0, 255], "clear of the outline");
     assert_eq!(framed.get_pixel(500, 300), plain.get_pixel(500, 300), "the selection untouched");
     assert_dirty_covers(&mut a, "border off", |a| ed(a).cfg.border_width = 0);
-}
-
-#[test]
-#[ignore = "writes preview PNGs; set RUSTSHOT_PREVIEW_DIR"]
-fn render_trim_preview_pngs() {
-    let Some(dir) = std::env::var_os("RUSTSHOT_PREVIEW_DIR") else { return };
-    let dir = std::path::PathBuf::from(dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    for (tn, th) in [("dark", theme::DARK), ("light", theme::LIGHT)] {
-        let mut a = app_with(Some(fr(100.0, 100.0, 800.0, 500.0)), shot());
-        ed(&mut a).th = th;
-        ed(&mut a).size_menu = true;
-        std::fs::write(dir.join(format!("trim-{tn}-menu.png")), settled(&mut a).to_png().unwrap()).unwrap();
-        ed(&mut a).trim_selection(true);
-        std::fs::write(dir.join(format!("trim-{tn}-trimmed.png")), settled(&mut a).to_png().unwrap()).unwrap();
-        ed(&mut a).cfg.border_width = 4;
-        ed(&mut a).cfg.border_color = "#f04438".into();
-        std::fs::write(dir.join(format!("border-{tn}-preview.png")), settled(&mut a).to_png().unwrap()).unwrap();
-    }
 }

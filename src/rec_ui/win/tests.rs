@@ -114,13 +114,13 @@ fn live_rec_bar_clicks_queue() {
     assert!(BarWin::take_clicks().is_empty());
 }
 
-/// By hand: print what a recording holds. `RUSTSHOT_PROBE=<file>` (MP4 or
+/// By hand: print what a recording holds. `CLIPIT_PROBE=<file>` (MP4 or
 /// GIF); luma (MP4) or RGB (GIF) 1 px inside each edge's middle and at
 /// the centre, for the last frame.
 #[test]
-#[ignore = "inspects RUSTSHOT_PROBE"]
+#[ignore = "inspects CLIPIT_PROBE"]
 fn probe_recording_file() {
-    let Some(p) = std::env::var_os("RUSTSHOT_PROBE") else { return };
+    let Some(p) = std::env::var_os("CLIPIT_PROBE") else { return };
     let p = std::path::PathBuf::from(p);
     if p.extension().is_some_and(|e| e == "gif") {
         let d = crate::rec::gif::tests::decode(&std::fs::read(&p).unwrap());
