@@ -59,11 +59,13 @@ magnifier off, when another window takes the focus and when the overlay
 closes. <kbd>H</kbd> copies that color as `#rrggbb`. Settings › Overlay *Show magnifier* turns it off,
 *Square magnifier* makes it square.
 
-**Right-click** anywhere (but on an object with the select tool) opens a
-ring of the palette's colors around the pointer: move towards a color and
-release to pick it, or click, then click a color. The center opens the
-color picker. The color goes to the selected objects, else to the current
-tool (and is remembered).
+**Right-click** to open the color ring, or hold the right button and
+release over a color. The checkmark shows the current color. Hover over
+a swatch or use the arrow keys to preview its color and hex value.
+Click or press <kbd>Return</kbd> to apply it. The center **+** opens the
+custom picker with an opacity slider and an eyedropper.
+The color applies to selected objects or, if none are selected, the current
+tool. With Select active, right-click on empty space to open the ring.
 
 **Accept on select** (Settings › Capture, `accept_on_select = "copy"` or
 `"save"`; `--accept-on-select` on the command line) finishes the capture
@@ -167,8 +169,10 @@ top-right corner. Near the top of a capture it moves inside the box or
 below a short box. The number moves, resizes and undoes with its box.
 New numbers default to 32 display points (64 pixels on a 2× Retina screen)
 and widen for extra digits. Small captures cap the default size. Click
-the sliders next to **Next** and change **Badge** to choose a fixed size
-in image pixels.
+the sliders beside **Next** to choose **S**, **M** or **L** for the badge.
+The sizes correspond to 24, 32 and 40 display points. Clipit remembers
+the chosen size in image pixels. The badge fill is translucent, and the
+number uses light or dark ink to stay readable.
 
 With **Number** (<kbd>N</kbd>), click to place a standalone step. Hold
 <kbd>Ctrl</kbd> and drag from the number to add a pointer. Both tools
@@ -610,10 +614,10 @@ yet.
 
 ![Recording controls on a selected region](screenshots/video-mode.png)
 
-Press the record hotkey (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>), or
-switch the overlay to **Video** (the mode switch above the selection, or
-<kbd>2</kbd>; <kbd>1</kbd> goes back to Screenshot). Its panel, centered
-under the selection, offers:
+Press the record hotkey (<kbd>Win</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>),
+click the video camera or press <kbd>2</kbd>. Click the still camera or
+press <kbd>1</kbd> to go back to Screenshot. The setup panel opens below
+the selection when space allows and moves to stay on screen.
 
 - What to record: **Screen** (<kbd>F</kbd>), **Window** (<kbd>W</kbd>,
   click the outlined window) or **Region** (<kbd>R</kbd>, drag one).

@@ -63,7 +63,6 @@ impl Edit {
     pub(super) fn compact_selection(&self) -> bool {
         let s = self.cfg.ui_scale.apply(self.shot.scale);
         self.host.is_none()
-            && !self.rec.mode
             && !self.rec.open
             && self.snip.crop_mode.is_none()
             && self.snip.text.is_none()
@@ -87,7 +86,7 @@ impl Edit {
 
     pub(super) fn available_zoom(&self, pad: u32) -> f32 {
         let Some(sel) = self.sel else { return 0.0 };
-        let mon = pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y));
+        let mon = self.control_area(pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y)));
         let source = self.compact_source(pad);
         let s = self.ui_scale();
         ((mon.w - 16.0 * s) / source.w).min((mon.h - 195.0 * s) / source.h).floor().min(4.0)
@@ -107,7 +106,7 @@ impl Edit {
             return None;
         }
         let sel = self.sel?;
-        let mon = pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y));
+        let mon = self.control_area(pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y)));
         let s = self.ui_scale();
         let pad = self.padding();
         let source = self.compact_source(pad);
@@ -210,10 +209,15 @@ impl Edit {
 /// Choose a free slot around the selection and any controls already there.
 /// Each candidate keeps its full hit rectangle on the current monitor.
 pub(super) fn clear_slot(r: FRect, area: FRect, avoid: &[FRect], gap: f32) -> Option<FRect> {
+    free_slot(r, area, avoid, None, gap)
+}
+
+pub(super) fn free_slot(r: FRect, area: FRect, avoid: &[FRect], crop: Option<FRect>, gap: f32) -> Option<FRect> {
     if r.w > area.w || r.h > area.h {
         return None;
     }
-    let allowed = |q: &FRect| avoid.iter().all(|b| overlap(*b, *q) == 0.0);
+    let blockers = avoid.iter().chain(crop.as_ref());
+    let allowed = |q: &FRect| blockers.clone().all(|b| overlap(*b, *q) == 0.0);
     let fit = |x: f32, y: f32| FRect {
         x: x.clamp(area.x, (area.x1() - r.w).max(area.x)),
         y: y.clamp(area.y, (area.y1() - r.h).max(area.y)),
@@ -223,12 +227,11 @@ pub(super) fn clear_slot(r: FRect, area: FRect, avoid: &[FRect], gap: f32) -> Op
     if allowed(&initial) {
         return Some(initial);
     }
-    let mut x = vec![initial.x, area.x, area.x1() - r.w];
-    let mut y = vec![initial.y, area.y, area.y1() - r.h];
-    for b in avoid {
-        x.extend([b.x - gap - r.w, b.x1() + gap]);
-        y.extend([b.y - gap - r.h, b.y1() + gap]);
-    }
-    let distance = |q: &FRect| (q.x - r.x).hypot(q.y - r.y);
-    y.iter().flat_map(|&v| x.iter().map(move |&u| fit(u, v))).filter(allowed).min_by(|a, b| distance(a).total_cmp(&distance(b)))
+    // Candidate edges are cheap to enumerate and need no scratch buffers.
+    let xs = [initial.x, area.x, area.x1() - r.w].into_iter()
+        .chain(blockers.clone().flat_map(|b| [b.x - gap - r.w, b.x1() + gap]));
+    let ys = [initial.y, area.y, area.y1() - r.h].into_iter()
+        .chain(blockers.clone().flat_map(|b| [b.y - gap - r.h, b.y1() + gap]));
+    let distance = |q: &FRect| (q.x - r.x).powi(2) + (q.y - r.y).powi(2);
+    ys.flat_map(|v| xs.clone().map(move |u| fit(u, v))).filter(allowed).min_by(|a, b| distance(a).total_cmp(&distance(b)))
 }

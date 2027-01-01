@@ -621,6 +621,7 @@ impl Edit {
     fn layout_bar(&self, display: Option<FRect>, area: FRect, s: f32, compact: bool) -> Option<Toolbar> {
         let recents = self.pick.as_ref().map(|_| self.recents());
         let pv = self.pick.as_ref().zip(recents.as_deref()).map(|(p, recents)| toolbar::PickView {
+            at: self.assist.pick_at,
             ring: p.target == super::pick::Target::Ring,
             alpha: p.has_alpha(),
             recents,
@@ -709,8 +710,10 @@ impl Edit {
             self.rebuild();
         }
         let (ww, _) = (self.shot.size.0 as f32, self.shot.size.1 as f32);
-        let area = pick_area(&self.shot.monitors, self.sel, Pt::new(mouse.0 as f32, mouse.1 as f32));
+        let pointer = self.assist.pick_at.filter(|_| self.pick.is_some()).unwrap_or(Pt::new(mouse.0 as f32, mouse.1 as f32));
+        let area = pick_area(&self.shot.monitors, self.sel, pointer);
         self.area_drawn = Some(area);
+        let area = self.control_area(area);
         let s = self.ui_scale();
         let work = self.work_area();
         let view = self.view();
@@ -756,12 +759,12 @@ impl Edit {
             let at = toolbar::label_keep_off(self.toolbar.as_ref(), sr);
             let mut r = chrome::size_label_rect(&ui, sr, !interacting, area, at);
             let overlaps = |b| crate::objects::numbered::overlap(r, b) > 0.;
-            if let Some(t) = &self.toolbar && t.rail().is_some() && t.surfaces().any(overlaps) {
-                let mut avoid: Vec<_> = t.surfaces().collect();
-                avoid.extend(display);
-                r = super::compact::clear_slot(r, area, &avoid, 6. * s)?;
-            } else if compact && display.is_some_and(overlaps) {
-                return None;
+            if let Some(t) = &self.toolbar && (t.surfaces().any(overlaps) || display.is_some_and(overlaps)) {
+                let avoid: Vec<_> = t.surfaces().collect();
+                let gap = 6. * s;
+                let room = toolbar::inset(area, gap);
+                r = toolbar::place_clear(r, room, &avoid, display.unwrap_or(sr), gap)?;
+                if compact && display.is_some_and(|p| crate::objects::numbered::overlap(p, r) > 0.) { return None; }
             }
             Some(LabelUi { sr, show_pos: !interacting, r })
         });
@@ -794,15 +797,10 @@ impl Edit {
         });
         // Video mode with a selection: the estimate ("1080p · 30 fps · est.
         // 2.1 MB / min") while no other toast is up.
-        let toast = toast.or_else(|| {
+        let mut toast = toast.or_else(|| {
             let sel = self.sel.filter(|_| self.rec.open && crate::rec_ui::supported() && self.tasks.is_empty())?;
             let q = crate::rec::Quality::from_config(&self.cfg.rec_quality);
             let text = self.rec.opts.estimate((sel.w.round().max(2.0) as u32, sel.h.round().max(2.0) as u32), q);
-            // Over the panel it goes to the top of the monitor instead.
-            let ui = Ui { th: &self.th, s, font: self.ui_font };
-            let r = chrome::toast_panel(&ui, &text, area, 1.0);
-            let clash = self.toolbar.as_ref().is_some_and(|t| r.x < t.bar.x1() && t.bar.x < r.x1() && r.y < t.bar.y1() && t.bar.y < r.y1());
-            let area = if clash { FRect { h: (12.0 + 36.0 + 28.0) * s, ..area } } else { area };
             Some(ToastUi { text, kind: ToastKind::Info, area, k: 1.0 })
         });
         let mut tip = None;
@@ -820,7 +818,13 @@ impl Edit {
                 // it (above, it would cover the bar).
                 let c = Pt::new(it.r.x + it.r.w / 2.0, it.r.y + it.r.h / 2.0);
                 let pop_below = tb.pop.is_some_and(|p| toolbar::hit(p, c) && p.y >= tb.bar.y1() - 0.5);
-                match it.kind {
+                let kind = match it.kind {
+                    toolbar::Kind::Mode { video, .. } => toolbar::Kind::Btn(toolbar::Act::Mode(video)),
+                    toolbar::Kind::Toggle { act, .. } if !it.disabled => toolbar::Kind::Btn(act),
+                    toolbar::Kind::Close => toolbar::Kind::Btn(toolbar::Act::Exit),
+                    kind => kind,
+                };
+                match kind {
                     toolbar::Kind::Btn(act) | toolbar::Kind::Rainbow(act) | toolbar::Kind::Swatch { act: act @ toolbar::Act::RingPalette, .. } => {
                         let (label, keys) = chrome::act_tip(toolbar::slot_act(act, self.tool), &self.keys);
                         let at = chrome::TipAt {
@@ -847,7 +851,8 @@ impl Edit {
                 }
             }
             BarUi {
-                tb: if compact { tb.clone() } else { tb.scaled(0.96 + 0.04 * kb) },
+                // Fade in at the hit-tested positions, including detached menus.
+                tb: tb.clone(),
                 k: kb,
                 hover: self.hover,
                 hover_k: self.mo.hover.value(now),
@@ -897,7 +902,7 @@ impl Edit {
                 let ui = Ui { th: &self.th, s, font: self.ui_font };
                 // The monitor under the pointer (the eyedropper can pick on
                 // any monitor, not only the selection's), clear of the bar.
-                let mon = super::monitor_at(&self.shot.monitors, mouse_win).unwrap_or(area);
+                let mon = super::monitor_at(&self.shot.monitors, mouse_win).map_or(area, |m| self.control_area(m));
                 let avoid: Vec<FRect> = self.toolbar.iter().flat_map(Toolbar::surfaces).collect();
                 Some(LoupeUi { r: chrome::loupe_rect(&ui, mouse_win, mon, &avoid), px: self.loupe_pixels(p) })
             }
@@ -916,6 +921,21 @@ impl Edit {
             };
             caret = caret.map(|c| CaretUi { r: view.rect(c.r), ..c });
             mini = mini.as_ref().map(|m| super::host::map_mini(m, &view));
+        }
+        // A notification or recording estimate must stay clear of all
+        // visible controls, even when a menu has moved across the crop.
+        if let Some(t) = &mut toast {
+            let ui = Ui { th: &self.th, s, font: self.ui_font };
+            let r = chrome::toast_panel(&ui, &t.text, area, 1.);
+            let avoid = self.toolbar.iter().flat_map(Toolbar::surfaces)
+                .chain(self.label_at).chain(mini.iter().map(|m| m.r));
+            if avoid.clone().any(|b| crate::objects::numbered::overlap(r, b) > 0.) {
+                let gap = 8. * s;
+                if let Some(to) = super::compact::clear_slot(r, toolbar::inset(area, gap), &avoid.collect::<Vec<_>>(), gap) {
+                    t.area.x += to.x - r.x;
+                    t.area.y += to.y - r.y;
+                }
+            }
         }
         let snip = self.snip_scene(area, s, dim_a.round() as u8, Pt::new(mouse.0 as f32, mouse.1 as f32));
         if self.tool != Some(Tool::Ruler) {
@@ -1330,6 +1350,32 @@ fn bar_dirty(prev: &Scene, now: &Scene) -> Option<Vec<PxRect>> {
     let (a, b) = (prev.bar.as_ref()?, now.bar.as_ref()?);
     let m = 2. * now.s;
     let bounds = |r: FRect| px_bounds(FRect { x: r.x - m, y: r.y - m, w: r.w + 2. * m, h: r.h + 2. * m });
+    // Meter ticks and hover changes are frequent. Repaint only the meter
+    // and affected controls, including a parent row that lights on hover.
+    if b.tb.video {
+        use toolbar::Kind;
+        let (old, new) = (&a.tb, &b.tb);
+        if !old.video || a.k != b.k || old.bar != new.bar || old.pop.is_some() || new.pop.is_some()
+            || old.items.len() != new.items.len() || old.texts != new.texts
+        {
+            return None;
+        }
+        let hover = a.hover != b.hover || a.hover_k != b.hover_k;
+        let mut changes = Vec::new();
+        for (i, (was, it)) in old.items.iter().zip(&new.items).enumerate() {
+            if was != it {
+                if was.r != it.r || !matches!((was.kind, it.kind), (Kind::Meter { .. }, Kind::Meter { .. })) {
+                    return None;
+                }
+                changes.push(bounds(it.r));
+            } else if hover && [a.hover, b.hover].into_iter().flatten().any(|n| {
+                i == n || matches!(it.kind, Kind::Row { .. }) && new.items.get(n).is_some_and(|h| chrome::within(h.r, it.r))
+            }) || a.pressed != b.pressed && [a.pressed, b.pressed].contains(&Some(i)) {
+                changes.push(bounds(it.r));
+            }
+        }
+        return Some(changes);
+    }
     if b.tb.rail().is_some() && a.k == b.k && a.tb == b.tb && b.tb.pop.is_none() {
         let mut changes = Vec::with_capacity(4);
         for (i, it) in b.tb.items.iter().enumerate() {

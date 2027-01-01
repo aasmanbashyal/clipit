@@ -23,9 +23,15 @@ bash packaging/macos/bundle.sh --personal
    Choose **Quit & Reopen**, then press **⌘⇧X** again. The menu bar’s
    **Allow Screen Recording…** command opens the permission settings if needed.
 3. Drag to select an area. Drag inside it to number steps.
-   Open **…** on the right for more tools or click the sliders to change badge size.
+   Open **…** on the right for more tools. Click the sliders to pick a badge
+   size with **S**, **M** or **L**.
 4. Press **Return** or **⌘S** to save and copy, **⌘C** to copy only, or **Esc**
    to cancel.
+
+Right-click to open the color ring. Drag toward a color and release to apply
+it, or click the center **+** for a custom color, opacity and eyedropper.
+The checkmark shows the current color. Arrow keys preview colors, Return
+applies one, and Esc closes the ring.
 
 These are the defaults on a new Mac installation. To get the same behavior
 with existing preferences, set `start_tool = "numbered_rectangle"`,

@@ -8,19 +8,22 @@
 //! rate and max length), the camera ring, and Start recording. Logical px
 //! from the boards; `Input::s` scales them.
 
-use super::toolbar::{Act, Dev, Input, Item, Kind, RecView, Toolbar, LIST_TEXT, LOOKING_CAMS};
+use super::compact::clear_slot;
+use super::toolbar::{self, Act, Dev, Input, Item, Kind, RecView, Toolbar, LIST_TEXT, LOOKING_CAMS};
 use crate::objects::FRect;
 use crate::rec::RecFormat;
 use crate::rec_ui::RecSource;
 
 pub const PANEL_W: f32 = 380.0;
+/// Room for setup with a device list open on a small display.
+pub(super) const SETUP_H: f32 = 364.;
 const PAD: f32 = 10.0;
-const GAP: f32 = 8.0;
+const GAP: f32 = 6.0;
 /// A segmented control: its track (3 px padding) and segments.
 const SEG_H: f32 = 34.0;
 const SEG_IN: f32 = 3.0;
 const SEG_GAP: f32 = 2.0;
-const ROW_H: f32 = 40.0;
+const ROW_H: f32 = 36.0;
 const ROW_NAME_X: f32 = 38.0;
 const ROW_NAME_W: f32 = 92.0;
 const TOGGLE_HIT: f32 = 44.0;
@@ -37,14 +40,6 @@ const NOTE_H: f32 = 24.0;
 const DEV_ITEM_H: f32 = 26.0;
 /// At most this many devices are listed.
 pub const DEV_MAX: usize = 8;
-/// The mode switch and the Close button above the selection.
-pub const MODE_H: f32 = 28.0;
-const MODE_BTN: [f32; 2] = [100.0, 72.0];
-const TOP_GAP: f32 = 8.0;
-/// Between the panel and the selection, and the monitor margin.
-const SEL_GAP: f32 = 8.0;
-const MARGIN: f32 = 12.0;
-const INSIDE_MIN_H: f32 = 120.0;
 /// The grip hint under the camera bubble.
 const GRIP_H: f32 = 22.0;
 const GRIP_W: f32 = 156.0;
@@ -56,71 +51,10 @@ const RING_PAL_COLS: usize = 6;
 const DOT_BTN: f32 = 28.0;
 const DOT_GAP: f32 = 4.0;
 
-/// The mode switch's width (logical px).
-pub fn mode_w() -> f32 {
-    2.0 * SEG_IN + mode_btn_w(0) + SEG_GAP + mode_btn_w(1)
-}
-
-/// Mode button `i`'s width (0: Screenshot, 1: Video; logical px): the
-/// board's, or wider for a longer word (its icon, gap and 6 px spare).
-fn mode_btn_w(i: usize) -> f32 {
-    let label = if i == 1 { tr!("tip.video") } else { tr!("tip.screenshot") };
-    MODE_BTN[i].max((10.0 + 14.0 + 6.0 + crate::uifb::text_width(crate::fonts::ui_font(), 11.5, label) + 6.0).ceil())
-}
-
 /// The grip hint's width (logical px): the board's, or wider for a longer
 /// hint (8 px, the 14 px grip glyph, 6 px, the words, 10 px spare).
 fn grip_w() -> f32 {
     GRIP_W.max((8.0 + 14.0 + 6.0 + crate::uifb::text_width(crate::fonts::ui_font(), 11.0, crate::cam::GRIP_HINT.get()) + 10.0).ceil())
-}
-
-/// Top-left of a `bw`x`bh` panel centred under `sel` (`above`: it went
-/// above the selection or inside its bottom edge): below when it fits,
-/// else above, else inside at the bottom (a tall selection), else below
-/// clamped; near a monitor edge it slides along it.
-pub fn place_under(sel: FRect, area: FRect, (bw, bh): (f32, f32), s: f32) -> (f32, f32, bool) {
-    let (m, g) = (MARGIN * s, SEL_GAP * s);
-    let x = (sel.x + sel.w / 2.0 - bw / 2.0).clamp(area.x + m, (area.x1() - m - bw).max(area.x + m));
-    let (y, above) = if sel.y1() + g + bh <= area.y1() - m {
-        (sel.y1() + g, false)
-    } else if sel.y - g - bh >= area.y + m {
-        (sel.y - g - bh, true)
-    } else if sel.h > INSIDE_MIN_H * s {
-        ((sel.y1() - g - bh).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), true)
-    } else {
-        ((sel.y1() + g).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), false)
-    };
-    (x, y, above)
-}
-
-/// The mode switch (and, in video mode, the Close button) above the
-/// selection's top edge, 8 px over it; inside the top edge when there is
-/// no room above or `avoid` (the toolbar or panel above) is in the way.
-/// Returns the switch's rect; the items go to `items`.
-pub fn place_top(sel: FRect, area: FRect, s: f32, video: bool, avoid: Option<FRect>, items: &mut Vec<Item>, extra: &mut Vec<FRect>) -> FRect {
-    let (h, gap) = (MODE_H * s, TOP_GAP * s);
-    let w = mode_w() * s;
-    let above = sel.y - gap - h;
-    let clash = |y: f32| avoid.is_some_and(|a| y < a.y1() && y + h > a.y && sel.x < a.x1() && sel.x1() > a.x);
-    let y = if above >= area.y + 4.0 * s && !clash(above) { above } else { sel.y + gap };
-    let x = sel.x.clamp(area.x, (area.x1() - w).max(area.x));
-    let track = FRect { x, y, w, h };
-    items.push(Item { kind: Kind::ModeTrack, r: track, disabled: false });
-    let mut bx = x + SEG_IN * s;
-    for (i, video_btn) in [false, true].into_iter().enumerate() {
-        let bw = mode_btn_w(i) * s;
-        let r = FRect { x: bx, y: y + SEG_IN * s, w: bw, h: h - 2.0 * SEG_IN * s };
-        items.push(Item { kind: Kind::Mode { video: video_btn, on: video_btn == video }, r, disabled: false });
-        bx += bw + SEG_GAP * s;
-    }
-    extra.push(track);
-    if video {
-        let cx = (sel.x1() - h).max(track.x1() + gap).min(area.x1() - h);
-        let close = FRect { x: cx, y, w: h, h };
-        items.push(Item { kind: Kind::Close, r: close, disabled: false });
-        extra.push(close);
-    }
-    track
 }
 
 /// The value shown after the Max length label.
@@ -249,8 +183,8 @@ pub fn layout(inp: &Input, rv: &RecView) -> Toolbar {
     y += ROW_H + GAP;
     // System audio (MP4 only).
     let sys_on = mp4 && rv.system;
-    let sys_value = if !mp4 { crate::rec_ui::NOT_IN_GIF.get() } else if sys_on { tr!("rec.panel.on") } else { tr!("rec.panel.off") };
-    row(&mut local, y, Act::RecSystem, "volume", tr!("rec.panel.system_audio"), Some(sys_value), None, sys_on, !mp4, false);
+    let sys_value = (!mp4).then(|| crate::rec_ui::NOT_IN_GIF.get());
+    row(&mut local, y, Act::RecSystem, "volume", tr!("rec.panel.system_audio"), sys_value, None, sys_on, !mp4, false);
     y += ROW_H + GAP;
     local.push(Item { kind: Kind::SepH, r: FRect { x: x0 + 4.0, y, w: inner - 8.0, h: 1.0 }, disabled: false });
     y += 1.0 + GAP;
@@ -271,8 +205,8 @@ pub fn layout(inp: &Input, rv: &RecView) -> Toolbar {
     let checking = rv.mp4 == crate::rec_ui::Mp4::Checking;
     let mp4_off = rv.mp4 != crate::rec_ui::Mp4::Yes;
     seg(&mut local, cols[1].0, sy, cols[1].1, SEG_H, SEG_IN, &[
-        (Act::RecFormat(RecFormat::Mp4), if checking { tr!("rec.panel.checking") } else { "MP4" }, "film", mp4, mp4_off),
-        (Act::RecFormat(RecFormat::Gif), "GIF", "gif", !mp4, false),
+        (Act::RecFormat(RecFormat::Mp4), if checking { tr!("rec.panel.checking") } else { "MP4" }, "", mp4, mp4_off),
+        (Act::RecFormat(RecFormat::Gif), "GIF", "", !mp4, false),
     ]);
     if mp4 {
         seg(&mut local, cols[2].0, sy, cols[2].1, SEG_H, SEG_IN, &[
@@ -368,26 +302,67 @@ pub fn layout(inp: &Input, rv: &RecView) -> Toolbar {
         }
         local.push(Item { kind: Kind::Rainbow(Act::RingWheel), r: at(rv.ring_colors.len() + 1), disabled: false });
     }
-    let (pw, ph) = (PANEL_W * s, h * s);
-    let (px, py, above) = place_under(inp.sel, inp.area, (pw, ph), s);
-    let mut items: Vec<Item> = Vec::new();
-    let mut extra = Vec::new();
-    let bar = FRect { x: px, y: py, w: pw, h: ph };
-    let avoid = above.then_some(bar).filter(|b| b.y1() <= inp.sel.y + 0.5);
-    let mode = inp.top.then(|| place_top(inp.sel, inp.area, s, true, avoid, &mut items, &mut extra));
+    let mut items = Vec::with_capacity(local.len() + 5);
+    let mut extra = Vec::with_capacity(3);
+    let mode = toolbar::mode_switch(inp, &mut items);
+    let area = toolbar::inset(inp.area, toolbar::SEL_GAP * s);
+    let gap = toolbar::SEL_GAP * s;
+    if let Some(track) = mode {
+        extra.push(track);
+        let side = track.h;
+        let want = FRect { x: inp.sel.x1() - side, y: track.y, w: side, h: side };
+        let row = FRect { y: track.y, h: track.h, ..area };
+        if let Some(r) = clear_slot(want, row, &[track, inp.sel], gap)
+            .or_else(|| clear_slot(want, row, &[track], gap))
+        {
+            items.push(Item { kind: Kind::Close, r, disabled: false });
+            extra.push(r);
+        }
+    }
+    // A device list or a blur prompt can grow beyond the reserved height.
+    // Fit the panel alone so the mode buttons stay under the pointer.
+    let room = mode.map_or(area.h, |r| (r.y - area.y).max(area.y1() - r.y1()) - gap);
+    let panel_s = s.min((room - 0.5).max(1.) / h);
+    let (pw, ph) = (PANEL_W * panel_s, h * panel_s);
+    let (px, py, above) = toolbar::place_under(inp.sel, inp.area, (pw, ph), s);
+    let want = FRect { x: px, y: py, w: pw, h: ph };
+    let mut bar = toolbar::place_clear(want, area, &extra, inp.sel, gap).unwrap_or(want);
+    let panel_start = items.len();
+    let (px, py) = (bar.x, bar.y);
     for it in local {
-        let r = FRect { x: px + it.r.x * s, y: py + it.r.y * s, w: it.r.w * s, h: it.r.h * s };
+        let r = FRect { x: px + it.r.x * panel_s, y: py + it.r.y * panel_s, w: it.r.w * panel_s, h: it.r.h * panel_s };
         items.push(Item { r, ..it });
     }
+    // The camera ring's picker can share a row with the panel when
+    // there isn't enough room above or below it.
+    let pop = inp.pick.map(|pv| {
+        let start = items.len();
+        let picker = toolbar::place_picker(pv, bar, above, &mut items, inp);
+        extra.push(bar);
+        let to = toolbar::place_clear(picker, area, &extra, inp.sel, gap);
+        extra.pop();
+        let to = to.or_else(|| {
+            let (b, p) = toolbar::fit_pair(bar, picker, area, &extra, gap)?;
+            toolbar::relocate(&mut items[panel_start..start], bar, b);
+            bar = b;
+            Some(p)
+        }).unwrap_or(picker);
+        toolbar::relocate(&mut items[start..], picker, to);
+        to
+    });
     // The grip hint under the bubble (it is shown, not dragged).
     if let Some(b) = inp.grip {
         let (gw, gh) = (grip_w() * s, GRIP_H * s);
-        let r = FRect { x: b.x + (b.w - gw) / 2.0, y: b.y1() + GRIP_GAP * s, w: gw, h: gh };
-        items.push(Item { kind: Kind::Grip, r, disabled: false });
-        extra.push(r);
+        let want = FRect { x: b.x + (b.w - gw) / 2.0, y: b.y1() + GRIP_GAP * s, w: gw, h: gh };
+        let mut avoid = extra.clone();
+        avoid.push(bar);
+        avoid.extend(pop);
+        let hint = toolbar::place_clear(want, area, &avoid, b, gap);
+        if let Some(r) = hint {
+            items.push(Item { kind: Kind::Grip, r, disabled: false });
+            extra.push(r);
+        }
     }
-    // The camera ring's color picker, by the panel.
-    let pop = inp.pick.map(|pv| super::toolbar::place_picker(pv, bar, above, &mut items, inp));
     debug_assert!(texts.len() >= LIST_TEXT);
     Toolbar { bar, pop, items, wrapped: false, above, texts, extra, mode, video: true, docked: false }
 }
@@ -478,6 +453,39 @@ mod tests {
         layout(&input(sel, v))
     }
 
+    #[test]
+    fn tall_camera_panels_leave_the_mode_switch_in_place() {
+        let devices = vec![String::from("Device"); DEV_MAX];
+        let sel = r(0., 0., 720., 540.);
+        let mut base = rv(RecFormat::Mp4);
+        base.camera = true;
+        let draw = |v: &RecView| {
+            let mut i = input(sel, v);
+            i.s = 2.;
+            i.freeform = Some(false);
+            layout(&i)
+        };
+        let track = draw(&base).mode.unwrap();
+        for list in [true, false] {
+            if list {
+                base.devs = Some((Dev::Mic, &devices));
+            } else {
+                base.devs = None;
+                base.format = RecFormat::Gif;
+                base.bg = crate::cam::bg::Bg::Light;
+                base.blur = false;
+                base.blur_ask = Some(("Blur", "Camera"));
+            }
+            let tb = draw(&base);
+            assert!(inside_panel(&tb));
+            assert_eq!(tb.mode, Some(track));
+            assert!(tb.bar.y >= AREA.y && tb.bar.y1() <= AREA.y1());
+            for r in tb.extra {
+                assert_eq!(crate::objects::numbered::overlap(tb.bar, r), 0.);
+            }
+        }
+    }
+
     fn find(tb: &Toolbar, f: impl Fn(&Kind) -> bool) -> Item {
         *tb.items.iter().find(|i| f(&i.kind)).expect("item")
     }
@@ -496,9 +504,9 @@ mod tests {
         assert_eq!((tb.bar.w, tb.bar.x + tb.bar.w / 2.0, tb.bar.y), (PANEL_W, 720.0, 538.0));
         assert!(inside_panel(&tb), "every panel item lies inside it");
         let mode = tb.mode.unwrap();
-        assert_eq!((mode.x, mode.y1(), mode.h), (240.0, 102.0, MODE_H));
+        assert_eq!((mode.x, mode.y1(), mode.h), (240.0, 102.0, 42.));
         let close = find(&tb, |k| *k == Kind::Close).r;
-        assert_eq!((close.x1(), close.y, close.w), (1200.0, mode.y, MODE_H));
+        assert_eq!((close.x1(), close.y, close.w), (1200.0, mode.y, 42.));
         assert!(tb.contains(centre(mode)) && tb.contains(centre(close)), "they take presses");
         assert_eq!(tb.act_at(centre(close)), Some(Act::Exit));
         let video = find(&tb, |k| matches!(k, Kind::Mode { video: true, .. }));
@@ -524,7 +532,7 @@ mod tests {
         let tb = panel(r(240.0, 520.0, 960.0, 340.0), &v);
         assert!(tb.above && tb.bar.y1() == 512.0 && tb.bar.x + tb.bar.w / 2.0 == 720.0, "{:?}", tb.bar);
         let m = tb.mode.unwrap();
-        assert!(m.y >= 520.0, "the switch moves inside, clear of the panel: {m:?}");
+        assert!(m.y1() <= 520.0 && crate::objects::numbered::overlap(m, tb.bar) == 0., "keep the mode switch stable: {m:?}");
         let tb = panel(r(0.0, 0.0, 1440.0, 900.0), &v);
         assert!(tb.above && tb.bar.y1() == 888.0, "inside, kept 12 px off the bottom: {:?}", tb.bar);
         assert_eq!(tb.bar.x + tb.bar.w / 2.0, 720.0);
@@ -784,10 +792,7 @@ mod tests {
                                 assert!(w <= r.w - 4.0, "{} in {:.0}", what(label), r.w);
                             }
                             Kind::Caption(s) => assert!(tw(&ui, 11.0, s) <= r.w, "{}", what(s)),
-                            Kind::Mode { video, .. } => {
-                                let label = if video { tr!("tip.video") } else { tr!("tip.screenshot") };
-                                assert!(10.0 + 14.0 + 6.0 + tw(&ui, 11.5, label) <= r.w - 6.0, "{} in {:.0}", what(label), r.w);
-                            }
+                            Kind::Mode { .. } => assert_eq!((r.w, r.h), (34., 34.)),
                             Kind::Primary { label, .. } => assert!(10.0 + 10.0 + tw(&ui, 13.0, label) + 10.0 + 22.0 <= r.w - 16.0, "{}", what(label)),
                             Kind::Row { icon, label, value, .. } => {
                                 let x = r.x + if icon.is_empty() { 8.0 } else { 38.0 };

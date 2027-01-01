@@ -31,7 +31,7 @@ const MENU_PAD: f32 = 4.0;
 const MENU_GAP: f32 = 4.0;
 /// Above the selection by this much.
 const ABOVE: f32 = 8.0;
-const MARGIN: f32 = 8.0;
+pub(super) const MARGIN: f32 = 8.0;
 /// Square handle: 7 px face, 1.5 px accent border, 1 px halo.
 const SQ: f32 = 7.0;
 const SQ_BORDER: f32 = 1.5;
@@ -133,7 +133,14 @@ pub fn layout(inp: &MiniIn, sel: FRect, area: FRect, s: f32) -> MiniUi {
     }
     for ctrl in &inp.controls {
         let w = crate::uifb::text_width(crate::fonts::ui_font(), 13., &ctrl.label);
-        groups.push(vec![(Kind::Btn(Act::Step(ctrl.action)), (w.ceil() + 16.0).max(BTN))]);
+        let kind = Kind::Btn(Act::Step(ctrl.action));
+        if matches!(ctrl.action, super::steps::Action::BadgeSize(_)) && let Some(badges) = groups.last_mut() {
+            // Keep all three choices beside the badge swatch when wrapping.
+            badges.push((kind, BTN));
+        } else {
+            let pad = if ctrl.color.is_some() { 38. } else { 16. };
+            groups.push(vec![(kind, (w.ceil() + pad).max(BTN))]);
+        }
     }
     if tool {
         groups.push(vec![(Kind::Btn(Act::Style), BTN)]);
@@ -230,14 +237,16 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
         match it.kind {
             Kind::Btn(Act::Step(a)) => {
                 let Some(c) = m.inp.controls.iter().find(|c| c.action == a) else { continue };
-                if c.active || hovered {
-                    chrome::fill(f, r, ui.px(6.0), if c.active { th.accent_bg } else { th.bg_hover });
+                let selected = c.active && c.color.is_none();
+                if selected || hovered {
+                    chrome::fill(f, r, r.h / 2., if selected { th.selected } else { th.bg_hover });
                 }
                 if let Some(color) = c.color {
-                    chrome::swatch_r(f, ui, cx, cy, ui.px(8.0), color, 1.0);
+                    chrome::color_dot(f, ui, Pt::new(r.x + ui.px(16.), cy), ui.px(8.), color, (c.active, hovered), 1.);
+                    chrome::text(f, ui, 13., &c.label, r.x + ui.px(30.), cy, th.text);
                 } else {
                     let tw = chrome::tw(ui, 13., &c.label);
-                    chrome::text(f, ui, 13., &c.label, cx - tw / 2.0, cy, if c.active { th.accent_fg } else { th.text });
+                    chrome::text(f, ui, 13., &c.label, cx - tw / 2.0, cy, if c.active { th.selected_ink } else { th.text });
                 }
                 continue;
             }
@@ -267,7 +276,8 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
                     let b = chrome::preview_box(ui, r);
                     let x = r.x + (ui.px(34.) - chrome::tw(ui, 12., &num)) / 2.;
                     chrome::text(f, ui, 12., &num, x, cy, th.text);
-                    chrome::size_preview(f, ui, b, (t.tool, v as f32), m.inp.color.unwrap_or(th.icon), t.next, 1.);
+                    let color = m.inp.controls.iter().find_map(|c| c.color).or(m.inp.color).unwrap_or(th.icon);
+                    chrome::size_preview(f, ui, b, (t.tool, v as f32), color, t.next, 1.);
                 } else if m.inp.text {
                     let (nw, uw) = (chrome::tw(ui, 12.0, &num), chrome::tw(ui, 10.5, "px"));
                     let x0 = cx - (nw + ui.px(3.0) + uw) / 2.0;
@@ -290,7 +300,7 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
                     Act::ObjStyle(st) => m.inp.style == Some(st),
                     a => fmt_on(a, m.inp.fmt),
                 };
-                let rad = if f.backdrop.is_some() { r.h / 2. } else { ui.px(6.0) };
+                let rad = r.h / 2.;
                 if on {
                     chrome::fill(f, r, rad, th.selected);
                 } else if hovered {

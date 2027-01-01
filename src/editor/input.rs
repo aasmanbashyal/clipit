@@ -25,10 +25,26 @@ impl Edit {
             return;
         }
         self.assist_input();
-        // The color ring takes the keys while it is open: Esc closes it.
-        if self.assist.ring.is_some() {
+        if let Some(r) = &mut self.assist.ring {
             if escape {
                 self.assist.ring = None;
+            } else if is_arrow {
+                let n = r.colors.len();
+                let i = match r.hot {
+                    Some(assist::RingHit::Swatch(i)) => i,
+                    _ => r.cur.unwrap_or(if left || up { 0 } else { n - 1 }),
+                };
+                let next = (i + if left || up { n - 1 } else { 1 }) % n;
+                r.hot = Some(assist::RingHit::Swatch(next));
+            } else if enter {
+                let c = r.c;
+                if let Some(assist::RingHit::Swatch(i)) = r.hot {
+                    let color = r.colors[i];
+                    self.assist.ring = None;
+                    self.apply_act(Act::Color(color), c);
+                } else {
+                    self.ring_click(c);
+                }
             }
             return;
         }
@@ -222,9 +238,8 @@ impl Edit {
             Action::UiReset => self.set_ui_size(UiSize::Auto, Instant::now()),
             Action::Cancel => cancel_key(self),
             Action::CopyColor => self.copy_color(mouse),
-            // In record mode (or with the Record popover open) Enter
-            // records; never in a run with tasks (`gui --copy`: no Record).
-            Action::Accept if (self.rec.mode || self.rec.open) && self.tasks.is_empty() => {
+            // Enter follows the visible mode, including after a hotkey launch.
+            Action::Accept if self.rec.open && self.tasks.is_empty() => {
                 self.apply_act(Act::RecStart, mouse)
             }
             Action::Accept => accept_key(self),
@@ -309,7 +324,7 @@ impl Edit {
         }
         let n = tools::wheel_notches(&mut self.wheel_acc, delta);
         if n != 0 && let Some(mini) = &self.obj.mini && let Some(item) = self.obj.mini_hover.and_then(|i| mini.items.get(i))
-            && let toolbar::Kind::Btn(Act::Step(a @ (steps::Action::Radius | steps::Action::BadgeSize))) = item.kind {
+            && let toolbar::Kind::Btn(Act::Step(a @ steps::Action::BadgeSize(_))) = item.kind {
             self.change_style(a, Some(n));
             return;
         }

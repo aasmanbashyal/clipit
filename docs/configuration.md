@@ -48,7 +48,7 @@ copy_after_capture = false        # true on macOS, copies the image when saving
 # Look
 theme = "auto"                    # "auto" (follow the OS), "dark" or "light"
 language = ""                     # UI language: "" = the system's, else a tag ("en", "de", "pt-BR"); other than English, downloaded when first used
-ui_color = ""                     # optional #rrggbb accent, empty uses the theme default (neutral in dark mode)
+ui_color = ""                     # optional #rrggbb accent, empty uses the default blue
 ui_scale = "auto"                 # overlay UI size: "auto" (each display's scaling) or
                                   # 75, 90, 100, 125, 150, 200 (% on top of it)
 contrast_opacity = 148            # dim strength outside the selection (0-255)

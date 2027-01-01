@@ -256,8 +256,55 @@ fn ring_hit_testing() {
     // Kept on the monitor.
     let area = fr(0.0, 0.0, 1440.0, 900.0);
     let k = ring_center(Pt::new(5.0, 895.0), area, 1.0);
-    assert!(k.x - (RING_R + 13.0 + 9.0) >= 0.0 && k.y + RING_R + 13.0 + 9.0 <= 900.0);
+    assert!(k.x - ring_outer() >= 0.0 && k.y + ring_outer() <= 900.0);
     assert_eq!(ring_center(Pt::new(700.0, 400.0), area, 1.0), Pt::new(700.0, 400.0));
+}
+
+#[test]
+fn standalone_wheel_fits_the_visible_display_from_both_top_corners() {
+    for x in [0, 1023] {
+        let mut a = app(None);
+        let e = ed(&mut a);
+        e.shot.scale = 2.5;
+        e.shot.monitors = vec![(0, 0, 1024, 768)];
+        e.display_frames = vec![((0, 0, 1024, 768), (0, 66, 1024, 594))];
+        e.cfg.recent_colors = vec!["#336699".into(); config::RECENT_MAX];
+        rdown(&mut a, x, 0);
+        rup(&mut a, x, 0);
+        let c = ed(&mut a).assist.ring.as_ref().unwrap().c;
+        let radius = ring_outer() * ed(&mut a).ui_scale();
+        assert!(c.x - radius >= 0. && c.x + radius <= 1024. && c.y - radius >= 66.);
+        ed(&mut a).ring_click(c);
+        let p = scene(&mut a).bar.as_ref().unwrap().tb.pop.unwrap();
+        assert!(p.x >= 0. && p.x1() <= 1024. && p.y >= 66. && p.y1() <= 660., "{p:?}");
+    }
+}
+
+#[test]
+fn quick_colors_preview_before_committing_and_keep_the_wheel_nearby() {
+    let mut a = app(Some(fr(100., 100., 900., 600.)));
+    let current = ed(&mut a).color();
+    let colors = palette_colors(&ed(&mut a).cfg);
+    rdown(&mut a, 600, 300);
+    rup(&mut a, 600, 300);
+    key_m(&mut a, key::LEFT, NONE);
+    let r = scene(&mut a).ring.as_ref().unwrap();
+    assert_eq!(r.hot, Some(RingHit::Swatch(r.colors.len() - 1)));
+    assert_eq!(ed(&mut a).color(), current);
+    key_m(&mut a, key::RIGHT, NONE);
+    key_m(&mut a, key::RIGHT, NONE);
+    key_m(&mut a, key::RETURN, NONE);
+    assert_eq!(ed(&mut a).color(), colors[1]);
+    assert!(ed(&mut a).assist.ring.is_none());
+
+    ed(&mut a).tool_menu = Some(toolbar::ToolMenu::More);
+    rdown(&mut a, 600, 300);
+    rup(&mut a, 600, 300);
+    a.on_event(Ev::Down { x: 600, y: 300 });
+    a.on_event(Ev::Up { x: 600, y: 300 });
+    let t = &scene(&mut a).bar.as_ref().unwrap().tb;
+    let wheel = t.items.iter().find(|it| it.kind == toolbar::Kind::PickHue).unwrap().r;
+    assert_eq!((wheel.x + wheel.w * 0.5, wheel.y + wheel.h * 0.5), (600., 300.));
 }
 
 /// Press, drag towards swatch `i`, release: the tool takes the color
@@ -308,7 +355,8 @@ fn ring_click_mode_and_cancel() {
     rdown(&mut a, 600, 400);
     rup(&mut a, 600, 400);
     let r = ed(&mut a).assist.ring.clone().expect("still open");
-    assert!(!r.held && r.custom);
+    assert!(!r.held);
+    assert_eq!(r.color, before);
     // Hover highlights only on a swatch now.
     let q = ring_swatch(r.c, 1, r.colors.len(), 1.0);
     mv(&mut a, q.x as i32, q.y as i32);
@@ -511,7 +559,7 @@ fn accept_on_select_copies_or_saves_unless_alt() {
     // Record mode records instead.
     let mut a = app(None);
     ed(&mut a).assist.accept = Some(AcceptOn::Copy);
-    ed(&mut a).rec.mode = true;
+    ed(&mut a).rec.open = true;
     let e = drawn(&mut a, true);
     assert!(!e.done);
     assert_eq!(AcceptOn::from_config(" Save "), Some(AcceptOn::Save));

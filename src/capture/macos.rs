@@ -241,6 +241,34 @@ pub fn main_display_height() -> f64 {
     }
 }
 
+/// Full and usable frames in Quartz coordinates, including the menu bar,
+/// Dock and the display cutout in the excluded area. Call on the main thread.
+pub fn screen_frames(scale: f64) -> Vec<(IRect, IRect)> {
+    use crate::macos_objc::{items, msg_big0};
+    use crate::wind::{msg0, msg1, objc_cls, objc_sel};
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Insets { top: f64, left: f64, bottom: f64, right: f64 }
+
+    let flip = main_display_height();
+    let rect = |r: CGRect| (r.origin.x, flip - r.origin.y - r.size.height, r.size.width, r.size.height);
+    // NSScreen uses a bottom-left origin. Convert the two edges before
+    // rounding so all displays use the same pixel grid as the capture.
+    unsafe {
+        let arr: *mut c_void = msg0(objc_cls(c"NSScreen"), objc_sel(c"screens"));
+        let safe = objc_sel(c"safeAreaInsets");
+        items(arr).into_iter().map(|s| {
+            let full = rect(msg_big0(s, objc_sel(c"frame")));
+            let (x, y, w, h) = rect(msg_big0(s, objc_sel(c"visibleFrame")));
+            let has_safe: i8 = msg1(s, objc_sel(c"respondsToSelector:"), safe);
+            let i: Insets = if has_safe != 0 { msg_big0(s, safe) } else { Insets::default() };
+            let (l, t) = (x.max(full.0 + i.left), y.max(full.1 + i.top));
+            let (r, b) = ((x + w).min(full.0 + full.2 - i.right), (y + h).min(full.1 + full.3 - i.bottom));
+            (pts::rect_px(full, scale), pts::rect_px((l, t, r - l, b - t), scale))
+        }).collect()
+    }
+}
+
 /// Activate the process and raise our overlay so it receives key events.
 /// Only ever called from driver callbacks on the pump thread (inside the
 /// loop's autorelease pool); a zero `MAIN_WINDOW` means `run` has exited.

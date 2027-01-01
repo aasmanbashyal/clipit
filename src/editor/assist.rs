@@ -7,7 +7,7 @@
 use super::chrome::{self, HintPart, Ui};
 use super::compose::PxRect;
 use super::*;
-use crate::theme::SHADOW;
+use crate::icon_path::draw_icon;
 use crate::uifb::Fb;
 
 /// What "Accept on select" (Settings › Capture, `--accept-on-select`)
@@ -65,9 +65,9 @@ const HINT_MOVE_PX: f32 = 3.0;
 /// The color ring: swatch centres this far out, swatch radius, the
 /// centre button's radius and the panel's margin (logical px).
 pub const RING_R: f32 = 70.0;
-const RING_SW: f32 = 13.0;
+const RING_SW: f32 = 14.0;
 const RING_C: f32 = 17.0;
-const RING_PAD: f32 = 9.0;
+const RING_PAD: f32 = 10.0;
 /// The most colors the ring shows.
 pub const RING_MAX: usize = 12;
 /// The centre's dead zone (logical px): releasing there without having
@@ -87,7 +87,7 @@ pub enum RingHit {
 pub(super) struct Ring {
     /// Its centre (the press point, kept on the monitor).
     pub c: Pt,
-    pub colors: Vec<C4>,
+    pub colors: Arc<[C4]>,
     /// The current color's swatch.
     pub cur: Option<usize>,
     pub hot: Option<RingHit>,
@@ -98,15 +98,14 @@ pub(super) struct Ring {
     pub left: bool,
     /// Where the right button went down.
     pub press: Pt,
-    /// The centre opens the color wheel (it needs the toolbar).
-    pub custom: bool,
+    /// Current color, even when it is not a preset.
+    pub color: C4,
 }
 
 /// The helpers' state on [`Edit`].
 pub(super) struct Assist {
     pub ring: Option<Ring>,
-    /// The color picker opened from the ring with nothing selected: it
-    /// stands alone here (no toolbar to hang off).
+    /// Centre of the quick ring that opened the custom color picker.
     pub pick_at: Option<Pt>,
     /// Each monitor (image coordinates) with its DPI scale.
     pub mon_scales: Vec<(capture::IRect, f32)>,
@@ -217,10 +216,10 @@ pub struct MagUi {
 #[derive(Clone, PartialEq, Debug)]
 pub struct RingUi {
     pub c: Pt,
-    pub colors: Vec<C4>,
+    pub colors: Arc<[C4]>,
     pub cur: Option<usize>,
     pub hot: Option<RingHit>,
-    pub custom: bool,
+    pub color: C4,
 }
 
 /// The hint card: monitor, opacity, its words and keys.
@@ -299,18 +298,17 @@ pub fn ring_hit(c: Pt, p: Pt, n: usize, s: f32, sector: bool) -> Option<RingHit>
     if n == 0 {
         return None;
     }
-    if sector {
-        let step = std::f32::consts::TAU / n as f32;
-        let a = dy.atan2(dx) + std::f32::consts::FRAC_PI_2;
-        let i = ((a / step).round() as i32).rem_euclid(n as i32) as usize;
-        return Some(RingHit::Swatch(i));
+    let step = std::f32::consts::TAU / n as f32;
+    let a = dy.atan2(dx) + std::f32::consts::FRAC_PI_2;
+    let i = ((a / step).round() as i32).rem_euclid(n as i32) as usize;
+    if !sector {
+        // Only the nearest swatch can be under the pointer.
+        let q = ring_swatch(c, i, n, s);
+        if (p.x - q.x).hypot(p.y - q.y) > (RING_SW + 4.) * s {
+            return None;
+        }
     }
-    (0..n)
-        .find(|&i| {
-            let q = ring_swatch(c, i, n, s);
-            (p.x - q.x).hypot(p.y - q.y) <= (RING_SW + 4.0) * s
-        })
-        .map(RingHit::Swatch)
+    Some(RingHit::Swatch(i))
 }
 
 /// The ring's outer radius, logical px.
@@ -397,7 +395,7 @@ impl Edit {
 
     /// The crosshair, the magnifier and the color ring of this frame.
     pub(super) fn assist_scene(&self, mouse: Pt, s: f32, avoid_more: &[FRect]) -> (Option<CrossUi>, Option<MagUi>, Option<RingUi>) {
-        let ring = self.assist.ring.as_ref().map(|r| RingUi { c: r.c, colors: r.colors.clone(), cur: r.cur, hot: r.hot, custom: r.custom });
+        let ring = self.assist.ring.as_ref().map(|r| RingUi { c: r.c, colors: r.colors.clone(), cur: r.cur, hot: r.hot, color: r.color });
         let Some((x, y)) = self.mouse_px(mouse).filter(|_| self.mag_on()) else { return (None, None, ring) };
         let lw = s.round().max(1.0) as i32;
         let ui = Ui { th: &self.th, s, font: self.ui_font };
@@ -410,7 +408,7 @@ impl Edit {
         let ms = self.scale_at(mouse).unwrap_or(s);
         let mui = Ui { th: &self.th, s: ms, font: self.ui_font };
         let cap_w = cap_width(&mui, &text);
-        let area = monitor_at(&self.shot.monitors, mouse).unwrap_or(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
+        let area = monitor_at(&self.shot.monitors, mouse).map(|m| self.control_area(m)).unwrap_or(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
         let mut avoid: Vec<FRect> = self.toolbar.iter().flat_map(|t| t.surfaces()).collect();
         avoid.extend_from_slice(avoid_more);
         let (r, cap) = mag_rect(mouse, area, ms, cap_w, &avoid);
@@ -480,18 +478,24 @@ impl Edit {
         if !tools::has_color(self.cur_tool()) && self.sel_color().is_none() {
             return;
         }
-        let colors: Vec<C4> = palette_colors(&self.cfg).into_iter().take(RING_MAX).collect();
+        let mut colors = palette_colors(&self.cfg);
+        colors.truncate(RING_MAX);
         if colors.is_empty() {
             return;
         }
-        let now = self.sel_color().unwrap_or(self.color());
-        let cur = colors.iter().position(|c| (c.r, c.g, c.b, c.a) == (now.r, now.g, now.b, now.a));
+        self.finish_number();
+        let color = self.sel_color().unwrap_or(self.color());
+        let cur = colors.iter().position(|c| *c == color);
         let s = self.ui_scale();
-        let area = monitor_at(&self.shot.monitors, p).unwrap_or(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
+        let area = monitor_at(&self.shot.monitors, p).map(|m| self.control_area(m)).unwrap_or(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
+        let s = if self.sel.is_none() { toolbar::fit_scale(area, s) } else { s };
         let c = ring_center(p, area, s);
         self.palette_open = false;
         self.save_menu = false;
-        self.assist.ring = Some(Ring { c, press: p, colors, cur, hot: None, held: true, left: false, custom: true });
+        self.tool_menu = None;
+        self.size_menu = false;
+        self.snip.copy_menu = false;
+        self.assist.ring = Some(Ring { c, press: p, colors: colors.into(), cur, hot: None, held: true, left: false, color });
     }
 
     /// The right button went up: on a color it is picked; in the dead
@@ -526,9 +530,7 @@ impl Edit {
         match ring_hit(r.c, p, r.colors.len(), s, false) {
             Some(RingHit::Swatch(i)) => self.apply_act(Act::Color(r.colors[i]), p),
             Some(RingHit::Center) => {
-                // Nothing selected (no toolbar): the picker stands alone
-                // at the ring.
-                self.assist.pick_at = self.toolbar.is_none().then_some(r.c);
+                self.assist.pick_at = Some(r.c);
                 self.apply_act(Act::Wheel, p);
                 if self.pick.is_none() {
                     self.assist.pick_at = None;
@@ -563,7 +565,7 @@ impl Edit {
     /// window.
     pub(super) fn accept_new_region(&mut self) -> bool {
         let Some(m) = self.assist.accept else { return false };
-        if drag_mods().alt || self.rec.mode || self.rec.open || self.host.is_some() {
+        if drag_mods().alt || self.rec.open || self.host.is_some() {
             return false;
         }
         let min = ACCEPT_MIN * self.ui_scale();
@@ -859,43 +861,46 @@ fn mag_shadow(s: f32) -> impl Iterator<Item = (usize, f32, f32)> {
     MAG_SHADOW.into_iter().map(move |(i, dy, sp)| (i, (dy * s).round(), (sp * s).round().max(1.0)))
 }
 
+fn ring_rect(ui: &Ui, c: Pt) -> FRect {
+    let ro = ui.px(ring_outer());
+    FRect { x: c.x - ro, y: c.y - ro, w: 2. * ro, h: 2. * ro }
+}
+
 pub fn ring(f: &mut Fb, ui: &Ui, r: &RingUi) {
     let (cx, cy) = (r.c.x, r.c.y);
-    let ro = ui.px(ring_outer());
-    for &i in chrome::SMALL_LAYERS.iter().rev() {
-        let (dy, sp) = (ui.px(SHADOW[i].0), ui.px(SHADOW[i].1));
-        disc(f, cx, cy + dy, ro + sp, 0.0, ui.th.shadow[i]);
-    }
-    let lw = ui.line_px();
-    disc(f, cx, cy, ro, 0.0, ui.th.surface);
-    circle_line(f, cx, cy, ro, lw, ui.th.border);
-    let n = r.colors.len();
-    for (i, c) in r.colors.iter().enumerate() {
-        let p = ring_swatch(r.c, i, n, ui.s);
+    chrome::surface(f, ui, ring_rect(ui, r.c), ring_outer(), &chrome::SMALL_LAYERS, 1.);
+    let mut preview = r.color;
+    for (i, &c) in r.colors.iter().enumerate() {
+        let p = ring_swatch(r.c, i, r.colors.len(), ui.s);
         let hot = r.hot == Some(RingHit::Swatch(i));
-        let rad = ui.px(if hot { RING_SW + 2.0 } else { RING_SW });
-        if hot || r.cur == Some(i) {
-            let ring_c = if hot { ui.th.accent } else { ui.th.text };
-            f.stroke_circle(p.x, p.y, rad + ui.px(3.0), ui.px(2.0), ring_c);
-        }
-        chrome::swatch_r(f, ui, p.x, p.y, rad, *c, 1.0);
+        if hot { preview = c; }
+        chrome::color_dot(f, ui, p, ui.px(RING_SW), c, (r.cur == Some(i), hot), 1.);
     }
-    // The centre: the color wheel (dimmed without a toolbar to hang it on).
-    let k = if r.custom { 1.0 } else { 0.4 };
-    let hot = r.hot == Some(RingHit::Center) && r.custom;
-    let bg = if hot { ui.th.bg_pressed } else { ui.th.bg_hover };
-    f.fill_circle(cx, cy, ui.px(RING_C), bg);
-    chrome::rainbow(f, ui, cx, cy, ui.px(9.0), k);
-    if hot {
-        let label = tr!("editor.palette.custom");
-        let w = chrome::tw(ui, 11.0, label);
-        chrome::text(f, ui, 11.0, label, cx - w / 2.0, cy + ui.px(RING_C + 11.0), ui.th.text_muted);
+    // The centre previews a color without editing the annotation. The
+    // spectrum rim and plus lead to the full picker.
+    let over = r.hot == Some(RingHit::Center);
+    let rad = ui.px(if over { RING_C + 3. } else { RING_C + 1. });
+    chrome::rainbow(f, ui, cx, cy, rad, 1.);
+    f.fill_circle(cx, cy, rad - ui.px(3.), ui.th.surface);
+    chrome::swatch_r(f, ui, cx, cy, rad - ui.px(4.5), preview, 1.);
+    let sz = ui.px(18.);
+    draw_icon(f, "plus", cx - sz * 0.5, cy - sz * 0.5, sz, chrome::swatch_ink(preview));
+    let label = pick::hex_text(preview);
+    let w = chrome::tw(ui, 12., &label);
+    chrome::text(f, ui, 12., &label, cx - w * 0.5, cy + ui.px(32.), ui.th.text);
+    if preview.a != 255 || over {
+        let note = if preview.a != 255 {
+            format!("{}%", (preview.a as u32 * 100 + 127) / 255)
+        } else {
+            chrome::fit_text(ui, 11., tr!("editor.palette.custom"), ui.px(72.))
+        };
+        let w = chrome::tw(ui, 11., &note);
+        chrome::text(f, ui, 11., &note, cx - w * 0.5, cy - ui.px(32.), ui.th.text_muted);
     }
 }
 
 pub fn ring_bounds(ui: &Ui, r: &RingUi) -> FRect {
-    let ro = ui.px(ring_outer());
-    chrome::surface_bounds(ui, FRect { x: r.c.x - ro, y: r.c.y - ro, w: 2.0 * ro, h: 2.0 * ro })
+    chrome::surface_bounds(ui, ring_rect(ui, r.c))
 }
 
 #[cfg(test)]

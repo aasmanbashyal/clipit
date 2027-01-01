@@ -355,6 +355,7 @@ impl Edit {
     /// when it changed), or put the old one back.
     pub(super) fn close_picker(&mut self, keep: bool) {
         let Some(p) = self.pick.take() else { return };
+        self.assist.pick_at = None;
         self.loupe = None;
         if matches!(self.interact, Interact::Pick(_)) {
             self.interact = Interact::None;

@@ -2,6 +2,7 @@
 //! around the selection, the palette popover and hit-testing. Sizes are
 //! logical px from the design spec; `Input::s` scales them to image pixels.
 
+use super::compact::clear_slot;
 use super::pick::Part;
 use super::Tool;
 use crate::cam::Shape;
@@ -34,7 +35,7 @@ const SAVE_MENU_W: f32 = 16.0;
 const MENU_W: f32 = 220.0;
 const MENU_ROW: f32 = 30.0;
 const ROW_GAP: f32 = 4.0;
-const SEL_GAP: f32 = 8.0;
+pub(super) const SEL_GAP: f32 = 8.0;
 const NARROW: f32 = 260.0;
 const WRAP_SLACK: f32 = 48.0;
 const INSIDE_MIN_H: f32 = 120.0;
@@ -286,8 +287,7 @@ pub enum Kind {
     MenuItem { act: Act, label: &'static str, key: usize },
     /// A checkbox row of a menu (the Copy text menu's kinds).
     Check { act: Act, label: &'static str, on: bool },
-    /// A small square button with its own surface (the freeform toggle
-    /// next to the mode switch): accent while `on`.
+    /// An independent toggle on the capture track, currently the lasso.
     Toggle { act: Act, icon: &'static str, on: bool },
 }
 
@@ -378,12 +378,11 @@ fn place_copy_menu(cm: &CopyMenu, bar: FRect, above: bool, items: &mut Vec<Item>
     FRect { x: px, y: py, w: pw, h: ph }
 }
 
-/// The freeform toggle's side (logical px): the mode switch's height.
-const TOGGLE: f32 = 28.0;
-
 /// What shapes the color picker popover.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PickView<'a> {
+    /// Keep the hue wheel centred on the quick color ring when possible.
+    pub at: Option<Pt>,
     /// Over the Record button (the camera ring), else the palette button.
     pub ring: bool,
     /// With the opacity row.
@@ -547,18 +546,25 @@ pub fn layout(inp: &Input) -> Toolbar {
     if let Some(rv) = inp.rec { super::panel::layout(inp, rv) } else { layout_strip(inp, false) }
 }
 
-/// A tall strip may have room for controls only to one side. Fit the
-/// longest wrapped row (drawing tools plus history) in the space available.
+// Room for the longest wrapped row and for a recording panel with its
+// header. Only constrain oversized controls, never the image or export.
+const N: f32 = TOOL_ORDER.len() as f32;
+const ROW: f32 = (N + 2.) * BTN + N * IN_GAP + 2. * GROUP_GAP + 1. + 2. * (PAD + MARGIN);
+
+pub(super) fn fit_scale(area: FRect, scale: f32) -> f32 {
+    if area.is_trivial() { return scale; }
+    scale.min(area.w / ROW.max(super::panel::PANEL_W + PICK_W + SEL_GAP * 3.)).min(area.h / 448.)
+}
+
+/// A tall strip may have room for controls only to one side.
 pub(super) fn compact_scale(sel: FRect, area: FRect, scale: f32) -> f32 {
-    let n = TOOL_ORDER.len() as f32;
-    let row = (n + 2.0) * BTN + n * IN_GAP + 2.0 * GROUP_GAP + 1.0 + 2.0 * (PAD + MARGIN);
     let height = 2.0 * (PAD + BTN + ROW_GAP) + 1.0 + SEL_GAP + MARGIN;
-    let s = scale.min(area.w / row);
+    let s = fit_scale(area, scale);
     if (sel.y - area.y).max(area.y1() - sel.y1()) >= height * s {
         return s;
     }
     let side = (sel.x - area.x).max(area.x1() - sel.x1());
-    s.min((side / row).max(0.65))
+    s.min((side / ROW).max(0.65))
 }
 
 pub fn layout_capture(inp: &Input, compact: bool, tool: Option<Tool>, more: bool) -> Toolbar {
@@ -589,6 +595,71 @@ fn capture_popover(inp: &Input, bar: FRect, above: bool, items: &mut Vec<Item>) 
         },
     };
     (pop, texts)
+}
+
+/// Top-left of a `bw`x`bh` panel centred under `sel` (`above`: it went
+/// above the selection or inside its bottom edge): below when it fits,
+/// else above, else inside at the bottom (a tall selection), else below
+/// clamped; near a monitor edge it slides along it.
+pub(super) fn place_under(sel: FRect, area: FRect, (bw, bh): (f32, f32), s: f32) -> (f32, f32, bool) {
+    let (m, g) = (MARGIN * s, SEL_GAP * s);
+    let x = (sel.x + sel.w / 2.0 - bw / 2.0).clamp(area.x + m, (area.x1() - m - bw).max(area.x + m));
+    let (y, above) = if sel.y1() + g + bh <= area.y1() - m {
+        ((sel.y1() + g).max(area.y + m), false)
+    } else if sel.y - g - bh >= area.y + m {
+        ((sel.y - g - bh).min(area.y1() - m - bh), true)
+    } else if sel.h > INSIDE_MIN_H * s {
+        ((sel.y1() - g - bh).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), true)
+    } else {
+        ((sel.y1() + g).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), false)
+    };
+    (x, y, above)
+}
+
+pub(super) fn inset(r: FRect, m: f32) -> FRect {
+    FRect { x: r.x + m, y: r.y + m, w: (r.w - 2. * m).max(0.), h: (r.h - 2. * m).max(0.) }
+}
+
+/// A single track for screenshot and video. Keep the same target size,
+/// inset and order when the panel changes. Lasso is stills-only.
+pub(super) fn mode_switch(inp: &Input, items: &mut Vec<Item>) -> Option<FRect> {
+    let video = inp.rec.is_some();
+    let count = 2 * usize::from(inp.record) + usize::from(inp.freeform.is_some());
+    if !inp.top || count == 0 { return None; }
+    let (s, sel) = (inp.s, inp.sel);
+    let gap = 8. * s;
+    let area = inset(inp.area, gap);
+    let (w, h) = ((count as f32 * 36. + 6.) * s, 42. * s);
+    let target = FRect { x: sel.x, y: sel.y - gap - h, w, h };
+    // Reserve the switch first, before any mode-specific controls.
+    let mut r = clear_slot(target, area, &[sel], gap)
+        .or_else(|| clear_slot(FRect { x: sel.x + gap, y: sel.y + gap, ..target }, area, &[], gap))?;
+    // On short displays leave one side tall enough for the setup panel
+    // before the first click. Changing modes must not move the switch.
+    let reserve = super::panel::SETUP_H * s + gap;
+    if inp.record && (r.y - area.y).max(area.y1() - r.y1()) < reserve {
+        let band = (area.h - reserve).max(h);
+        let top = FRect { h: band, ..area };
+        let bottom = FRect { y: area.y1() - band, ..top };
+        let (near, far) = if r.y - area.y < area.y1() - r.y1() { (top, bottom) } else { (bottom, top) };
+        r = clear_slot(r, near, &[sel], gap).or_else(|| clear_slot(r, far, &[sel], gap))
+            .or_else(|| clear_slot(r, near, &[], gap)).unwrap_or(r);
+    }
+    items.push(Item { kind: Kind::ModeTrack, r, disabled: false });
+    let mut x = r.x + 4. * s;
+    let mut add = |kind, disabled| {
+        let cell = FRect { x, y: r.y + 4. * s, w: 34. * s, h: 34. * s };
+        items.push(Item { kind, r: cell, disabled });
+        x += 36. * s;
+    };
+    if inp.record {
+        add(Kind::Mode { video: false, on: !video }, false);
+        add(Kind::Mode { video: true, on: video }, false);
+    }
+    if let Some(on) = inp.freeform {
+        add(Kind::Toggle { act: Act::Freeform, icon: "lasso", on: on && !video }, video);
+    }
+    Some(r)
 }
 
 fn layout_strip(inp: &Input, compact: bool) -> Toolbar {
@@ -622,90 +693,69 @@ fn layout_strip(inp: &Input, compact: bool) -> Toolbar {
 
     let (bw, bh) = (w * s, h * s);
     let sel = inp.sel;
-    let g = SEL_GAP * s;
-    // Centred on the selection; near a monitor edge it slides along it
-    // (never over to the other side).
-    let x = (sel.x + sel.w / 2.0 - bw / 2.0).clamp(area.x + m, (area.x1() - m - bw).max(area.x + m));
-    let (y, above) = if sel.y1() + g + bh <= area.y1() - m {
-        (sel.y1() + g, false)
-    } else if sel.y - g - bh >= area.y + m {
-        (sel.y - g - bh, true)
-    } else if sel.h > INSIDE_MIN_H * s {
-        ((sel.y1() - g - bh).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), true)
-    } else {
-        ((sel.y1() + g).clamp(area.y + m, (area.y1() - m - bh).max(area.y + m)), false)
-    };
+    let (x, y, above) = place_under(sel, area, (bw, bh), s);
     for it in &mut items {
         it.r = FRect { x: x + it.r.x * s, y: y + it.r.y * s, w: it.r.w * s, h: it.r.h * s };
     }
     let mut bar = FRect { x, y, w: bw, h: bh };
-    let gap = 8.0 * s;
-    if compact && let Some(to) = super::compact::clear_slot(bar, area, &[sel], gap) {
-        relocate(&mut items, bar, to);
-        bar = to;
+    let gap = SEL_GAP * s;
+    let slot = items.len();
+    let mode = mode_switch(inp, &mut items);
+    let extra: Vec<_> = mode.into_iter().collect();
+    if compact || mode.is_some_and(|r| crate::objects::numbered::overlap(r, bar) > 0.) {
+        let target = place_clear(bar, area, &extra, sel, gap);
+        if let Some(to) = target {
+            relocate(&mut items[..slot], bar, to);
+            bar = to;
+        }
     }
     let pop_start = items.len();
     let (mut pop, texts) = capture_popover(inp, bar, above, &mut items);
-    // The mode switch above the selection (recording works here).
-    if compact && let Some(p) = pop && let Some(to) = super::compact::clear_slot(p, area, &[sel, bar], gap) {
-        relocate(&mut items[pop_start..], p, to);
-        pop = Some(to);
-    }
-    let top_start = items.len();
-    let mut extra = Vec::new();
-    let mut mode = (inp.record && inp.top).then(|| {
-        let up = above.then(|| pop.map_or(bar, |p| union(bar, p))).filter(|b| b.y1() <= sel.y + 0.5);
-        super::panel::place_top(sel, area, s, false, up, &mut items, &mut extra)
-    });
-    // The freeform toggle: right of the mode switch (else above the
-    // selection's left end); the size label follows it.
-    if let (Some(on), true) = (inp.freeform, inp.top) {
-        let h = TOGGLE * s;
-        let r = match mode {
-            Some(m) => FRect { x: m.x1() + 6.0 * s, y: m.y + (m.h - h) / 2.0, w: h, h },
-            None => {
-                // Off the toolbar above (as the mode switch keeps off it).
-                let x = sel.x.clamp(area.x, (area.x1() - h).max(area.x));
-                let up = sel.y - 8.0 * s - h;
-                let bar_up = above.then(|| pop.map_or(bar, |p| union(bar, p)));
-                let clash = bar_up.is_some_and(|b| up < b.y1() && up + h > b.y && x < b.x1() && x + h > b.x);
-                let y = if up >= area.y + 4.0 * s && !clash { up } else { sel.y + 8.0 * s };
-                FRect { x, y, w: h, h }
-            }
-        };
-        items.push(Item { kind: Kind::Toggle { act: Act::Freeform, icon: "lasso", on }, r, disabled: false });
-        extra.push(r);
-        mode = Some(mode.map_or(r, |m| union(m, r)));
-    }
-    // Keep the lasso and mode switch together at the right display edge.
-    if let Some(group) = mode && group.x1() > area.x1() {
-        let to = FRect { x: (area.x1() - group.w).max(area.x), ..group };
-        relocate(&mut items[top_start..], group, to);
-        for surface in &mut extra {
-            surface.x += to.x - group.x;
-        }
-        mode = Some(to);
-    }
-    if compact && let Some(group) = mode {
-        let mut busy = vec![sel, bar];
-        busy.extend(pop);
-        let edge = pop.map_or(bar, |p| union(bar, p));
-        let y = if above { edge.y - gap - group.h } else { edge.y1() + gap };
-        let want = FRect { x: bar.x, y, ..group };
-        if let Some(to) = super::compact::clear_slot(want, area, &busy, gap) {
-            relocate(&mut items[top_start..], group, to);
-            for q in &mut extra {
-                q.x += to.x - group.x;
-                q.y += to.y - group.y;
-            }
-            mode = Some(to);
-        } else {
-            items.truncate(top_start);
-            extra.clear();
-            mode = None;
+    if let Some(p) = pop {
+        let mut avoid = extra.clone();
+        avoid.push(bar);
+        let to = if compact { place_clear(p, area, &avoid, sel, gap) } else { clear_slot(p, area, &avoid, gap) };
+        if let Some(to) = to {
+            relocate(&mut items[pop_start..], p, to);
+            pop = Some(to);
+        } else if let Some((b, q)) = fit_pair(bar, p, area, &extra, gap) {
+            relocate(&mut items[..slot], bar, b);
+            relocate(&mut items[pop_start..], p, q);
+            bar = b;
+            pop = Some(q);
         }
     }
     Toolbar { bar, pop, items, wrapped, above, texts, extra, mode, video: false, docked: false }
+}
+
+/// Prefer a free space outside the crop, then allow the control inside
+/// the image. Other controls always remain usable.
+pub(super) fn place_clear(r: FRect, area: FRect, avoid: &[FRect], sel: FRect, gap: f32) -> Option<FRect> {
+    super::compact::free_slot(r, area, avoid, Some(sel), gap).or_else(|| clear_slot(r, area, avoid, gap))
+}
+
+/// If the bar divides the available space in two, dock it to the closest
+/// edge that leaves a complete slot for its menu.
+pub(super) fn fit_pair(bar: FRect, pop: FRect, area: FRect, avoid: &[FRect], gap: f32) -> Option<(FRect, FRect)> {
+    let mut busy = avoid.to_vec();
+    let mut best = None;
+    let mut distance = f32::INFINITY;
+    for y in [area.y, area.y1() - bar.h] {
+        for x in [bar.x, area.x, area.x1() - bar.w] {
+            let want = FRect { x, y, ..bar };
+            let Some(b) = clear_slot(want, area, avoid, gap) else { continue };
+            busy.push(b);
+            let to = clear_slot(pop, area, &busy, gap);
+            busy.pop();
+            let Some(p) = to else { continue };
+            let d = (b.y - bar.y).abs() + (b.x - bar.x).abs() + (p.y - pop.y).abs() + (p.x - pop.x).abs();
+            if d < distance {
+                best = Some((b, p));
+                distance = d;
+            }
+        }
+    }
+    best
 }
 
 pub(super) fn relocate(items: &mut [Item], from: FRect, to: FRect) {
@@ -852,12 +902,16 @@ pub fn add_size_menu(tb: &mut Toolbar, label: FRect, keys: &[String], area: FRec
     let px = label.x.clamp(area.x + m, (area.x1() - m - pw).max(area.x + m));
     let below = label.y1() + POP_GAP * s;
     let py = if below + ph <= area.y1() - m { below } else { (label.y - POP_GAP * s - ph).max(area.y + m) };
+    let want = FRect { x: px, y: py, w: pw, h: ph };
+    let avoid: Vec<_> = tb.surfaces().chain([label]).collect();
+    let Some(menu) = clear_slot(want, inset(area, m), &avoid, POP_GAP * s) else { return false };
+    let (px, py) = (menu.x, menu.y);
     for (i, &(act, text)) in size_menu().iter().enumerate() {
         let r = FRect { x: px + PAD * s, y: py + (PAD + i as f32 * MENU_ROW) * s, w: pw - 2.0 * PAD * s, h: MENU_ROW * s };
         tb.items.push(Item { kind: Kind::MenuItem { act, label: text.get(), key: tb.texts.len() + i }, r, disabled: false });
     }
     tb.texts.extend(keys.iter().cloned());
-    tb.pop = Some(FRect { x: px, y: py, w: pw, h: ph });
+    tb.pop = Some(menu);
     true
 }
 
@@ -897,31 +951,27 @@ fn place_pop(pw: f32, ph: f32, anchor: FRect, bar: FRect, above: bool, inp: &Inp
 /// Popover 6 px from the bar on the side away from the selection (below a
 /// bar that sits below it, above a bar that sits above/inside it), falling
 /// back to the other side when it does not fit; centred over the swatch
-/// button, one row of dots and the rainbow swatch (the color picker).
+/// button. Wrap the swatches beside a rail on a narrow display.
 fn place_palette(colors: &[C4], bar: FRect, above: bool, items: &mut Vec<Item>, inp: &Input) -> FRect {
     let s = inp.s;
-    let m = MARGIN * s;
-    let n = colors.len() as f32 + 1.0;
-    let pw = (n * DOT_BTN + (n - 1.0) * DOT_GAP + 2.0 * PAD) * s;
-    let ph = (DOT_BTN + 2.0 * PAD) * s;
+    let room = items.iter().find(|it| it.kind == Kind::Rail).map_or(inp.area.w, |it| {
+        (it.r.x - inp.area.x).max(inp.area.x1() - it.r.x1())
+    });
+    let n = colors.len() + 1;
+    let capacity = ((room / s - 2. * (MARGIN + PAD) + DOT_GAP) / (DOT_BTN + DOT_GAP)) as usize;
+    let rows = n.div_ceil(capacity.max(1));
+    let cols = n.div_ceil(rows);
+    let span = |count: usize| (count as f32 * (DOT_BTN + DOT_GAP) - DOT_GAP + 2. * PAD) * s;
+    let (pw, ph) = (span(cols), span(rows));
     let anchor = items
         .iter()
         .find(|it| it.kind == Kind::Btn(Act::Palette))
         .map(|it| it.r)
         .unwrap_or(bar);
-    let px = (anchor.x + anchor.w / 2.0 - pw / 2.0).clamp(inp.area.x + m, (inp.area.x1() - m - pw).max(inp.area.x + m));
-    let up = bar.y - POP_GAP * s - ph;
-    let down = bar.y1() + POP_GAP * s;
-    let py = if above {
-        if up < inp.area.y + m { down } else { up }
-    } else if down + ph > inp.area.y1() - m {
-        up
-    } else {
-        down
-    };
+    let (px, py) = place_pop(pw, ph, anchor, bar, above, inp);
     let at = |i: usize| FRect {
-        x: px + (PAD + i as f32 * (DOT_BTN + DOT_GAP)) * s,
-        y: py + PAD * s,
+        x: px + (PAD + (i % cols) as f32 * (DOT_BTN + DOT_GAP)) * s,
+        y: py + (PAD + (i / cols) as f32 * (DOT_BTN + DOT_GAP)) * s,
         w: DOT_BTN * s,
         h: DOT_BTN * s,
     };
@@ -989,7 +1039,14 @@ pub(super) fn place_picker(pv: &PickView, bar: FRect, above: bool, items: &mut V
     let (pw, ph) = (PICK_W * s, y * s);
     let at = if pv.ring { Act::Record } else { Act::Palette };
     let anchor = items.iter().find(|it| it.kind == Kind::Btn(at)).map(|it| it.r).unwrap_or(bar);
-    let (px, py) = place_pop(pw, ph, anchor, bar, above, inp);
+    let (px, py) = if let Some(c) = pv.at {
+        let room = inset(inp.area, SEL_GAP * s);
+        let x = (c.x - pw * 0.5).clamp(room.x, (room.x1() - pw).max(room.x));
+        let y = (c.y - (PICK_PAD + WHEEL * 0.5) * s).clamp(room.y, (room.y1() - ph).max(room.y));
+        (x, y)
+    } else {
+        place_pop(pw, ph, anchor, bar, above, inp)
+    };
     for it in local {
         let r = FRect { x: px + it.r.x * s, y: py + it.r.y * s, w: it.r.w * s, h: it.r.h * s };
         items.push(Item { r, ..it });
@@ -1032,7 +1089,7 @@ impl Toolbar {
         self.items.iter().find(|it| it.kind == Kind::Rail).map(|it| it.r)
     }
 
-    pub fn surfaces(&self) -> impl Iterator<Item = FRect> + '_ {
+    pub fn surfaces(&self) -> impl Iterator<Item = FRect> + Clone + '_ {
         std::iter::once(self.bar).chain(self.pop).chain(self.extra.iter().copied())
     }
 
@@ -1082,25 +1139,6 @@ impl Toolbar {
     pub fn contains(&self, p: Pt) -> bool {
         hit(self.bar, p) || self.pop.is_some_and(|r| hit(r, p)) || self.extra.iter().any(|r| hit(*r, p))
     }
-
-    /// A copy scaled by `z` about the anchor edge (scale-in animation).
-    pub fn scaled(&self, z: f32) -> Toolbar {
-        let ax = self.bar.x + self.bar.w / 2.0;
-        let ay = if self.above { self.bar.y1() } else { self.bar.y };
-        let f = |r: FRect| FRect { x: ax + (r.x - ax) * z, y: ay + (r.y - ay) * z, w: r.w * z, h: r.h * z };
-        Toolbar {
-            bar: f(self.bar),
-            pop: self.pop.map(f),
-            items: self.items.iter().map(|it| Item { r: f(it.r), ..*it }).collect(),
-            wrapped: self.wrapped,
-            above: self.above,
-            texts: self.texts.clone(),
-            extra: self.extra.iter().map(|r| f(*r)).collect(),
-            mode: self.mode.map(f),
-            video: self.video,
-            docked: self.docked,
-        }
-    }
 }
 
 /// What the size label of selection `sel` keeps off (the toolbar and its
@@ -1132,6 +1170,7 @@ pub fn label_rect(sel: FRect, w: f32, s: f32, area: FRect, avoid: Option<FRect>)
             x = x.clamp(area.x, (area.x1() - w).max(area.x));
         }
     }
+    let y = y.clamp(area.y, (area.y1() - h).max(area.y));
     FRect { x, y, w, h }
 }
 
@@ -1232,11 +1271,12 @@ mod tests {
             input.freeform = Some(false);
             input.s = 1.5;
             let tb = layout(&input);
-            assert_eq!(tb.extra.len(), 2);
+            assert_eq!(tb.extra.len(), 1);
             for surface in &tb.extra {
                 assert!(surface.x >= AREA.x && surface.x1() <= AREA.x1());
             }
-            assert_eq!(tb.act_at(centre(tb.extra[1])), Some(Act::Freeform));
+            let lasso = tb.items.iter().find(|i| matches!(i.kind, Kind::Toggle { .. })).unwrap();
+            assert_eq!(tb.act_at(centre(lasso.r)), Some(Act::Freeform));
             assert_eq!(btn(&tb, Act::Size(-1)).x, tb.bar.x + PAD * input.s);
             for action in [Act::Save, Act::Copy] {
                 assert_eq!(tb.act_at(centre(btn(&tb, action))), Some(action));
@@ -1481,14 +1521,17 @@ mod tests {
     }
 
     #[test]
-    fn palette_drops_below_when_no_room_above() {
+    fn palette_slides_along_a_short_monitor_when_neither_side_fits() {
         let colors = [C4::rgb(1, 2, 3); 10];
         let mut i = inp(r(100.0, 10.0, 800.0, 200.0));
         i.area = r(0.0, 0.0, 1920.0, 68.0);
         i.palette = Some(&colors);
         let tb = layout(&i);
         assert!(tb.above);
-        assert_eq!(tb.pop.unwrap().y, tb.bar.y1() + 6.0);
+        let pop = tb.pop.unwrap();
+        assert!(pop.y >= i.area.y && pop.y1() <= i.area.y1());
+        assert_eq!(crate::objects::numbered::overlap(pop, tb.bar), 0.);
+        assert!(matches!(tb.act_at(centre(kind_at(&tb, |k| matches!(k, Kind::Rainbow(_))).r)), Some(Act::Wheel)));
     }
 
     #[test]
@@ -1526,14 +1569,6 @@ mod tests {
         assert_eq!((l.x, l.y), (908.0, 958.0));
         let l = label_rect(sel, 120.0, 1.0, AREA, None);
         assert_eq!((l.x, l.y), (900.0, 920.0));
-    }
-
-    #[test]
-    fn scaled_shrinks_toward_anchor_edge() {
-        let tb = layout(&inp(r(100.0, 100.0, 800.0, 300.0)));
-        let z = tb.scaled(0.5);
-        assert_eq!(z.bar.y, tb.bar.y);
-        assert!((z.bar.w - tb.bar.w * 0.5).abs() < 1e-3);
     }
 
     fn centre(r: FRect) -> Pt {

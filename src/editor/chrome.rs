@@ -57,7 +57,7 @@ pub(crate) fn ring(f: &mut Fb, ui: &Ui, r: FRect, radius: f32, c: C4) {
 pub(super) fn panel(f: &mut Fb, ui: &Ui, r: FRect, radius: f32, layers: &[usize], bg: C4, border: C4, k: f32) {
     let r = round(r);
     let glass = f.backdrop.is_some() && bg == ui.th.surface && radius >= 10.;
-    let rad = if glass && r.w.min(r.h) <= ui.px(54.) { r.w.min(r.h) * 0.5 } else { ui.px(radius) };
+    let rad = if radius >= 10. && r.w.min(r.h) <= ui.px(54.) { r.w.min(r.h) * 0.5 } else { ui.px(radius) };
     f.panel_shadow(r, rad, ui.s, layers, ui.th.shadow[0].fade(k));
     if glass {
         super::glass::draw(f, ui, r, rad, k);
@@ -210,14 +210,13 @@ pub struct BarState<'a> {
 }
 
 pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
-    // Video mode: the bar is the setup panel (14 px corners).
+    // Large camera setups may be fitted independently of the mode track.
+    let panel_ui = Ui { s: if tb.video { tb.bar.w / super::panel::PANEL_W } else { ui.s }, ..*ui };
     if !tb.docked {
-        surface(f, ui, tb.bar, 14.0, &ALL_LAYERS, k);
+        surface(f, &panel_ui, tb.bar, if tb.video { 22. } else { 14. }, &ALL_LAYERS, k);
     }
     if let Some(pop) = tb.pop {
-        // Opaque: the annotations under a popover never show through it.
-        let bg = C4 { a: 255, ..ui.th.surface };
-        panel(f, ui, pop, 12.0, &ALL_LAYERS, bg, ui.th.border, k * st.pop_k);
+        surface(f, ui, pop, 14., &ALL_LAYERS, k * st.pop_k);
     }
     let kp = k * st.pop_k;
     let focus = st.pick.and_then(|p| p.focus);
@@ -226,8 +225,10 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
     for (i, it) in tb.items.iter().enumerate() {
         // An isolated button repaint needs the rail under it, but none
         // of the icons or text on distant controls.
-        if rail && matches!(it.kind, Kind::Btn(_) | Kind::Mode { .. } | Kind::Toggle { .. })
-            && (it.r.x1() + 2. < x0 as f32 || it.r.x - 2. > x1 as f32
+        let local = rail && matches!(it.kind, Kind::Btn(_) | Kind::Mode { .. } | Kind::Toggle { .. })
+            || tb.video && matches!(it.kind, Kind::Seg { .. } | Kind::DevItem { .. } | Kind::Row { .. }
+                | Kind::DevBox { .. } | Kind::Switch { .. } | Kind::Primary { .. } | Kind::Mode { .. });
+        if local && (it.r.x1() + 2. < x0 as f32 || it.r.x - 2. > x1 as f32
                 || it.r.y1() + 2. < y0 as f32 || it.r.y - 2. > y1 as f32)
         {
             continue;
@@ -238,6 +239,7 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
         let in_pop = tb.pop.is_some_and(|p| it.r.x >= p.x && it.r.y >= p.y && it.r.x1() <= p.x1() + 0.5 && it.r.y1() <= p.y1() + 0.5);
         // Video mode's panel is the bar: its items fade with it.
         let kp = if tb.video && !in_pop { k } else { kp };
+        let ui = if tb.video && super::toolbar::hit(tb.bar, Pt::new(it.r.x, it.r.y)) { &panel_ui } else { ui };
         match it.kind {
             Kind::Btn(act) => {
                 button(f, ui, it, act, (hovered, pressed), st, if in_pop { kp } else { k });
@@ -281,20 +283,13 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
                 text(f, ui, 12.5, label, bx.x1() + ui.px(8.0), cy, fg.fade(kp));
             }
             Kind::Toggle { on, icon, .. } => {
-                if rail {
-                    mode_btn(f, ui, it.r, "", icon, on, hovered, k);
-                    continue;
-                }
-                let r = round(it.r);
-                panel(f, ui, r, 8.0, &ALL_LAYERS, ui.th.surface, ui.th.border, k);
-                let isz = ui.px(16.0);
-                let fg = choice(f, ui, r, ui.px(8.), on, hovered, k);
-                draw_icon(f, icon, r.x + (r.w - isz) / 2.0, r.y + (r.h - isz) / 2.0, isz, fg.fade(k));
+                mode_btn(f, ui, it.r, icon, on, hovered, if it.disabled { k * 0.38 } else { k });
             }
             Kind::SegTrack => {
                 let r = round(it.r);
-                let rad = ui.px(if r.h < ui.px(30.0) { 7.0 } else { 9.0 });
-                fill(f, r, rad, ui.th.field_bg.fade(kp));
+                let rad = r.h / 2.;
+                let tint = if ui.th.dark { C4::new(0, 0, 0, 48) } else { C4::new(255, 255, 255, 126) };
+                fill(f, r, rad, tint.fade(kp));
                 ring(f, ui, r, rad, ui.th.border.fade(kp));
             }
             Kind::Seg { label, icon, on, .. } => segment(f, ui, it.r, label, icon, on, hovered, if it.disabled { kp * 0.4 } else { kp }),
@@ -316,20 +311,19 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
             }
             Kind::Meter { lit, clip } => meter(f, ui, it.r, lit, clip, kp),
             Kind::ModeTrack | Kind::Rail => {
-                let rad = if rail { it.r.w.min(it.r.h) / (2. * ui.s) } else { 13. };
+                let rad = it.r.w.min(it.r.h) / (2. * ui.s);
                 surface(f, ui, round(it.r), rad, &ALL_LAYERS, k);
             }
             Kind::Mode { video, on } => {
-                let (label, icon) = if video { (tr!("tip.video"), "video") } else { (tr!("tip.screenshot"), "camera") };
-                mode_btn(f, ui, it.r, label, icon, on, hovered, k);
+                mode_btn(f, ui, it.r, if video { "video" } else { "camera" }, on, hovered, k);
             }
             Kind::Close => {
                 let r = round(it.r);
-                panel(f, ui, r, 8.0, &ALL_LAYERS, ui.th.surface, ui.th.border, k);
+                surface(f, ui, r, r.h / (2. * ui.s), &ALL_LAYERS, k);
                 if hovered {
-                    fill(f, r, ui.px(8.0), ui.th.danger_bg.fade(k));
+                    fill(f, r, r.h / 2., ui.th.danger_bg.fade(k));
                 }
-                let isz = ui.px(16.0);
+                let isz = ui.px(19.);
                 let fg = if hovered { ui.th.danger_fg } else { ui.th.icon };
                 draw_icon(f, "x", r.x + (r.w - isz) / 2.0, r.y + (r.h - isz) / 2.0, isz, fg.fade(k));
             }
@@ -599,7 +593,7 @@ fn mix(a: C4, b: C4, t: f32) -> C4 {
 }
 
 /// `s` cut with "…" to fit `max_w` physical px at `size`.
-fn fit_text(ui: &Ui, size: f32, s: &str, max_w: f32) -> String {
+pub(super) fn fit_text(ui: &Ui, size: f32, s: &str, max_w: f32) -> String {
     if tw(ui, size, s) <= max_w {
         return s.to_string();
     }
@@ -615,7 +609,7 @@ fn fit_text(ui: &Ui, size: f32, s: &str, max_w: f32) -> String {
 }
 
 /// `a` lies within `b`.
-fn within(a: FRect, b: FRect) -> bool {
+pub(super) fn within(a: FRect, b: FRect) -> bool {
     a.x >= b.x - 0.5 && a.y >= b.y - 0.5 && a.x1() <= b.x1() + 0.5 && a.y1() <= b.y1() + 0.5
 }
 
@@ -659,8 +653,7 @@ fn choice(f: &mut Fb, ui: &Ui, r: FRect, rad: f32, on: bool, hovered: bool, k: f
 #[allow(clippy::too_many_arguments)]
 fn segment(f: &mut Fb, ui: &Ui, r: FRect, label: &str, icon: &str, on: bool, hovered: bool, k: f32) {
     let r = round(r);
-    let rad = if f.backdrop.is_some() { r.h / 2. } else { ui.px(6.0) };
-    let fg = choice(f, ui, r, rad, on, hovered, k);
+    let fg = choice(f, ui, r, r.h / 2., on, hovered, k);
     let size = seg_text_size(ui, r, label, icon);
     let isz = if icon.is_empty() { 0.0 } else { ui.px(16.0) };
     let gap = if icon.is_empty() || label.is_empty() { 0.0 } else { ui.px(6.0) };
@@ -703,7 +696,7 @@ fn toggle(f: &mut Fb, ui: &Ui, r: FRect, on: bool, hovered: bool, k: f32) {
     let (sw, sh) = (ui.px(32.0).round(), ui.px(18.0).round());
     let t = FRect { x: (r.x1() - ui.px(6.0) - sw).round(), y: (r.y + (r.h - sh) / 2.0).round(), w: sw, h: sh };
     let track = if on {
-        if hovered { mix(th.accent, C4::rgb(255, 255, 255), 0.12) } else { th.accent }
+        if hovered { mix(th.selected, C4::rgb(255, 255, 255), 0.12) } else { th.selected }
     } else if hovered {
         th.text_muted.fade(0.55)
     } else {
@@ -738,23 +731,12 @@ fn meter(f: &mut Fb, ui: &Ui, r: FRect, lit: u8, clip: bool, k: f32) {
     }
 }
 
-/// A mode of the mode switch: icon (14 px) and label (11.5 px).
-#[allow(clippy::too_many_arguments)]
-fn mode_btn(f: &mut Fb, ui: &Ui, r: FRect, label: &str, icon: &str, on: bool, hovered: bool, k: f32) {
+/// Use the same circular target in both capture modes.
+fn mode_btn(f: &mut Fb, ui: &Ui, r: FRect, icon: &str, on: bool, hovered: bool, k: f32) {
     let r = round(r);
-    let icon_only = r.w < ui.px(48.);
-    let rad = if icon_only || f.backdrop.is_some() { r.w.min(r.h) / 2. } else { ui.px(6.) };
-    let fg = choice(f, ui, r, rad, on, hovered, k);
-    if icon_only {
-        let size = ui.px(19.);
-        draw_icon(f, icon, r.x + (r.w - size) / 2., r.y + (r.h - size) / 2., size, fg.fade(k));
-        return;
-    }
-    let (isz, gap) = (ui.px(14.0), ui.px(6.0));
-    let x = r.x + ui.px(10.0);
-    let cy = r.y + r.h / 2.0;
-    draw_icon(f, icon, x, cy - isz / 2.0, isz, fg.fade(k));
-    text(f, ui, 11.5, label, x + isz + gap, cy, fg.fade(k));
+    let fg = choice(f, ui, r, r.w.min(r.h) / 2., on, hovered, k);
+    let size = ui.px(19.);
+    draw_icon(f, icon, r.x + (r.w - size) / 2., r.y + (r.h - size) / 2., size, fg.fade(k));
 }
 
 /// "Drag · scroll to resize" under the camera bubble: a pill with the grip.
@@ -802,10 +784,10 @@ pub(super) fn dev_item(f: &mut Fb, ui: &Ui, r: FRect, name: &str, on: bool, hove
     }
 }
 
-/// "Start recording ⏎": the board's red button (40 px, 10 px corners),
-/// a dark dot, the label and the Enter key cap.
+/// Recording is the only action with a red background.
 fn start_button(f: &mut Fb, ui: &Ui, r: FRect, label: &str, (hovered, pressed): (bool, bool), k: f32) {
-    use crate::rec_ui::{ON_REC, REC};
+    const REC: C4 = C4::rgb(203, 40, 56);
+    const ON_REC: C4 = C4::rgb(255, 255, 255);
     let r = round(r);
     let bg = if pressed {
         mix(REC, C4::rgb(0, 0, 0), 0.15)
@@ -814,7 +796,7 @@ fn start_button(f: &mut Fb, ui: &Ui, r: FRect, label: &str, (hovered, pressed): 
     } else {
         REC
     };
-    let rad = ui.px(10.0);
+    let rad = r.h / 2.;
     fill(f, r, rad, bg.fade(k));
     ring(f, ui, r, rad, C4::new(255, 255, 255, 46).fade(k));
     let (dot_r, gap) = (ui.px(5.0), ui.px(10.0));
@@ -842,7 +824,7 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
     let danger = act == Act::Exit;
     let copy = act == Act::Copy;
     let k = if it.disabled { k * 0.34 } else { k };
-    let rad = if f.backdrop.is_some() { r.h.min(r.w) / 2. } else { ui.px(if r.h >= ui.px(36.) { 10. } else { 8. }) };
+    let rad = r.h.min(r.w) / 2.;
     let solid = copy || active;
     let bg = if solid {
         Some(if pressed { th.selected.fade(0.8) } else { th.selected })
@@ -983,9 +965,13 @@ pub fn size_preview(f: &mut Fb, ui: &Ui, b: FRect, (tool, size): (Tool, f32), c:
             let w = text_width(font, px, "Aa");
             f.draw_text(font, px, "Aa", b.x + (b.w - w) / 2.0, cy - text_height(font, px) / 2.0, c.fade(k));
         }
-        Tool::NumberedRect | Tool::Counter => {
-            // Preview the next label, including after a deletion or undo.
-            let d = if tool == Tool::NumberedRect { cap } else { size.clamp(4.0, cap) }.round();
+        Tool::NumberedRect => {
+            let w = (cap * (1. + 0.48 * next_counter.max(1).ilog10() as f32)).min(b.w);
+            let badge = FRect { x: b.x + (b.w - w) * 0.5, y: cy - cap * 0.5, w, h: cap };
+            crate::objects::numbered::round_badge(&mut f.surf(), badge, next_counter, c.fade(k));
+        }
+        Tool::Counter => {
+            let d = size.clamp(4.0, cap).round();
             let c0 = Pt::new((b.x + b.w / 2.0).round(), cy.round());
             let tag = crate::objects::Obj::Counter { c: c0, n: next_counter, color: c.fade(k), d, tail: None };
             tag.render_into(&mut f.surf(), None);
@@ -1012,15 +998,27 @@ fn swatch(f: &mut Fb, ui: &Ui, cx: f32, cy: f32, c: C4, k: f32) {
     swatch_r(f, ui, cx, cy, ui.px(9.0), c, k);
 }
 
-fn dot(f: &mut Fb, ui: &Ui, r: FRect, c: C4, (selected, hovered): (bool, bool), k: f32) {
-    let r = round(r);
+pub(super) fn swatch_ink(c: C4) -> C4 {
+    // Transparent swatches show a light checkerboard under the color.
+    let blend = |v: u8| ((v as u32 * c.a as u32 + 230 * (255 - c.a as u32)) / 255) as u8;
+    crate::objects::counter_ink(C4::rgb(blend(c.r), blend(c.g), blend(c.b)))
+}
+
+pub(super) fn color_dot(f: &mut Fb, ui: &Ui, p: Pt, radius: f32, c: C4, (selected, hovered): (bool, bool), k: f32) {
+    let r = radius + if hovered { ui.px(1.) } else { 0. };
     if selected || hovered {
-        fill(f, r, ui.px(7.0), ui.th.bg_hover.fade(k));
+        let outline = if hovered { ui.th.accent } else { ui.th.text };
+        f.stroke_circle(p.x, p.y, r + ui.px(2.5), ui.px(1.8), outline.fade(k));
     }
+    swatch_r(f, ui, p.x, p.y, r, c, k);
     if selected {
-        ring(f, ui, r, ui.px(7.0), ui.th.accent_ring.fade(k));
+        let size = r * 1.32;
+        draw_icon(f, "check", p.x - size * 0.5, p.y - size * 0.5, size, swatch_ink(c).fade(k));
     }
-    swatch(f, ui, r.x + r.w / 2.0, r.y + r.h / 2.0, c, k);
+}
+
+fn dot(f: &mut Fb, ui: &Ui, r: FRect, c: C4, state: (bool, bool), k: f32) {
+    color_dot(f, ui, Pt::new(r.x + r.w / 2., r.y + r.h / 2.), ui.px(10.), c, state, k);
 }
 
 /// Accent border with dark (or light) outer/inner lines (the selection's,
@@ -1117,15 +1115,23 @@ pub type LabelAt = ([Option<FRect>; 2], Option<FRect>);
 fn follow_rect(ui: &Ui, sr: FRect, m: FRect, w: f32, area: FRect, avoid: &[Option<FRect>; 2]) -> FRect {
     let h = if m.h >= ui.px(40.) { m.h } else { ui.px(22.) };
     let hits = |a: &FRect, r: &FRect| r.x < a.x1() && a.x < r.x1() && r.y < a.y1() && a.y < r.y1();
-    let fits = |r: &FRect| r.x >= area.x && r.x1() <= area.x1() && r.y >= area.y && r.y1() <= area.y1() && !avoid.iter().flatten().any(|a| hits(a, r));
+    let gap = ui.px(8.);
+    let corner = FRect { x: sr.x - gap, y: sr.y - gap, w: gap * 2., h: gap * 2. };
+    let fits = |r: &FRect| r.x >= area.x && r.x1() <= area.x1() && r.y >= area.y && r.y1() <= area.y1()
+        && !hits(&corner, r) && !avoid.iter().flatten().any(|a| hits(a, r));
     let y = m.y + (m.h - h) / 2.0;
     let right = FRect { x: m.x1() + ui.px(10.0), y, w, h };
+    let left = FRect { x: m.x - ui.px(10.) - w, ..right };
+    // On a narrow crop reserve the right side for the rail or Close.
+    // Keep the readout in the same place when the user switches modes.
+    if right.x1() + gap + m.h > sr.x1() && fits(&left) && !hits(&sr, &left) {
+        return left;
+    }
     if fits(&right) {
         return right;
     }
     // Under the switch: when that is the selection's top edge, inside it
     // as the plain label goes (off the corner handle).
-    let gap = ui.px(8.0);
     let mut below = FRect { x: m.x, y: m.y1() + ui.px(6.0), w, h };
     if below.y < sr.y + gap && below.y1() > sr.y {
         below = FRect { x: below.x.max(sr.x + gap), y: sr.y + gap, ..below };
@@ -1135,7 +1141,8 @@ fn follow_rect(ui: &Ui, sr: FRect, m: FRect, w: f32, area: FRect, avoid: &[Optio
         return below;
     }
     let past = avoid.iter().flatten().filter(|a| hits(a, &right)).map(|a| a.x1()).fold(m.x1(), f32::max);
-    let beside = [FRect { x: past + ui.px(10.0), ..right }, FRect { x: m.x - ui.px(10.0) - w, ..right }];
+    let beside = [FRect { x: past + ui.px(10.0), ..right }, left];
+    below.y = below.y.clamp(area.y, (area.y1() - h).max(area.y));
     beside.into_iter().find(|r| fits(r)).unwrap_or(below)
 }
 
@@ -1821,7 +1828,7 @@ mod tests {
                 let render = |on| {
                     let mut d = buf(w, w, 0);
                     let r = FRect { x: 4. * s, y: 4. * s, w: 34. * s, h: 34. * s };
-                    mode_btn(&mut Fb::new(&mut d, w), &ui, r, "", "camera", on, true, 1.);
+                    mode_btn(&mut Fb::new(&mut d, w), &ui, r, "camera", on, true, 1.);
                     d
                 };
                 let (active, hovered) = (render(true), render(false));

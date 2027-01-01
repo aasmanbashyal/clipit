@@ -744,7 +744,7 @@ impl Canvas {
         let colors = palette_colors(&e.cfg);
         let cur = e.cur_tool();
         let recents = e.recents();
-        let pv = e.pick.as_ref().map(|p| toolbar::PickView { ring: false, alpha: p.has_alpha(), recents: &recents });
+        let pv = e.pick.as_ref().map(|p| toolbar::PickView { at: None, ring: false, alpha: p.has_alpha(), recents: &recents });
         let save_keys: Vec<String> = toolbar::save_menu().iter().map(|&(a, _)| chrome::act_tip(a, &e.keys).1.join("+")).collect();
         let slot_keys = toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &e.keys).1.join("+"));
         let inp = toolbar::Input {

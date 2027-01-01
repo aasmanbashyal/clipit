@@ -631,6 +631,11 @@ impl Edit {
         let g = BAR_GAP * s;
         let inside = ta.y1() - g - h;
         let y = if ta.h >= h + 2.0 * g + 24.0 * s || ta.y - g - h < area.y + 8.0 * s { inside.max(area.y + 8.0 * s) } else { ta.y - g - h };
+        let room = super::toolbar::inset(area, 8. * s);
+        let mut avoid: Vec<_> = self.toolbar.iter().flat_map(|t| t.surfaces()).chain(self.label_at).collect();
+        let want = FRect { x, y, w, h };
+        let bar = super::compact::clear_slot(want, room, &avoid, g).unwrap_or(want);
+        let (x, y) = (bar.x, bar.y);
         let mut bx = x + BAR_PAD * s;
         for (act, label, icon, on) in defs {
             let bw = btn_w(label);
@@ -644,9 +649,11 @@ impl Edit {
             let ph = PILL_H * s;
             let px = (last.x1() - pw).max(area.x + 4.0 * s).min(area.x1() - pw - 4.0 * s);
             let py = if last.y1() + 6.0 * s + ph <= area.y1() { last.y1() + 6.0 * s } else { last.y - 6.0 * s - ph };
-            Some(BarBtn { act: Act::TextCopy, r: FRect { x: px, y: py, w: pw, h: ph }, label: tr!("tip.copy"), icon: "copy", on: true })
+            avoid.push(bar);
+            let r = super::compact::clear_slot(FRect { x: px, y: py, w: pw, h: ph }, room, &avoid, g)?;
+            Some(BarBtn { act: Act::TextCopy, r, label: tr!("tip.copy"), icon: "copy", on: true })
         });
-        Some(TextBar { r: FRect { x, y, w, h }, btns, pill, hover: None })
+        Some(TextBar { r: bar, btns, pill, hover: None })
     }
 
     /// The snip state as this frame paints it (capture px).

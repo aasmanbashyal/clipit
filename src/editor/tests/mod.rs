@@ -1341,13 +1341,14 @@ fn dirty_rects_cover_video_mode() {
         e.rec.meter = Some(rec_ui::meter::MicMeter::open(""));
     });
     let f = assert_dirty_covers(&mut app, "meter tick", |a| edit_of(a).rec.bars = (5, false));
-    assert!(f < 0.25, "a meter tick repaints the panel, not the screen: {f}");
+    assert!(f < 0.01, "meter damage was {f} of the display");
     assert_dirty_covers(&mut app, "clipping", |a| edit_of(a).rec.bars = (7, true));
-    assert_dirty_covers(&mut app, "row hover", |a| {
+    let f = assert_dirty_covers(&mut app, "row hover", |a| {
         let e = edit_of(a);
-        e.hover = Some(14);
+        e.hover = e.toolbar.as_ref().and_then(|t| t.items.iter().position(|i| matches!(i.kind, toolbar::Kind::Switch { act: Act::RecMic, .. })));
         e.hover_at = Instant::now() - Duration::from_secs(2);
     });
+    assert!(f < 0.03, "hover damage was {f} of the display");
     assert_dirty_covers(&mut app, "source", |a| edit_of(a).rec.source = rec_ui::RecSource::Screen);
     assert_dirty_covers(&mut app, "gif", |a| edit_of(a).rec.opts.format = crate::rec::RecFormat::Gif);
     assert_dirty_covers(&mut app, "list", |a| {

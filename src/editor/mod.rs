@@ -1582,6 +1582,8 @@ impl App {
         #[cfg(not(test))]
         {
             self.mouse = edit.shot.global_to_image(capture::cursor_pos());
+            #[cfg(target_os = "macos")]
+            { edit.display_frames = capture::screen_frames(edit.shot.scale.into()); }
             let o = edit.shot.origin;
             edit.assist.mon_scales = capture::monitors()
                 .unwrap_or_default()
@@ -2521,8 +2523,7 @@ enum Interact {
 struct RecPop {
     opts: RecOpts,
     open: bool,
-    /// Record mode (the record hotkey): Enter records.
-    mode: bool,
+    previous_tool: Option<Tool>,
     /// Microphones as (id, name), listed once per capture when needed.
     devs: Option<Vec<(String, String)>>,
     /// Cameras, listed once per capture (on a worker: [`RecPop::load_cams`])
@@ -2578,7 +2579,7 @@ impl RecPop {
             wanted,
             opts,
             open: mode,
-            mode,
+            previous_tool: None,
             devs: None,
             cams: None,
             cams_rx: None,
@@ -2950,6 +2951,9 @@ struct Edit {
     anim_drawn: bool,
     /// Monitor area chrome was placed in by the last frame.
     area_drawn: Option<FRect>,
+    /// Physical monitor and available work area, in global pixels. Read
+    /// once per capture, never while dragging.
+    display_frames: Vec<(capture::IRect, capture::IRect)>,
     objects: Vec<Obj>,
     hist: Vec<Vec<Obj>>,
     hi: usize,
@@ -3073,6 +3077,7 @@ impl Edit {
             toast_drawn: None,
             anim_drawn: false,
             area_drawn: None,
+            display_frames: Vec::new(),
             objects: Vec::new(),
             hist: vec![Vec::new()],
             hi: 0,
@@ -3350,7 +3355,7 @@ impl Edit {
     /// Only a fresh, editable screenshot gets the user's starting tool.
     /// Resizing, moving, and switching tools remain entirely manual.
     fn start_annotation(&mut self) {
-        if self.done || self.rec.open || self.rec.mode || self.host.is_some() || self.tool.is_some()
+        if self.done || self.rec.open || self.host.is_some() || self.tool.is_some()
             || self.sel.is_none_or(|r| r.is_trivial())
         {
             return;
@@ -3528,6 +3533,20 @@ impl Edit {
         if tools::has_size(t) { (self.mem.size(t) as i32).to_string() } else { String::new() }
     }
 
+    /// Only constrain floating controls. Selection and export still cover
+    /// the full display, including pixels behind the menu bar and Dock.
+    fn control_area(&self, monitor: FRect) -> FRect {
+        let (ox, oy) = self.shot.origin;
+        let frame = (monitor.x as i32 + ox, monitor.y as i32 + oy, monitor.w as u32, monitor.h as u32);
+        let (x, y, w, h) = self.usable_frame(frame);
+        FRect { x: (x - ox) as f32, y: (y - oy) as f32, w: w as f32, h: h as f32 }
+    }
+
+    fn usable_frame(&self, monitor: capture::IRect) -> capture::IRect {
+        self.display_frames.iter().find(|(full, r)| *full == monitor && r.2 > 0 && r.3 > 0)
+            .map_or(monitor, |&(_, work)| work)
+    }
+
     /// The overlay's UI scale: the shot's OS scale times the UI size. In
     /// the Edit window: the window's scale over the zoom (chrome sizes in
     /// image px that come out at the window's size on screen).
@@ -3536,11 +3555,15 @@ impl Edit {
             return h.s;
         }
         let s = self.cfg.ui_scale.apply(self.shot.scale);
-        if let Some(sel) = self.sel.filter(|_| self.compact_selection()) {
-            let area = pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y));
-            return toolbar::compact_scale(sel, area, s);
-        }
-        s
+        let Some(sel) = self.sel else {
+            // Before a crop exists the quick colors and their full wheel
+            // still have to fit the display where the press began.
+            let anchor = self.assist.ring.as_ref().map(|r| r.press).or(self.assist.pick_at);
+            return anchor.and_then(|p| monitor_at(&self.shot.monitors, p))
+                .map_or(s, |area| toolbar::fit_scale(self.control_area(area), s));
+        };
+        let area = self.control_area(pick_area(&self.shot.monitors, Some(sel), Pt::new(sel.x, sel.y)));
+        if self.compact_selection() { toolbar::compact_scale(sel, area, s) } else { toolbar::fit_scale(area, s) }
     }
 
     /// Ctrl+= / Ctrl+- / Ctrl+0: the UI size steps (or goes back to
@@ -3563,6 +3586,9 @@ impl Edit {
     /// at least 2x2) with every monitor and its UI scale (from `mons`, the
     /// system's monitors; the shot's scale where none matches).
     fn rec_geom(&self, mons: &[capture::MonInfo]) -> rec_ui::Geom {
+        // The panel can shrink to fit a small work area. Recording and
+        // its camera bubble always keep the original monitor scale.
+        let scale = self.cfg.ui_scale.apply(self.shot.scale);
         let (ox, oy) = self.shot.origin;
         let full = FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 };
         let mut s = self.sel.unwrap_or(full);
@@ -3575,11 +3601,11 @@ impl Edit {
                 .map(|m| {
                     let r = (m.0 + ox, m.1 + oy, m.2, m.3);
                     let (cx, cy) = (r.0 + r.2 as i32 / 2, r.1 + r.3 as i32 / 2);
-                    let s = mons.iter().find(|i| i.contains(cx, cy)).map_or(self.ui_scale(), |i| self.cfg.ui_scale.apply(i.scale));
+                    let s = mons.iter().find(|i| i.contains(cx, cy)).map_or(scale, |i| self.cfg.ui_scale.apply(i.scale));
                     (r, s)
                 })
                 .collect(),
-            scale: self.ui_scale(),
+            scale,
             mult: self.cfg.ui_scale.mult(),
         }
     }
@@ -3597,7 +3623,7 @@ impl Edit {
             scale: geom.area_scale(),
             th: self.th,
             avoid: Vec::new(),
-            screen,
+            screen: self.usable_frame(screen),
         }
     }
 
@@ -3631,22 +3657,26 @@ impl Edit {
     /// Video mode on (the setup panel instead of the toolbar; no tool, no
     /// palette or picker) or off (back to the toolbar).
     fn set_video(&mut self, on: bool) {
-        if on && !rec_ui::supported() {
+        if self.rec.open == on || on && !rec_ui::supported() {
             return;
         }
         self.rec.open = on;
         self.rec.dev_open = None;
         self.rec.ring_pal = false;
         self.palette_open = false;
+        self.close_picker(true);
+        self.hover = None;
+        self.pressed = None;
         if on {
-            self.close_picker(true);
-            self.tool = None;
+            self.rec.previous_tool = self.tool.take();
             self.draft = None;
             self.text = None;
             if self.rec.opts.mic && !self.rec.opts.mic_dev.is_empty() {
                 self.rec.load_devs(); // the chosen microphone's name
             }
             self.rec.load_cams(); // whether there is one
+        } else {
+            self.tool = self.rec.previous_tool.take();
         }
     }
 
@@ -4152,6 +4182,7 @@ fn crop_to_image(img: &PixBuf, r: FRect) -> PixBuf {
 fn pick_area(monitors: &[capture::IRect], sel: Option<FRect>, pointer: Pt) -> FRect {
     let rect = |m: &capture::IRect| FRect { x: m.0 as f32, y: m.1 as f32, w: m.2 as f32, h: m.3 as f32 };
     let first = monitors.first().map(rect).unwrap_or(FRect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
+    if monitors.len() < 2 { return first; }
     if let Some(sel) = sel {
         let overlap = |r: FRect| {
             let w = (sel.x1().min(r.x1()) - sel.x.max(r.x)).max(0.0);

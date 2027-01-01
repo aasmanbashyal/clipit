@@ -138,26 +138,31 @@ impl Style {
     }
 }
 
+/// Leave the image visible through the fill. Tint dark colors towards
+/// black and light colors towards white so the digit stays legible even
+/// on the opposite background. The thin rim keeps the chosen hue.
+fn badge_colors(color: C4) -> (C4, C4) {
+    let dark = super::luminance(color) < 0.25;
+    let tint = |v: u8| if dark { v.saturating_sub(66) } else { v.saturating_add(60) };
+    let fill = C4::new(tint(color.r), tint(color.g), tint(color.b), color.a).fade(0.78);
+    let ink = if dark { 255 } else { 0 };
+    (fill, C4::new(ink, ink, ink, color.a))
+}
+
 pub fn round_badge(sf: &mut Surf, b: FRect, n: u32, color: C4) {
     if b.is_trivial() {
         return;
     }
     let c = Pt::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
     let pts = [Pt::new(b.x, b.y), Pt::new(b.x1(), b.y1())];
-    let ink = super::counter_ink(color);
-    let mut m = Mask::around(sf, &pts, 1.0);
-    // Keep a contrasting edge inside both circles and wider, multi-digit pills.
-    let inner = if color.a == 255 {
-        m.round_box(b, b.h / 2.);
-        m.blend(sf, ink, Blend::Normal);
-        super::grown(b, -(b.h * 0.055).clamp(1., 4.))
-    } else {
-        b
-    };
-    let mut m = Mask::around(sf, &pts, 1.0);
-    m.round_box(inner, inner.h / 2.);
-    m.blend(sf, color, Blend::Normal);
-    let mut m = Mask::around(sf, &pts, 1.0);
+    let (fill, ink) = badge_colors(color);
+    let mut m = Mask::around(sf, &pts, 1.);
+    m.round_box(b, b.h * 0.5);
+    m.blend(sf, fill, Blend::Normal);
+    let rim = (b.h * 0.045).clamp(1., 3.);
+    let edge = super::grown(b, -rim * 0.5);
+    sf.stroke_round_rect(edge, edge.h * 0.5, rim, color, Blend::Normal);
+    let mut m = Mask::around(sf, &pts, 1.);
     number_ink(&mut m, c, n, b.h * 0.9, b.w - b.h * 0.32);
     m.blend(sf, ink, Blend::Normal);
 }
@@ -222,6 +227,23 @@ mod tests {
 
     const AREA: FRect = FRect { x: 100.0, y: 70.0, w: 500.0, h: 280.0 };
     const BOX: FRect = FRect { x: 200.0, y: 150.0, w: 160.0, h: 90.0 };
+
+    #[test]
+    fn translucent_badge_fill_keeps_solid_digits_readable_on_light_and_dark() {
+        for hex in crate::config::Config::default().user_colors {
+            let (r, g, b, _) = crate::config::parse_color(&hex).unwrap();
+            let (fill, ink) = badge_colors(C4::rgb(r, g, b));
+            assert!((1..255).contains(&fill.a));
+            assert_eq!(ink.a, 255);
+            for bg in [0u32, 255] {
+                let blend = |c: u8| ((c as u32 * fill.a as u32 + bg * (255 - fill.a as u32) + 127) / 255) as u8;
+                let color = C4::rgb(blend(fill.r), blend(fill.g), blend(fill.b));
+                let a = super::super::luminance(color) + 0.05;
+                let b = super::super::luminance(ink) + 0.05;
+                assert!(a.max(b) / a.min(b) >= 4.5, "{hex} against {bg}");
+            }
+        }
+    }
 
     #[test]
     fn step_numbers_grow_wider_from_the_second_digit() {

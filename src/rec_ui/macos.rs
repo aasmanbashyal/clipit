@@ -99,7 +99,7 @@ impl BarWin {
                 let p = bar::layout(&Ui { th, s, font }, v).panel;
                 (p.w.round() as i32, p.h.round() as i32)
             },
-            |area, rects, sz, gap| super::place_bar(area, rects, sz, gap, gap),
+            |area, rects, sz, gap| visible(super::place_bar(area, rects, sz, gap, gap), sz, rects),
         );
         let moved = self.spot != Some(spot);
         self.spot = Some(spot);
@@ -131,6 +131,13 @@ impl BarWin {
     }
 }
 
+/// A small capture can be entirely inside the menu bar or Dock.
+fn visible(pos: (i32, i32), (w, h): (i32, i32), monitors: &[crate::capture::IRect]) -> (i32, i32) {
+    let centre = (pos.0 + w / 2, pos.1 + h / 2);
+    let (x, y, width, height) = crate::notice::work_area(monitors, None, centre);
+    (pos.0.clamp(x, (x + width as i32 - w).max(x)), pos.1.clamp(y, (y + height as i32 - h).max(y)))
+}
+
 /// The countdown window.
 struct CountWin {
     layer: Layer,
@@ -157,7 +164,7 @@ impl CountWin {
         let (w, h) = countdown::size(s);
         let px = super::render_layer(w as usize, h as usize, |f| countdown::draw(f, &ui, n, frac));
         let pts = ((f64::from(w) / f64::from(k)).round() as i32, (f64::from(h) / f64::from(k)).round() as i32);
-        let (x, y) = super::centre_on(a, pts);
+        let (x, y) = visible(super::centre_on(a, pts), pts, &geom.rects());
         self.layer.put((f64::from(x), f64::from(y)), f64::from(k), w, h, px);
     }
 }
@@ -244,8 +251,16 @@ impl Recorder {
     /// already up are taken down (dropped) before the error returns.
     pub fn start(spec: RecSpec, geom: Geom, th: Theme, mic: MicFlags, bubble: Option<crate::cam::Bubble>) -> Result<Recorder> {
         // `geom` is in pixels; the windows are placed in points.
-        let geom = geom.in_points(crate::capture::backing());
+        let mut geom = geom.in_points(crate::capture::backing());
         let border = show_border(&geom)?;
+        // Only the floating controls use the visible frame. The border and
+        // the recording itself retain every pixel of the requested area.
+        let frames = crate::capture::screen_frames(1.);
+        for (r, _) in &mut geom.monitors {
+            if let Some((_, work)) = frames.iter().find(|(full, _)| full == r) {
+                *r = *work;
+            }
+        }
         let bar = BarWin::new()?;
         let count = CountWin { layer: Layer::new(true, true)?, drawn: None };
         let keep: Vec<u32> = bubble.iter().map(|b| b.window_id()).collect();

@@ -36,8 +36,7 @@ pub enum Action {
     Number,
     Renumber,
     Convert,
-    Radius,
-    BadgeSize,
+    BadgeSize(usize),
     BadgeColor,
     Auto,
 }
@@ -51,8 +50,7 @@ impl Action {
             Number => tr!("tip.step_number"),
             Renumber => tr!("tip.step_renumber"),
             Convert => tr!("tip.step_convert"),
-            Radius => tr!("tip.step_radius"),
-            BadgeSize => tr!("tip.step_size"),
+            BadgeSize(_) => tr!("tip.step_size"),
             BadgeColor => tr!("tip.step_color"),
             Auto => tr!("tip.step_auto"),
         }
@@ -90,7 +88,17 @@ fn style_of(o: &Obj) -> Option<Style> {
     }
 }
 
+const BADGES: [(f32, &str); 3] = [(24., "S"), (32., "M"), (40., "L")];
+
 impl Edit {
+    fn badge_size(&self, i: usize) -> f32 {
+        (BADGES[i].0 * self.shot.scale.max(1.)).round().min(120.)
+    }
+
+    fn badge_index(&self, size: f32) -> usize {
+        (0..BADGES.len()).min_by_key(|&i| (self.badge_size(i) - size).abs().round() as u32).unwrap()
+    }
+
     pub(super) fn new_step_style(&self) -> Style {
         let mut st = self.steps.style;
         if !self.cfg.tool_sizes.contains_key("badge") {
@@ -113,7 +121,6 @@ impl Edit {
         use Action::*;
         let mut out = Vec::new();
         if self.rec.open
-            || self.rec.mode
             || self.snip.crop_mode.is_some()
             || self.snip.text.is_some()
             || self.text.is_some()
@@ -157,19 +164,21 @@ impl Edit {
             if let Some(Obj::Rect { .. } | Obj::NumberedRect { .. }) = obj {
                 push(Convert, if has_n { tr!("editor.step_remove") } else { tr!("editor.step_add") }.into(), false);
             }
-            push(Radius, tr!("editor.step_radius", n = style.radius as i32), false);
             if has_n {
-                push(BadgeSize, tr!("editor.step_size", n = style.size as i32), false);
                 if style.pinned {
                     push(Auto, tr!("editor.step_auto").into(), false);
                 }
                 let frame = obj.and_then(oe::color).unwrap_or_else(|| self.color());
                 out.push(Control {
                     action: BadgeColor,
-                    label: String::new(),
+                    label: tr!("editor.step_size").into(),
                     active: style.color.is_some(),
                     color: Some(style.color.unwrap_or(frame)),
                 });
+                let current = self.badge_index(style.size);
+                for (i, &(_, label)) in BADGES.iter().enumerate() {
+                    out.push(Control { action: BadgeSize(i), label: label.into(), active: i == current, color: None });
+                }
             }
         }
         out
@@ -283,7 +292,7 @@ impl Edit {
                 self.objects[i] = o;
                 self.place_step(i);
             }
-            Radius | BadgeSize | BadgeColor | Auto => {
+            BadgeSize(_) | BadgeColor | Auto => {
                 self.change_style(action, None);
                 return;
             }
@@ -295,14 +304,14 @@ impl Edit {
     pub(super) fn change_style(&mut self, action: Action, delta: Option<i32>) {
         let index = self.one_index();
         let mut st = index.and_then(|i| style_of(&self.objects[i])).unwrap_or_else(|| self.new_step_style());
-        let advance = |v: f32, choices: &[f32], min: f32| match delta {
-            Some(d) => (v + d as f32).clamp(min, 120.0),
-            None => choices.iter().copied().find(|&n| n > v).unwrap_or(choices[0]),
-        };
         use Action::*;
         match action {
-            Radius => st.radius = advance(st.radius, &[0., 2., 4., 8., 12., 20.], 0.),
-            BadgeSize => st.size = advance(st.size, &[12., 16., 22., 26., 32., 40., 48., 56., 64., 72., 84., 96., 120.], 10.),
+            BadgeSize(i) => {
+                let i = delta.map_or(i, |d| (self.badge_index(st.size) as i32 + d).clamp(0, BADGES.len() as i32 - 1) as usize);
+                let size = self.badge_size(i);
+                if size == st.size && index.is_some() { return; }
+                st.size = size;
+            }
             BadgeColor => {
                 let mut colors = palette_colors(&self.cfg);
                 if colors.is_empty() {
@@ -315,27 +324,19 @@ impl Edit {
             _ => return,
         }
         if let Some(i) = index {
-            match &mut self.objects[i] {
-                Obj::NumberedRect { style, .. } => *style = Some(st),
-                Obj::Rect { radius, .. } | Obj::RectFill { radius, .. } => *radius = Some(st.radius),
-                _ => return,
-            }
+            let Obj::NumberedRect { style, .. } = &mut self.objects[i] else { return };
+            *style = Some(st);
             self.place_step(i);
             if delta.is_some() {
-                self.commit_coalesced(if action == Radius { "radius" } else { "badge" });
+                self.commit_coalesced("badge");
             } else {
                 self.commit_edits();
             }
             self.dirty = true;
         } else if self.obj.sel.is_empty() {
-            match action {
-                BadgeColor => self.steps.style.color = st.color,
-                BadgeSize => self.steps.style.size = st.size,
-                Radius => self.steps.style.radius = st.radius,
-                _ => {}
-            }
             let now = Instant::now();
             if action == BadgeColor {
+                self.steps.style.color = st.color;
                 let color = st.color.map(tools::hex);
                 if let Some(c) = &color {
                     self.cfg.tool_colors.insert("badge".into(), c.clone());
@@ -343,10 +344,10 @@ impl Edit {
                     self.cfg.tool_colors.remove("badge");
                 }
                 self.pending.set("tool_badge_color".into(), color.as_deref().map(config::toml_str), now);
-            } else if matches!(action, Radius | BadgeSize) {
-                let (id, v) = if action == Radius { ("corner", st.radius) } else { ("badge", st.size) };
-                self.cfg.tool_sizes.insert(id.into(), v);
-                self.pending.set(format!("tool_{id}_size"), Some(config::toml_num(v)), now);
+            } else if let BadgeSize(_) = action {
+                self.steps.style.size = st.size;
+                self.cfg.tool_sizes.insert("badge".into(), st.size);
+                self.pending.set("tool_badge_size".into(), Some(config::toml_num(st.size)), now);
             }
         }
     }

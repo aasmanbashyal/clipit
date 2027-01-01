@@ -210,12 +210,12 @@ fn color_and_size_go_to_the_selection() {
     assert_eq!(e.mem.color(Tool::Rect), blue, "the tool remembers it");
     assert!(e.mem.fill(Tool::Rect), "and the fill");
     assert_eq!(e.hi, 4, "one step each");
-    // The mini-toolbar: color, fill, size, corners, front / back, duplicate, delete.
+    // The mini-toolbar: color, fill, size, front / back, duplicate, delete.
     e.prepare(None, (0, 0), Instant::now());
     let m = e.obj.mini.clone().expect("mini-toolbar");
     let acts: Vec<Act> = m.items.iter().filter_map(|i| if let toolbar::Kind::Btn(a) = i.kind { Some(a) } else { None }).collect();
     assert_eq!(acts, [
-        Act::ObjColor, Act::ObjFill, Act::ObjSize(-1), Act::ObjSize(1), Act::Step(steps::Action::Radius),
+        Act::ObjColor, Act::ObjFill, Act::ObjSize(-1), Act::ObjSize(1),
         Act::ObjFront, Act::ObjBack, Act::ObjDup, Act::ObjDelete,
     ]);
     assert_eq!(m.r.h, 40.0);

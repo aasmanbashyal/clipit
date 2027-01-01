@@ -1083,6 +1083,12 @@ impl Edit {
     /// chrome, guides, marquee, caret and mini-toolbar.
     #[allow(clippy::type_complexity)]
     pub(super) fn obj_scene(&mut self, area: FRect, s: f32) -> (Vec<Obj>, Option<ObjSelUi>, Option<FRect>, Option<CaretUi>, Option<MiniUi>) {
+        // Suspend annotation controls while recording options are visible.
+        // Keep the selection so returning to Screenshot restores the tools.
+        if self.rec.open {
+            self.obj.mini = None;
+            return (Vec::new(), None, None, None, None);
+        }
         let ghost = match &self.interact {
             Interact::ObjMove { moved: true, orig, .. } => orig.iter().filter_map(|o| oe::faded(o, GHOST)).collect(),
             _ => Vec::new(),
@@ -1263,22 +1269,26 @@ impl Edit {
             let crop = self.annotation_area();
             let anchor = v.to_img(Pt::new(mode.x1(), mode.y1()));
             let lead = self.label_at.map_or(anchor.x, |r| v.to_img(Pt::new(r.x1(), r.y)).x);
-            let x = crop.x1() - old.w;
+            let x = (crop.x1() - old.w).max(lead.max(anchor.x) + gap);
             let y = anchor.y - old.h;
-            if x >= lead.max(anchor.x) + gap && y >= area.y && anchor.y <= crop.y {
+            if x + old.w <= area.x1() - gap && y >= area.y + gap && anchor.y <= crop.y {
                 preferred = FRect { x, y, ..old };
             }
         }
         // For a full-screen capture no slot is outside the image. Keep
         // both sets of controls usable in that case as well.
-        let place = |r, fallback| super::compact::clear_slot(r, area, &avoid, gap)
-            .or_else(|| super::compact::clear_slot(fallback, area, &avoid[..chrome_len], gap));
+        let room = super::toolbar::inset(area, gap);
+        let place = |r, fallback| super::compact::clear_slot(r, room, &avoid, gap)
+            .or_else(|| super::compact::clear_slot(fallback, room, &avoid[..chrome_len], gap));
         let mut slot = place(preferred, old);
-        // At large UI scales the rail can span nearly the entire display.
-        // Wrap the controls beside it instead of covering Save or Close.
-        if slot.is_none() && let Some(rail) = self.toolbar.as_ref().and_then(|t| t.rail()) {
-            let w = (area.w - rail.w / v.z) / 2.;
+        // Try each narrower wrap, from the fewest rows to the widest
+        // unbreakable group. A half-screen split can miss a free column.
+        let mut width = m.r.w;
+        while slot.is_none() && self.toolbar.is_some() {
+            let w = width + (2. * mini::MARGIN - 0.5) * s;
             let mut wrapped = mini::layout(&m.inp, self.annotation_area(), FRect { w, ..area }, s);
+            if wrapped.r.w >= width { break; }
+            width = wrapped.r.w;
             let b = bounds(&wrapped);
             let want = FRect { x: old.x, y: old.y, ..b };
             slot = place(want, want);
@@ -1288,7 +1298,7 @@ impl Edit {
                 old = b;
             }
         }
-        if let Some(to) = slot {
+        if let Some(to) = slot.or_else(|| super::compact::clear_slot(old, area, &avoid[..chrome_len], gap)) {
             super::toolbar::relocate(&mut m.items, old, to);
             for b in std::iter::once(&mut m.r).chain(m.pop.as_mut()) {
                 b.x += to.x - old.x;

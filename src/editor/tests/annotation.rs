@@ -226,6 +226,104 @@ fn expanded_step_controls_clear_the_rail_and_close_button() {
     }
 }
 
+/// These are image coordinates on a Retina desktop with a menu bar and a
+/// bottom Dock. The display is left of the primary screen in global space.
+#[test]
+fn every_capture_control_stays_inside_the_work_area() {
+    let shot = Shot {
+        origin: (-3024, 0), size: (3024, 1964), scale: 2.,
+        image: PixBuf::from_pixel(3024, 1964, [24, 25, 26, 255]),
+        monitors: vec![(0, 0, 3024, 1964)],
+    };
+    let mut a = preview_app_with(theme::DARK, None, shot);
+    let e = ed(&mut a);
+    e.display_frames = vec![((-3024, 0, 3024, 1964), (-3024, 66, 3024, 1790))];
+    let area = r(0., 66., 3024., 1790.);
+    for crop in [
+        r(903., 203., 1493., 1454.), r(1364., 424., 362., 314.),
+        r(0., 0., 1632., 1064.), r(1440., 0., 1584., 1218.),
+        r(501., 0., 2104., 1404.), r(0., 0., 3024., 1964.),
+    ] {
+        e.sel = Some(crop);
+        e.tool = Some(Tool::NumberedRect);
+        for view in ["default", "expanded", "more", "palette", "wheel", "size", "copy", "video", "return"] {
+            e.set_video(view == "video");
+            e.steps.details = view != "default";
+            e.tool_menu = (view == "more").then_some(toolbar::ToolMenu::More);
+            e.palette_open = view == "palette";
+            e.pick = (view == "wheel").then(|| pick::Picker::new(pick::Target::Tool, e.color(), None));
+            e.size_menu = view == "size";
+            e.snip.copy_menu = view == "copy";
+            e.prepare(None, (0, 0), Instant::now());
+            let t = e.toolbar.as_ref().unwrap();
+            let m = e.scene.as_ref().unwrap().mini.as_ref();
+            if view == "expanded" || view == "default" { assert!(m.is_some()); }
+            if matches!(view, "palette" | "wheel" | "size" | "copy") { assert!(t.pop.is_some()); }
+            let mut seen = Vec::new();
+            for p in t.surfaces().chain(e.label_at).chain(m.map(|m| m.r)) {
+                assert!(p.x >= area.x && p.y >= area.y && p.x1() <= area.x1() && p.y1() <= area.y1(), "{view} {crop:?}: {p:?}");
+                assert!(seen.iter().all(|q| overlap(p, *q) < 0.1), "{view} {crop:?}: {p:?} overlaps {seen:?}");
+                seen.push(p);
+            }
+            assert_eq!(e.sel, Some(crop));
+        }
+    }
+}
+
+#[test]
+fn mode_clicks_keep_the_icons_readout_and_tool_in_place() {
+    if !rec_ui::supported() { return; }
+    let mut a = app();
+    let crop = r(682., 212., 181., 157.);
+    let e = ed(&mut a);
+    e.sel = Some(crop);
+    e.tool = Some(Tool::NumberedRect);
+    e.steps.details = true;
+    let controls = |a: &mut App| {
+        let e = ed(a);
+        e.prepare(None, (0, 0), Instant::now());
+        let t = e.toolbar.as_ref().unwrap();
+        let buttons = [false, true].map(|video| {
+            let b = t.items.iter().find(|i| matches!(i.kind, toolbar::Kind::Mode { video: v, .. } if v == video)).unwrap();
+            assert_eq!(b.r.w, b.r.h);
+            assert_eq!(b.kind, toolbar::Kind::Mode { video, on: video == e.rec.open });
+            b.r
+        });
+        (buttons, t.mode.unwrap(), e.label_at.unwrap())
+    };
+    let before = controls(&mut a);
+    for on in [true, false] {
+        let (x, y) = mid(before.0[usize::from(on)]);
+        click(&mut a, x, y);
+        assert_eq!(controls(&mut a), before);
+        let e = ed(&mut a);
+        assert_eq!(e.rec.open, on);
+        assert_eq!(e.sel, Some(crop));
+        assert_eq!(e.obj.mini.is_none(), on);
+        assert_eq!(e.tool, (!on).then_some(Tool::NumberedRect));
+    }
+    assert!(ed(&mut a).steps.details);
+}
+
+#[test]
+fn badge_sizes_wrap_beside_copy_at_high_zoom() {
+    let mut a = app();
+    let e = ed(&mut a);
+    e.shot.scale = 2.5;
+    e.shot.monitors = vec![(0, 0, 1280, 1024)];
+    e.display_frames = vec![((0, 0, 1280, 1024), (0, 82, 1280, 807))];
+    e.sel = Some(r(0., 0., 128., 82.));
+    e.tool = Some(Tool::NumberedRect);
+    e.steps.details = true;
+    e.snip.copy_menu = true;
+    e.prepare(None, (0, 0), Instant::now());
+    let m = e.scene.as_ref().unwrap().mini.as_ref().unwrap();
+    assert!(m.r.y >= 82. && m.r.y1() <= 889.);
+    assert!(e.toolbar.as_ref().unwrap().surfaces().all(|p| overlap(m.r, p) < 0.1));
+    let sizes: Vec<_> = m.inp.controls.iter().filter_map(|c| matches!(c.action, Step::BadgeSize(_)).then_some(c.label.as_str())).collect();
+    assert_eq!(sizes, ["S", "M", "L"]);
+}
+
 #[test]
 fn new_numbers_fit_the_display_and_respect_a_manual_size() {
     let mut a = app();
@@ -235,11 +333,11 @@ fn new_numbers_fit_the_display_and_respect_a_manual_size() {
         e.shot.scale = scale;
         assert_eq!(e.new_step_style().size, px);
     }
-    e.change_style(Step::BadgeSize, None);
-    assert_eq!(e.new_step_style().size, 72.);
+    e.change_style(Step::BadgeSize(2), None);
+    assert_eq!(e.new_step_style().size, 80.);
     e.shot.scale = 1.;
-    assert_eq!(e.new_step_style().size, 72.);
-    assert_eq!(steps::Steps::from_cfg(&e.cfg).style.size, 72.);
+    assert_eq!(e.new_step_style().size, 80.);
+    assert_eq!(steps::Steps::from_cfg(&e.cfg).style.size, 80.);
 }
 
 #[test]
@@ -247,12 +345,13 @@ fn saved_rectangle_style_includes_square_corners_and_independent_color() {
     let mut a = app();
     act(&mut a, Act::Tool(Tool::NumberedRect));
     let e = ed(&mut a);
-    e.change_style(Step::Radius, Some(-10));
-    e.change_style(Step::BadgeSize, Some(1));
+    e.cfg.tool_sizes.insert("corner".into(), 0.);
+    e.steps = steps::Steps::from_cfg(&e.cfg);
+    e.change_style(Step::BadgeSize(0), None);
     e.change_style(Step::BadgeColor, None);
     let cfg = config::parse_config(&config::to_toml(&e.cfg)).unwrap();
     let st = steps::Steps::from_cfg(&cfg).style;
-    assert_eq!((st.radius, st.size), (0.0, 33.0));
+    assert_eq!((st.radius, st.size), (0.0, 24.0));
     assert!(st.color.is_some());
     assert_eq!(st, e.new_step_style());
     assert!(config::parse_config("tool_rect_size = 0").is_err());
@@ -297,12 +396,12 @@ fn badge_drag_and_style_survive_reopening_and_conversion() {
     let mut a = app();
     act(&mut a, Act::Tool(Tool::Rect));
     drag(&mut a, (380, 350), (610, 470));
+    let Obj::Rect { radius: Some(original_radius), .. } = ed(&mut a).objects[0] else { panic!() };
     click(&mut a, 380, 400);
     tap(&mut a, Step::Convert);
     assert_eq!(values(&mut a), [1]);
-    tap(&mut a, Step::BadgeSize);
+    tap(&mut a, Step::BadgeSize(2));
     tap(&mut a, Step::BadgeColor);
-    tap(&mut a, Step::Radius);
     let Obj::NumberedRect { badge, .. } = ed(&mut a).objects[0] else { panic!() };
     drag(&mut a, mid(badge), (368, 410));
     let e = ed(&mut a);
@@ -310,7 +409,7 @@ fn badge_drag_and_style_survive_reopening_and_conversion() {
     let expected = e.objects[0].clone();
     let Obj::NumberedRect { r: frame, badge, style: Some(st), width, .. } = expected else { panic!() };
     assert!(st.pinned && st.color.is_some());
-    assert_eq!((st.anchor, st.radius, st.size), (Anchor::Left, 8., 40.));
+    assert_eq!((st.anchor, st.radius, st.size), (Anchor::Left, original_radius, 40.));
     assert_eq!(badge.x1(), frame.x);
     assert_eq!(frame, r(380., 350., 230., 120.));
     assert_eq!(width, e.mem.size(Tool::Rect));
@@ -334,7 +433,7 @@ fn badge_drag_and_style_survive_reopening_and_conversion() {
     assert_eq!(ed(&mut a).objects[0], expected);
     ed(&mut a).obj.sel = vec![0];
     tap(&mut a, Step::Convert);
-    assert!(matches!(ed(&mut a).objects[0], Obj::Rect { radius: Some(8.), .. }));
+    assert!(matches!(ed(&mut a).objects[0], Obj::Rect { radius: Some(rad), .. } if rad == original_radius));
     act(&mut a, Act::Undo);
     assert_eq!(ed(&mut a).objects[0], expected);
 }

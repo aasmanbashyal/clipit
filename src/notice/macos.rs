@@ -12,11 +12,10 @@
 #![cfg_attr(test, allow(dead_code))] // tests record notes instead (`notice::take_shown`)
 
 use super::{act_at, act_layout, opacity, place_note, render_note, work_area, ActLayout, Next, Note, NoteAct, FADE_IN};
-use crate::capture::{CGRect, IRect};
+use crate::capture::IRect;
 use crate::objects::Pt;
 use crate::theme::Theme;
-use crate::wind::{msg0, objc_cls, objc_sel, AuxKind, Layer};
-use core::ffi::c_void;
+use crate::wind::{AuxKind, Layer};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
@@ -83,30 +82,9 @@ fn layer_for(through: bool) -> Option<()> {
     })
 }
 
-/// Screens' frames and visible frames (Quartz points, y down).
-fn screens() -> Vec<(IRect, IRect)> {
-    let flip = crate::capture::main_display_height();
-    let q = |r: CGRect| -> IRect {
-        let y = flip - (r.origin.y + r.size.height);
-        (r.origin.x.round() as i32, y.round() as i32, r.size.width.max(0.0).round() as u32, r.size.height.max(0.0).round() as u32)
-    };
-    // SAFETY: AppKit on the main thread; NSScreen's array is autoreleased.
-    unsafe {
-        let arr: *mut c_void = msg0(objc_cls(c"NSScreen"), objc_sel(c"screens"));
-        crate::macos_objc::items(arr)
-            .into_iter()
-            .map(|s| {
-                let f: CGRect = crate::macos_objc::msg_big0(s, objc_sel(c"frame"));
-                let v: CGRect = crate::macos_objc::msg_big0(s, objc_sel(c"visibleFrame"));
-                (q(f), q(v))
-            })
-            .collect()
-    }
-}
-
 /// The visible frame (points) of the screen at `at` (points).
 fn work_at(at: (i32, i32)) -> IRect {
-    let sc = screens();
+    let sc = crate::capture::screen_frames(1.);
     let mons: Vec<IRect> = sc.iter().map(|s| s.0).collect();
     let mon = work_area(&mons, None, at);
     let vis = sc.iter().find(|s| s.0 == mon).map(|s| s.1);

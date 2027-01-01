@@ -39,8 +39,14 @@ fn sample(src: &PixBuf, x: f32, y: f32, step: f32, dark: bool) -> Rgb {
     // Preserve chroma, limit luminance so icons stay readable on white
     // documents in dark mode and on dark wallpaper in light mode.
     let gray = (sum[0] + 2. * sum[1] + sum[2]) * 0.25;
-    let (base, tint) = if dark { ([18., 19., 26.], 0.17) } else { ([170., 173., 182.], 0.275) };
-    std::array::from_fn(|i| base[i] + gray * tint + (sum[i] - gray) * 0.40)
+    // Transmit more of the midtones while rolling off bright highlights.
+    // All color correction happens on this small grid, not per pixel.
+    let (base, light) = if dark {
+        ([10., 12., 18.], gray * 0.36 / (1. + gray * 0.002))
+    } else {
+        ([164., 170., 181.], gray * 0.31)
+    };
+    std::array::from_fn(|i| base[i] + light + (sum[i] - gray) * 0.52)
 }
 
 #[inline]
@@ -118,18 +124,26 @@ fn shade(
     (l, t, right, bottom): (i32, i32, i32, i32),
     put: &mut dyn FnMut(i32, i32, C4),
 ) {
-    let step = ui.px(18.).max(1.);
-    let stride = (r.w / step).ceil() as usize + 1;
-    let rows = (r.h / step).ceil() as usize + 1;
-    let mut grid = Vec::with_capacity(stride * rows);
-    for y in 0..rows {
-        for x in 0..stride {
+    let step = ui.px(12.).max(1.);
+    // Anchor the grid to the panel even when a small part of a large
+    // uncached panel is dirty. Include the refracted samples at its edges.
+    let rad = radius.min(r.h.min(r.w) / 2.);
+    let span = |start: i32, end: i32, origin: f32, len: f32| {
+        let first = ((start as f32 - origin - rad) / step) as usize;
+        let last = ((end as f32 - origin + rad).min(len) / step).ceil() as usize;
+        first..last + 1
+    };
+    let xs = span(l, right, r.x, r.w);
+    let ys = span(t, bottom, r.y, r.h);
+    let stride = xs.len();
+    let mut grid = Vec::with_capacity(stride * ys.len());
+    for y in ys.clone() {
+        for x in xs.clone() {
             grid.push(sample(src, r.x + x as f32 * step, r.y + y as f32 * step, step, ui.th.dark));
         }
     }
     // The outer lip catches light from the top left. Refract a narrow
     // band of the blurred image inwards along the rounded edge.
-    let rad = radius.min(r.h.min(r.w) / 2.);
     let half = (r.w / 2., r.h / 2.);
     let edge = |v: f32, h: f32| (v.abs() - h + rad).max(0.).copysign(v);
     for y in t..bottom {
@@ -145,11 +159,11 @@ fn shade(
                 continue;
             }
             let depth = d.max(0.) / ui.s;
-            let bevel = (1. - depth / 5.).max(0.).powi(2);
-            let bend = bevel * 0.55;
+            let bevel = (1. - depth / 6.).max(0.).powi(2);
+            let bend = bevel * 0.68;
             let u = (px - dx * bend) / step;
             let v = (py - dy * bend) / step;
-            let i = v as usize * stride + u as usize;
+            let i = (v as usize - ys.start) * stride + (u as usize - xs.start);
             let row = |i: usize| mix(grid[i], grid[i + 1], u.fract());
             let rgb = mix(row(i), row(i + stride), v.fract());
             let light = (0.56 * dx + 0.83 * dy) / dist.max(1.);
@@ -181,18 +195,22 @@ mod tests {
         for th in [theme::LIGHT, theme::DARK] {
             let ui = Ui { th: &th, s: 1.25, font: None };
             let cache = Cache::default();
-            let render = |ox, width| {
+            let render = |ox, width, opacity| {
                 let mut out = vec![0; width * h as usize * 4];
                 let mut f = Fb::with_origin(&mut out, width, ox, 0, Order::Rgba);
                 f.backdrop = Some((&src, &cache));
-                draw(&mut f, &ui, FRect { x: 1., y: 2., w: 117., h: 45. }, 22.5, 1.);
+                draw(&mut f, &ui, FRect { x: 1., y: 2., w: 117., h: 45. }, 22.5, opacity);
                 out
             };
-            let full = render(0, w as usize);
-            let part = render(54, 47);
-            for (a, b) in full.chunks_exact(4 * w as usize).zip(part.as_chunks::<188>().0) {
-                assert_eq!(&a[54 * 4..101 * 4], b);
+            // A fading panel bypasses the cache like a large setup panel.
+            for opacity in [0.75, 1.] {
+                let full = render(0, w as usize, opacity);
+                let part = render(54, 47, opacity);
+                for (a, b) in full.chunks_exact(4 * w as usize).zip(part.as_chunks::<188>().0) {
+                    assert_eq!(&a[54 * 4..101 * 4], b);
+                }
             }
+            let full = render(0, w as usize, 1.);
             let pixel = |x: usize| &full[(24 * w as usize + x) * 4..][..4];
             assert!(pixel(24)[0] > pixel(24)[2] && pixel(95)[0] < pixel(95)[2]);
             assert_eq!(full[3], 0);

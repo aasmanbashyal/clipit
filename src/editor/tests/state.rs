@@ -1692,7 +1692,7 @@ fn record_hotkey_selects_records_and_stops() {
     assert!(a.pending.as_ref().is_some_and(|p| p.record));
     queue(Ok(synthetic_shot()));
     a.on_event(Ev::Timer);
-    assert!(ed(&mut a).rec.mode && ed(&mut a).rec.open);
+    assert!(ed(&mut a).rec.open);
     drag(&mut a, (200, 150), (520, 390));
     let m = a.mouse;
     ed(&mut a).prepare(None, m, Instant::now());
@@ -1823,7 +1823,7 @@ fn record_is_unavailable_in_a_run_with_tasks() {
     ed(&mut a).keys = Keymap::from_config(&[("record".to_string(), "Ctrl+R".to_string())].into_iter().collect()).0;
     key_m(&mut a, 'R' as u32, CTRL);
     assert!(!ed(&mut a).rec.open, "no popover");
-    ed(&mut a).rec.mode = true;
+    ed(&mut a).rec.open = true;
     key(&mut a, key::RETURN);
     assert!(a.rec.is_none() && a.rec_spec.is_none(), "Enter ran the tasks instead");
     assert!(hidden(&a));
