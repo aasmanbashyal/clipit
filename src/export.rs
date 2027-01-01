@@ -525,24 +525,56 @@ pub fn unique_path(path: &Path) -> PathBuf {
 /// the file if it is there ([`write_atomic`]: a crash or a full disk
 /// leaves the old file as it was).
 pub fn save_image(img: &PixBuf, path: &Path, jpeg_quality: u8) -> Result<()> {
-    let ext = path
-        .extension()
-        .map(|e| e.to_string_lossy().to_string())
-        .unwrap_or_default();
-    let fmt = Format::from_ext(&ext).ok_or_else(|| {
-        anyhow!(
-            "unsupported image format {ext:?} (use .png, .jpg or .bmp): {}",
-            path.display()
-        )
-    })?;
-    let bytes = encode(img, fmt, jpeg_quality)?;
-    if let Some(parent) = path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        std::fs::create_dir_all(parent).context("create save directory")?;
+    Output::new(img).save(path, jpeg_quality)
+}
+
+pub type PngBytes = std::sync::Arc<Vec<u8>>;
+
+/// One immutable picture and its on-demand PNG. Sharing is limited to this
+/// export and any clipboard or history worker that still needs its bytes.
+pub struct Output<'a> {
+    img: &'a PixBuf,
+    png: Option<PngBytes>,
+}
+
+impl<'a> Output<'a> {
+    pub fn new(img: &'a PixBuf) -> Self {
+        Self { img, png: None }
     }
-    write_atomic(path, &bytes).context("write image")?;
-    Ok(())
+
+    pub fn png(&mut self) -> Result<PngBytes> {
+        if let Some(bytes) = &self.png {
+            return Ok(bytes.clone());
+        }
+        let bytes = PngBytes::new(self.img.to_png()?);
+        self.png = Some(bytes.clone());
+        Ok(bytes)
+    }
+
+    /// History may reuse the encoding only for the very same pixels.
+    /// Any mutation, including a watermark, detaches the original first.
+    pub fn encoded_original(&self, original: &PixBuf) -> Option<PngBytes> {
+        self.png.as_ref().filter(|_| std::ptr::eq(self.img.as_raw(), original.as_raw())).cloned()
+    }
+
+    pub fn copy(&mut self) -> Result<()> {
+        imp::copy_png(self.img, self.png()?)
+    }
+
+    fn save(&mut self, path: &Path, quality: u8) -> Result<()> {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+        let fmt = Format::from_ext(ext).ok_or_else(|| {
+            anyhow!("unsupported image format {ext:?} (use .png, .jpg or .bmp): {}", path.display())
+        })?;
+        let bytes = match fmt {
+            Format::Png => self.png()?,
+            _ => PngBytes::new(encode(self.img, fmt, quality)?),
+        };
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent).context("create save directory")?;
+        }
+        write_atomic(path, &bytes).context("write image")
+    }
 }
 
 /// The suffix of [`write_atomic`]'s temporary files.
@@ -678,10 +710,6 @@ fn replace_file(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-pub fn png_bytes(img: &PixBuf) -> Result<Vec<u8>> {
-    img.to_png()
-}
-
 /// What one export task did, for the confirmation toast.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Done {
@@ -703,137 +731,89 @@ pub struct ExportResult {
     pub done: Vec<Done>,
 }
 
-/// Run the synchronous export tasks against the final (cropped) image.
-/// `sel_global` is the selection rect in virtual-screen physical coords.
-pub fn run_export(
-    img: &PixBuf,
-    sel_global: (i32, i32),
-    tasks: &[Task],
-    cfg: &Config,
-) -> ExportResult {
-    let mut messages = Vec::new();
-    let mut error = false;
-    let mut done = Vec::new();
+impl ExportResult {
+    pub fn saved(&self) -> Option<&Path> {
+        self.done.iter().rev().find_map(|d| match d {
+            Done::Saved(p) | Done::SavedDesktop(p) => Some(p.as_path()),
+            _ => None,
+        })
+    }
 
-    for task in tasks {
-        match task {
-            Task::Geometry => {
-                println!("{}x{}+{}+{}", img.width(), img.height(), sel_global.0, sel_global.1);
-            }
-            Task::Raw => match png_bytes(img) {
-                Ok(bytes) => {
-                    use std::io::Write;
-                    let out = std::io::stdout();
-                    let mut lock = out.lock();
-                    if let Err(e) = lock.write_all(&bytes).and_then(|_| lock.flush()) {
-                        messages.push(format!("error: write png to stdout: {e}"));
-                        error = true;
-                    }
-                }
-                Err(e) => {
-                    messages.push(format!("error: encode png: {e:#}"));
-                    error = true;
-                }
-            },
-            Task::Copy => match copy_to_clipboard(img) {
-                Ok(()) => {
-                    messages.push("copied to clipboard".to_string());
-                    done.push(Done::Copied);
-                }
-                Err(e) => {
-                    messages.push(format!("error: clipboard: {e:#}"));
-                    done.push(Done::Failed(tr!("export.copy"), format!("{e:#}")));
-                    error = true;
-                }
-            },
-            Task::Save { path, ask } => match resolve_save_path(path, *ask, cfg) {
-                Ok(p) => {
-                    let target = unique_path(&p);
-                    match save_image(img, &target, cfg.jpeg_quality) {
-                        Ok(()) => {
-                            messages.push(format!("saved: {}", target.display()));
-                            done.push(Done::Saved(target));
-                        }
-                        Err(e) => {
-                            messages.push(format!("error: save: {e:#}"));
-                            done.push(Done::Failed(tr!("export.save"), format!("{e:#}")));
-                            error = true;
-                        }
-                    }
-                }
-                Err(e) => {
-                    messages.push(format!("error: save: {e:#}"));
-                    if e.to_string() != SAVE_CANCELLED {
-                        done.push(Done::Failed(tr!("export.save"), format!("{e:#}")));
-                    }
-                    error = true;
-                }
-            },
-            Task::SaveDesktop => match desktop_path(cfg, crate::desktop::dir()) {
-                Some(p) => {
-                    let target = unique_path(&p);
-                    match save_image(img, &target, cfg.jpeg_quality) {
-                        Ok(()) => {
-                            messages.push(format!("saved: {}", target.display()));
-                            done.push(Done::SavedDesktop(target));
-                        }
-                        Err(e) => {
-                            messages.push(format!("error: save: {e:#}"));
-                            done.push(Done::Failed(tr!("export.save"), format!("{e:#}")));
-                            error = true;
-                        }
-                    }
-                }
-                None => {
-                    messages.push("error: save: no Desktop folder".to_string());
-                    done.push(Done::Failed(tr!("export.save"), tr!("export.no_desktop").into()));
-                    error = true;
-                }
-            },
-            Task::OpenWith => {
-                let saved = done.iter().rev().find_map(|d| match d {
-                    Done::Saved(p) | Done::SavedDesktop(p) => Some(p.clone()),
-                    _ => None,
-                });
-                match crate::open_with::file_for(img, saved.as_deref(), cfg) {
-                    Ok(p) => {
-                        messages.push(format!("open with: {}", p.display()));
-                        crate::open_with::open(&p);
-                    }
-                    Err(e) => {
-                        messages.push(format!("error: open with: {e:#}"));
-                        done.push(Done::Failed(tr!("history.open_with"), format!("{e:#}")));
-                        error = true;
-                    }
-                }
-            }
-            Task::Share => {
-                let saved = done.iter().rev().find_map(|d| match d {
-                    Done::Saved(p) | Done::SavedDesktop(p) => Some(p.clone()),
-                    _ => None,
-                });
-                match crate::share::file_for(img, saved.as_deref(), cfg) {
-                    Ok(p) => {
-                        messages.push(format!("share: {}", p.display()));
-                        crate::share::share(&p);
-                    }
-                    Err(e) => {
-                        messages.push(format!("error: share: {e:#}"));
-                        done.push(Done::Failed(tr!("history.share"), format!("{e:#}")));
-                        error = true;
-                    }
-                }
-            }
-            Task::Text => {} // the caller's (it runs off the UI thread)
-            Task::Qr => {}
-            // The editor opens the pin (`App::run_finish`).
-            Task::Pin => {}
+    fn fail(&mut self, action: &str, label: Option<&'static str>, e: anyhow::Error) {
+        self.error = true;
+        self.messages.push(format!("error: {action}: {e:#}"));
+        if let Some(label) = label && e.to_string() != SAVE_CANCELLED {
+            self.done.push(Done::Failed(label, format!("{e:#}")));
         }
     }
-    ExportResult {
-        messages,
-        error,
-        done,
+}
+
+pub fn run_export(img: &PixBuf, sel_global: (i32, i32), tasks: &[Task], cfg: &Config) -> ExportResult {
+    Output::new(img).run(sel_global, tasks, cfg)
+}
+
+impl Output<'_> {
+    /// Run the synchronous tasks in order. The position is in virtual-screen
+    /// physical coordinates. Later actions can use a file saved earlier.
+    pub fn run(&mut self, (x, y): (i32, i32), tasks: &[Task], cfg: &Config) -> ExportResult {
+        let mut res = ExportResult { messages: Vec::new(), error: false, done: Vec::new() };
+        for task in tasks {
+            match task {
+                Task::Geometry => println!("{}x{}+{x}+{y}", self.img.width(), self.img.height()),
+                Task::Raw => match self.png() {
+                    Ok(bytes) => {
+                        use std::io::Write;
+                        let mut out = std::io::stdout().lock();
+                        if let Err(e) = out.write_all(&bytes).and_then(|_| out.flush()) {
+                            res.fail("write png to stdout", None, e.into());
+                        }
+                    }
+                    Err(e) => res.fail("encode png", None, e),
+                },
+                Task::Copy => match self.copy() {
+                    Ok(()) => {
+                        res.messages.push("copied to clipboard".into());
+                        res.done.push(Done::Copied);
+                    }
+                    Err(e) => res.fail("clipboard", Some(tr!("export.copy")), e),
+                },
+                Task::Save { .. } | Task::SaveDesktop => {
+                    let path = if let Task::Save { path, ask } = task {
+                        resolve_save_path(path, *ask, cfg)
+                    } else {
+                        desktop_path(cfg, crate::desktop::dir()).context(tr!("export.no_desktop"))
+                    };
+                    match path.and_then(|p| {
+                        let target = unique_path(&p);
+                        self.save(&target, cfg.jpeg_quality)?;
+                        Ok(target)
+                    }) {
+                        Ok(p) => {
+                            res.messages.push(format!("saved: {}", p.display()));
+                            res.done.push(if *task == Task::SaveDesktop { Done::SavedDesktop(p) } else { Done::Saved(p) });
+                        }
+                        Err(e) => res.fail("save", Some(tr!("export.save")), e),
+                    }
+                }
+                Task::OpenWith | Task::Share => {
+                    let share = *task == Task::Share;
+                    let action = if share { "share" } else { "open with" };
+                    match crate::open_with::file_for(self, res.saved(), cfg) {
+                        Ok(p) => {
+                            res.messages.push(format!("{action}: {}", p.display()));
+                            if share { crate::share::share(&p) } else { crate::open_with::open(&p) }
+                        }
+                        Err(e) => {
+                            let label = if share { tr!("history.share") } else { tr!("history.open_with") };
+                            res.fail(action, Some(label), e);
+                        }
+                    }
+                }
+                // The editor starts OCR and QR workers and opens pins.
+                Task::Text | Task::Qr | Task::Pin => {}
+            }
+        }
+        res
     }
 }
 
@@ -921,6 +901,20 @@ pub use curl::download_to;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn one_png_per_export_and_only_identical_history_pixels() {
+        let mut original = PixBuf::from_pixel(4, 4, [11, 22, 33, 128]);
+        let img = original.clone();
+        let mut output = Output::new(&img);
+        assert!(output.encoded_original(&original).is_none());
+        let bytes = output.png().unwrap();
+        assert!(PngBytes::ptr_eq(&bytes, &output.png().unwrap()));
+        assert!(PngBytes::ptr_eq(&bytes, &output.encoded_original(&original).unwrap()));
+        original.as_raw_mut()[0] = 0;
+        assert!(output.encoded_original(&original).is_none());
+        assert_eq!(PixBuf::from_png(&bytes).unwrap(), img);
+    }
 
     #[test]
     fn formats_tokens() {

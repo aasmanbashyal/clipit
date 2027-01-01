@@ -70,12 +70,12 @@ unsafe extern "C" {
     static kCGColorSpaceSRGB: *const c_void;
     fn CGColorSpaceCreateWithName(name: *const c_void) -> *mut c_void;
     fn CGColorSpaceRelease(space: *mut c_void);
-    fn CGBitmapContextCreate(
+    pub(crate) fn CGBitmapContextCreate(
         data: *mut c_void, w: usize, h: usize, bits: usize, stride: usize,
         space: *const c_void, info: u32,
     ) -> *const c_void;
     fn CGContextDrawImage(ctx: *const c_void, rect: CGRect, image: *mut c_void);
-    fn CGContextRelease(ctx: *const c_void);
+    pub(crate) fn CGContextRelease(ctx: *const c_void);
     fn CGEventCreate(source: *mut c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *mut c_void) -> CGPoint;
 }

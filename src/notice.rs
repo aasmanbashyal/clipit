@@ -893,7 +893,7 @@ pub fn drag_file(note: &Note) -> Option<std::path::PathBuf> {
     let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let name = format!("rustshot-{}-{ms:03}-{n}.png", crate::export::format_filename("%Y-%m-%d_%H-%M-%S"));
     let path = dir.join(name);
-    std::fs::write(&path, crate::export::png_bytes(&t.img).ok()?).ok()?;
+    std::fs::write(&path, t.img.to_png().ok()?).ok()?;
     Some(path)
 }
 
@@ -907,12 +907,13 @@ mod x11;
 #[path = "notice_macos.rs"]
 mod macos;
 
-/// A notice (or the thumbnail) is up on this thread (Windows; elsewhere
-/// it is not tracked yet: false).
+/// A notice or thumbnail is visible on this thread (Windows and macOS).
 pub fn showing() -> bool {
     #[cfg(all(windows, not(test)))]
     return win::showing();
-    #[cfg(any(not(windows), test))]
+    #[cfg(all(target_os = "macos", not(test)))]
+    return macos::showing();
+    #[cfg(any(not(any(windows, target_os = "macos")), test))]
     false
 }
 
@@ -987,23 +988,10 @@ pub fn hide() {
     macos::hide();
 }
 
-/// Advance the note where the driver runs it (macOS: AppKit's main
-/// thread; Windows and X11 have their own timers). Some(fast) when the
-/// driver's timer should switch: fast while a note is up, idle after.
-pub fn tick() -> Option<bool> {
-    #[cfg(all(target_os = "macos", not(test)))]
-    {
-        thread_local! {
-            static FAST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-        }
-        let up = macos::tick();
-        (FAST.with(|f| f.replace(up)) != up).then_some(up)
-    }
-    #[cfg(not(all(target_os = "macos", not(test))))]
-    {
-        None
-    }
-}
+#[cfg(target_os = "macos")]
+pub(crate) use macos::deadline;
+#[cfg(all(target_os = "macos", not(test)))]
+pub(crate) use macos::tick;
 
 #[cfg(test)]
 thread_local! {

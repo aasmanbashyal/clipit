@@ -35,10 +35,9 @@ struct Up {
     th: Theme,
     /// Pixels per point, and the UI scale (pixels per logical px).
     px: f32,
-    s: f32,
     work: IRect,
     since: Instant,
-    k: Option<f32>,
+    k: f32,
     layout: Option<ActLayout>,
 }
 
@@ -141,8 +140,19 @@ fn put_up(note: Note, th: Theme, px: f32, work: IRect, since: Instant) -> bool {
             i.pressed = None;
         }
     });
-    UP.with(|u| *u.borrow_mut() = Some(Up { note, th, px, s, work, since, k: None, layout }));
-    tick();
+    // Render the card once. Only the panel opacity changes during a fade.
+    let hover = note.thumb.as_ref().map(|_| NoteAct::Card);
+    let (w, h, pixels) = render_note(&note, &th, s, 1.0, hover);
+    let pts = ((w as f32 / px).round() as u32, (h as f32 / px).round() as u32);
+    let (x, y) = place_note(work, &note, pts);
+    let k = opacity(since.elapsed(), note.ttl).unwrap_or(0.0);
+    WIN.with_borrow_mut(|win| {
+        if let Some(win) = win {
+            win.layer.set_alpha(k);
+            win.layer.put((f64::from(x), f64::from(y)), f64::from(px), w, h, pixels);
+        }
+    });
+    UP.set(Some(Up { note, th, px, work, since, k, layout }));
     true
 }
 
@@ -151,6 +161,10 @@ pub fn replace(note: Note) -> bool {
     let now = Instant::now();
     // On screen already: no second fade-in.
     put_up(note, th, px, work, now.checked_sub(FADE_IN).unwrap_or(now))
+}
+
+pub fn showing() -> bool {
+    UP.with_borrow(Option::is_some)
 }
 
 pub fn hide() {
@@ -180,46 +194,38 @@ fn click(p: Pt) {
     }
 }
 
-/// Handle clicks and animate the visible notice on each main-thread tick.
-pub fn tick() -> bool {
-    let clicks = WIN.with(|w| w.borrow().as_ref().map(|w| std::mem::take(&mut w.input.borrow_mut().clicks)).unwrap_or_default());
+/// No timer while the card is steady. Clicks wake the pump independently.
+pub(crate) fn deadline(last_tick: Instant) -> Option<Instant> {
+    UP.with_borrow(|up| {
+        let up = up.as_ref()?;
+        let fade_out = up.since + up.note.ttl;
+        Some(if up.k == 1.0 && last_tick < fade_out {
+            fade_out
+        } else {
+            last_tick + std::time::Duration::from_millis(crate::wind::FAST_TICK_MS)
+        })
+    })
+}
+
+pub fn tick() {
+    let clicks = WIN.with_borrow(|w| w.as_ref().map(|w| std::mem::take(&mut w.input.borrow_mut().clicks)).unwrap_or_default());
     for c in clicks {
         click(c);
     }
-    let frame = UP.with(|u| {
-        let mut u = u.borrow_mut();
-        let up = u.as_mut()?;
-        let Some(k) = opacity(up.since.elapsed(), up.note.ttl) else {
-            *u = None;
-            return Some(None);
-        };
-        if up.k.is_some_and(|old| (old - k).abs() < 0.004) {
-            return Some(Some(None)); // holding: no new frame
-        }
-        up.k = Some(k);
-        // No hover here (the panel reports presses only): a thumbnail
-        // shows its buttons all along.
-        let hover = up.note.thumb.as_ref().map(|_| NoteAct::Card);
-        let (w, h, px) = render_note(&up.note, &up.th, up.s, k, hover);
-        let pts = ((w as f32 / up.px).round() as u32, (h as f32 / up.px).round() as u32);
-        let (x, y) = place_note(up.work, &up.note, pts);
-        Some(Some(Some((x, y, w, h, px, up.px))))
-    });
-    match frame {
-        None => false,
-        // Over: down.
-        Some(None) => {
-            hide();
-            false
-        }
-        Some(Some(None)) => true,
-        Some(Some(Some((x, y, w, h, px, k)))) => {
-            WIN.with(|win| {
-                if let Some(win) = win.borrow_mut().as_mut() {
-                    win.layer.put((f64::from(x), f64::from(y)), f64::from(k), w, h, &px);
+    let expired = UP.with_borrow_mut(|u| {
+        let Some(up) = u else { return false };
+        let Some(k) = opacity(up.since.elapsed(), up.note.ttl) else { return true };
+        if up.k != k {
+            up.k = k;
+            WIN.with_borrow(|w| {
+                if let Some(w) = w {
+                    w.layer.set_alpha(k);
                 }
             });
-            true
         }
+        false
+    });
+    if expired {
+        hide();
     }
 }

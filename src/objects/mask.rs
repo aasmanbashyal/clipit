@@ -151,7 +151,7 @@ pub fn blank_outside(img: &mut PixBuf, crop: Option<FRect>, mask: Option<&[Pt]>)
 /// `img` over white, opaque: what a JPG or BMP shows of a picture with
 /// transparent parts (none: unchanged).
 pub fn flatten_white(img: &PixBuf) -> std::borrow::Cow<'_, PixBuf> {
-    if img.as_raw().as_chunks::<4>().0.iter().all(|p| p[3] == 255) {
+    if !has_alpha(img) {
         return std::borrow::Cow::Borrowed(img);
     }
     let mut out = img.clone();
@@ -166,7 +166,6 @@ pub fn flatten_white(img: &PixBuf) -> std::borrow::Cow<'_, PixBuf> {
 }
 
 /// Whether `img` has any transparent (or translucent) pixel.
-#[cfg_attr(all(not(windows), not(test)), allow(dead_code))] // the Windows clipboard's
 pub fn has_alpha(img: &PixBuf) -> bool {
     img.as_raw().as_chunks::<4>().0.iter().any(|p| p[3] != 255)
 }

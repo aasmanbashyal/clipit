@@ -69,6 +69,14 @@ fn random_image(s: &mut u64, w: u32, h: u32, ch: usize, smooth: bool) -> Vec<u8>
 /// Pictures of more than a few MiB are compressed in bands on threads:
 /// still one valid stream.
 #[test]
+fn crc_matches_known_ieee_vector_at_all_splits() {
+    let text = b"123456789";
+    for i in 0..=text.len() {
+        assert_eq!(crc32(&[&text[..i], &text[i..]]), 0xcbf43926);
+    }
+}
+
+#[test]
 fn big_pictures_encode_in_bands() {
     let mut s = 17u64;
     let (w, h) = (1100u32, 1500u32);

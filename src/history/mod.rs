@@ -814,21 +814,19 @@ impl Store {
         bail!("no free history folder for {day} {base}")
     }
 
-    /// Write a screenshot into its reserved folder: the original, its
-    /// objects, the thumbnail (`thumb`, already fitted, or made from
-    /// them), then `meta.json`.
-    pub fn write_shot(&self, dir: &Path, original: &PixBuf, objects: &[Obj], thumb: Option<&PixBuf>, meta: &Meta) -> Result<Meta> {
-        let png = original.to_png().context("encode original.png")?;
-        write_atomic(&dir.join(ORIGINAL), &png)?;
-        write_atomic(&dir.join(ANNOTATIONS), crate::objects::to_json(objects).as_bytes())?;
-        let made;
-        let thumb = match thumb {
-            Some(t) => t,
+    /// Only reuse an encoding supplied for the original unannotated pixels.
+    pub fn write_shot(&self, dir: &Path, original: &PixBuf, objects: &[Obj], encoded: Option<&[u8]>, meta: &Meta) -> Result<Meta> {
+        let bytes;
+        let png = match encoded {
+            Some(png) => png,
             None => {
-                made = thumbnail_doc(original, objects, None, meta.mask.as_deref(), &Default::default());
-                &made
+                bytes = original.to_png().context("encode original.png")?;
+                &bytes
             }
         };
+        write_atomic(&dir.join(ORIGINAL), png)?;
+        write_atomic(&dir.join(ANNOTATIONS), crate::objects::to_json(objects).as_bytes())?;
+        let thumb = thumbnail_doc(original, objects, None, meta.mask.as_deref(), &Default::default());
         write_atomic(&dir.join(THUMB), &thumb.to_png()?)?;
         let mut m = meta.clone();
         m.w = original.width();
@@ -1201,6 +1199,7 @@ pub fn tilde(p: &Path) -> String {
 /// (in its coordinates) and what is known about it.
 pub struct ShotRec {
     pub original: PixBuf,
+    pub png: Option<crate::export::PngBytes>,
     pub objects: Vec<Obj>,
     pub meta: Meta,
 }
@@ -1248,7 +1247,7 @@ fn run(rx: Receiver<Job>) {
         match job {
             Job::Shot { root, id, dir, shot, days, max } => {
                 let st = Store::new(root);
-                if let Err(e) = st.write_shot(&dir, &shot.original, &shot.objects, None, &shot.meta) {
+                if let Err(e) = st.write_shot(&dir, &shot.original, &shot.objects, shot.png.as_deref().map(Vec::as_slice), &shot.meta) {
                     eprintln!("rustshot: history: {e:#}");
                     let _ = std::fs::remove_dir_all(&dir);
                 }

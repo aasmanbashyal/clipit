@@ -171,6 +171,8 @@ pub fn spawn(img: PixBuf, at: (i32, i32), th: Theme) {
         let texts = crate::qr::read(&img);
         let n = note(texts);
         DONE.lock().unwrap_or_else(|e| e.into_inner()).push((me, (n, at, th)));
+        #[cfg(target_os = "macos")]
+        crate::wind::wake();
     });
 }
 

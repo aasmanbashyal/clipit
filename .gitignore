@@ -4,3 +4,4 @@ _flameshot/
 dist/
 target-*/
 .claude/worktrees/
+.DS_Store

@@ -27,8 +27,6 @@ struct Pin {
     s: f32,
     /// The image's top-left (pixels).
     origin: (i32, i32),
-    px: Vec<u8>,
-    size: (u32, u32),
     /// Pointer events since the last tick (kind, global points).
     events: Events,
     /// A press: where (pixels) and the origin then; and whether it moved.
@@ -39,10 +37,9 @@ struct Pin {
 }
 
 impl Pin {
-    fn show(&mut self) {
+    fn position(&self) -> (f64, f64) {
         let (x, y) = Frame::at(self.s).window_pos(self.origin);
-        let pts = (f64::from(x) / self.k, f64::from(y) / self.k);
-        self.layer.put(pts, self.k, self.size.0, self.size.1, &self.px);
+        (f64::from(x) / self.k, f64::from(y) / self.k)
     }
 }
 
@@ -71,8 +68,8 @@ pub fn open(img: Arc<PixBuf>, at: (i32, i32), th: Theme) -> bool {
     let k = crate::capture::backing().max(1.0);
     let s = crate::uisize::apply(k as f32);
     let (w, h, px) = render(&img, &th, s);
-    let mut pin = Pin { layer, k, s, origin: at, px, size: (w, h), events, press: None, moved: false, last: None };
-    pin.show();
+    let mut pin = Pin { layer, k, s, origin: at, events, press: None, moved: false, last: None };
+    pin.layer.put(pin.position(), k, w, h, px);
     PINS.with(|p| p.borrow_mut().push(pin));
     report();
     true
@@ -105,7 +102,7 @@ pub fn tick() {
                         {
                             pin.moved = true;
                             pin.origin = dragged(o, press, at);
-                            pin.show();
+                            pin.layer.move_to(pin.position());
                         }
                     }
                     AuxKind::Up => {

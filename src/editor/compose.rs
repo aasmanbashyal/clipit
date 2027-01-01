@@ -988,7 +988,7 @@ impl Edit {
         self.caret_drawn = self.text.as_ref().map(caret_on).or_else(|| self.cedit_caret_on());
         self.toast_drawn = self.notice.as_ref().or(app_notice).map(|t| t.at);
         self.anim_drawn = animating(self, app_notice, now);
-        self.scene = Some(sc);
+        self.scene = Some(Arc::new(sc));
     }
 
     fn ui<'a>(&'a self, sc: &'a Scene) -> Ui<'a> {
@@ -1058,7 +1058,7 @@ impl Edit {
     /// in the prepared scene.
     #[cfg_attr(not(test), allow(dead_code))]
     pub fn chrome_rects(&self) -> Vec<PxRect> {
-        self.scene.as_ref().map_or(Vec::new(), Scene::chrome_rects)
+        self.scene.as_deref().map_or(Vec::new(), Scene::chrome_rects)
     }
 
     /// Render rect `r` of the prepared scene into `out` (`r.w()` x `r.h()`

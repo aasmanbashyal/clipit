@@ -1,13 +1,16 @@
 //! Minimal RGBA8 image buffer with PNG codec, replacing the `image` crate.
 
 use anyhow::{Context, Result};
+use std::sync::Arc;
 
 /// `Default` is the empty 0x0 buffer (a placeholder after `mem::take`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PixBuf {
     w: u32,
     h: u32,
-    d: Vec<u8>,
+    // History, thumbnails, pins and exports frequently share a complete
+    // image. A writer gets its own copy only when it first changes pixels.
+    d: Arc<Vec<u8>>,
 }
 
 impl PixBuf {
@@ -15,14 +18,14 @@ impl PixBuf {
         PixBuf {
             w,
             h,
-            d: vec![0; (w as usize) * (h as usize) * 4],
+            d: Arc::new(vec![0; (w as usize) * (h as usize) * 4]),
         }
     }
 
     #[cfg(test)]
     pub fn from_pixel(w: u32, h: u32, px: [u8; 4]) -> Self {
         let mut p = Self::new(w, h);
-        for c in p.d.as_chunks_mut::<4>().0 {
+        for c in p.as_raw_mut().as_chunks_mut::<4>().0 {
             c.copy_from_slice(&px);
         }
         p
@@ -32,7 +35,7 @@ impl PixBuf {
         if w == 0 || h == 0 || d.len() != (w as usize) * (h as usize) * 4 {
             return None;
         }
-        Some(PixBuf { w, h, d })
+        Some(PixBuf { w, h, d: Arc::new(d) })
     }
 
     pub fn width(&self) -> u32 {
@@ -52,7 +55,12 @@ impl PixBuf {
     }
 
     pub fn as_raw_mut(&mut self) -> &mut Vec<u8> {
-        &mut self.d
+        Arc::make_mut(&mut self.d)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn shared_pixels(&self) -> Arc<Vec<u8>> {
+        self.d.clone()
     }
 
     pub fn get_pixel(&self, x: u32, y: u32) -> [u8; 4] {
@@ -63,12 +71,16 @@ impl PixBuf {
     /// Copy a rect out of the buffer (bounds are the caller's contract).
     pub fn crop(&self, x: u32, y: u32, w: u32, h: u32) -> PixBuf {
         debug_assert!(x + w <= self.w && y + h <= self.h);
+        if (w, h) == self.dimensions() {
+            return self.clone();
+        }
         let mut out = PixBuf::new(w, h);
+        let dst = out.as_raw_mut();
         let stride = w as usize * 4;
         for row in 0..h as usize {
             let s = ((y as usize + row) * self.w as usize + x as usize) * 4;
             let d = row * stride;
-            out.d[d..d + stride].copy_from_slice(&self.d[s..s + stride]);
+            dst[d..d + stride].copy_from_slice(&self.d[s..s + stride]);
         }
         out
     }
@@ -89,6 +101,17 @@ impl PixBuf {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn full_crops_share_storage_until_written() {
+        let img = PixBuf::from_pixel(4, 3, [7, 8, 9, 255]);
+        let mut full = img.crop(0, 0, 4, 3);
+        assert!(Arc::ptr_eq(&img.d, &full.d));
+        full.as_raw_mut()[0] = 55;
+        assert_eq!(img.get_pixel(0, 0)[0], 7);
+        assert_eq!(full.get_pixel(0, 0)[0], 55);
+        assert_eq!(full.crop(1, 0, 3, 3), img.crop(1, 0, 3, 3));
+    }
 
     #[test]
     fn png_round_trips() {

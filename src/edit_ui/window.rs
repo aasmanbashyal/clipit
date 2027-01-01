@@ -332,7 +332,7 @@ impl Window {
             let (tx, cfg) = (self.done.0.clone(), self.e.cfg.clone());
             crate::busy::spawn(move || {
                 let what = if r == Request::Share { tr!("history.share") } else { tr!("history.open_with") };
-                let res = crate::open_with::file_for(&img, None, &cfg).map_err(|e| tr!("history.what_failed", what, e = format!("{e:#}")));
+                let res = crate::open_with::file_for(&mut crate::export::Output::new(&img), None, &cfg).map_err(|e| tr!("history.what_failed", what, e = format!("{e:#}")));
                 let hand = |p: std::path::PathBuf| if r == Request::Share { crate::share::share_now(&p, owner) } else { crate::open_with::open_now(&p, owner) };
                 let text = match res.and_then(hand) {
                     Ok(()) => String::new(),

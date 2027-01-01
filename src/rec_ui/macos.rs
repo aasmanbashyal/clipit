@@ -122,7 +122,7 @@ impl BarWin {
         let pixels = super::render_layer(w as usize, h as usize, |f| bar::draw(f, &ui, &l, v, None, pressed));
         let m = f64::from(bar::MARGIN * spot.scale);
         let at = (f64::from(spot.pos.0) - m, f64::from(spot.pos.1) - m);
-        self.layer.put(at, f64::from(px), w, h, &pixels);
+        self.layer.put(at, f64::from(px), w, h, pixels);
         self.drawn = Some(state);
     }
 
@@ -158,7 +158,7 @@ impl CountWin {
         let px = super::render_layer(w as usize, h as usize, |f| countdown::draw(f, &ui, n, frac));
         let pts = ((f64::from(w) / f64::from(k)).round() as i32, (f64::from(h) / f64::from(k)).round() as i32);
         let (x, y) = super::centre_on(a, pts);
-        self.layer.put((f64::from(x), f64::from(y)), f64::from(k), w, h, &px);
+        self.layer.put((f64::from(x), f64::from(y)), f64::from(k), w, h, px);
     }
 }
 

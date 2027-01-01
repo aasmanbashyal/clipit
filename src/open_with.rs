@@ -14,6 +14,8 @@
 //! refused) and the files 0600. They are removed once a day old, when the
 //! daemon starts ([`cleanup`]).
 
+use crate::export::Output;
+#[cfg(test)]
 use crate::pixbuf::PixBuf;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
@@ -80,20 +82,19 @@ fn private_dir(dir: &Path) -> anyhow::Result<()> {
     }
 }
 
-/// Write `img` as a PNG named by `pattern` (the filename pattern) into
+/// Write a PNG named by `pattern` (the filename pattern) into
 /// the private folder `dir`; its path.
-pub fn write_temp(img: &PixBuf, dir: &Path, pattern: &str) -> anyhow::Result<PathBuf> {
+fn write_temp(png: &[u8], dir: &Path, pattern: &str) -> anyhow::Result<PathBuf> {
     private_dir(dir)?;
     let name = crate::export::format_filename(pattern);
     let name: String = name.chars().map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') { '_' } else { c }).collect();
     let name = if name.trim().is_empty() { "capture".to_string() } else { name };
     let path = crate::export::unique_path(&dir.join(format!("{name}.png")));
-    let png = img.to_png()?;
     let mut o = std::fs::OpenOptions::new();
     o.write(true).create_new(true);
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
-    std::io::Write::write_all(&mut o.open(&path)?, &png)?;
+    std::io::Write::write_all(&mut o.open(&path)?, png)?;
     Ok(path)
 }
 
@@ -122,10 +123,10 @@ pub fn cleanup() {
 
 /// The file "Open with…" opens for an export of `img`: `saved` (what the
 /// same export just saved) when there is one, else a new temporary file.
-pub fn file_for(img: &PixBuf, saved: Option<&Path>, cfg: &crate::config::Config) -> anyhow::Result<PathBuf> {
+pub fn file_for(img: &mut Output<'_>, saved: Option<&Path>, cfg: &crate::config::Config) -> anyhow::Result<PathBuf> {
     match saved.filter(|p| p.is_file()) {
         Some(p) => Ok(p.to_path_buf()),
-        None => write_temp(img, &temp_dir(), &cfg.filename_pattern),
+        None => write_temp(&img.png()?, &temp_dir(), &cfg.filename_pattern),
     }
 }
 
@@ -287,13 +288,13 @@ mod tests {
     fn temp_files_come_and_go() {
         let dir = scratch("life");
         let img = PixBuf::from_pixel(8, 6, [1, 2, 3, 255]);
-        let a = write_temp(&img, &dir, "shot").unwrap();
-        let b = write_temp(&img, &dir, "shot").unwrap();
+        let a = write_temp(&img.to_png().unwrap(), &dir, "shot").unwrap();
+        let b = write_temp(&img.to_png().unwrap(), &dir, "shot").unwrap();
         assert_eq!(a.file_name().unwrap(), "shot.png");
         assert_ne!(a, b);
         assert_eq!(PixBuf::from_png(&std::fs::read(&a).unwrap()).unwrap().dimensions(), (8, 6));
         // Path separators in a pattern stay in the file's name.
-        let c = write_temp(&img, &dir, "a/b:c").unwrap();
+        let c = write_temp(&img.to_png().unwrap(), &dir, "a/b:c").unwrap();
         assert_eq!(c.parent(), Some(dir.as_path()));
         // `a` is two days old.
         let old = SystemTime::now() - Duration::from_secs(2 * 24 * 3600);
@@ -316,8 +317,8 @@ mod tests {
         std::fs::write(&saved, b"x").unwrap();
         let img = PixBuf::from_pixel(4, 4, [9, 9, 9, 255]);
         let cfg = crate::config::Config::default();
-        assert_eq!(file_for(&img, Some(&saved), &cfg).unwrap(), saved);
-        let t = file_for(&img, Some(&dir.join("gone.png")), &cfg).unwrap();
+        assert_eq!(file_for(&mut Output::new(&img), Some(&saved), &cfg).unwrap(), saved);
+        let t = file_for(&mut Output::new(&img), Some(&dir.join("gone.png")), &cfg).unwrap();
         assert!(t.starts_with(temp_dir()) && t.is_file());
         let _ = std::fs::remove_file(&t);
         OPENED.with(|o| o.borrow_mut().clear());
@@ -358,11 +359,11 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let dir = scratch("perms");
         let img = PixBuf::from_pixel(2, 2, [0, 0, 0, 255]);
-        let f = write_temp(&img, &dir, "p").unwrap();
+        let f = write_temp(&img.to_png().unwrap(), &dir, "p").unwrap();
         assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).unwrap();
-        assert!(write_temp(&img, &dir, "p").is_err(), "an open folder is refused");
+        assert!(write_temp(&img.to_png().unwrap(), &dir, "p").is_err(), "an open folder is refused");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

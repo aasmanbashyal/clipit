@@ -598,7 +598,7 @@ fn file_to_hand(store: &Store, id: &str, cfg: &Config, what: &str) -> Result<std
         return Ok(f);
     }
     let img = picture(store, &e).map_err(|err| fail(tr!("history.read_failed", e = format!("{err:#}"))))?;
-    crate::open_with::file_for(&img, None, cfg).map_err(|err| fail(tr!("history.what_failed", what, e = format!("{err:#}"))))
+    crate::open_with::file_for(&mut crate::export::Output::new(&img), None, cfg).map_err(|err| fail(tr!("history.what_failed", what, e = format!("{err:#}"))))
 }
 
 /// Save every capture of `ids` as a PNG into `dir` (named by when they

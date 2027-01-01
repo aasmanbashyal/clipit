@@ -100,7 +100,7 @@ const CURRENT_TIME: c_ulong = 0;
 
 /// What we are offering on the CLIPBOARD for the lifetime of one worker.
 enum Clip {
-    Png(Vec<u8>),
+    Png(PngBytes),
     Text(String),
 }
 
@@ -286,8 +286,8 @@ fn serve_request(dpy: *mut c_void, a: Atoms, clip: &Clip, req: XSelectionRequest
     }
 }
 
-pub fn copy_to_clipboard(img: &PixBuf) -> Result<()> {
-    serve_clipboard(Clip::Png(img.to_png()?))
+pub(super) fn copy_png(_img: &PixBuf, png: PngBytes) -> Result<()> {
+    serve_clipboard(Clip::Png(png))
 }
 
 pub fn copy_text_to_clipboard(text: &str) -> Result<()> {

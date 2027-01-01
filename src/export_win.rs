@@ -125,15 +125,14 @@ pub(crate) fn rgba_to_dibv5(img: &PixBuf) -> Vec<u8> {
     out
 }
 
-pub fn copy_to_clipboard(img: &PixBuf) -> Result<()> {
+pub(super) fn copy_png(img: &PixBuf, png: PngBytes) -> Result<()> {
     use windows::Win32::System::DataExchange::{EmptyClipboard, RegisterClipboardFormatW};
     use windows::Win32::System::Ole::{CF_DIB, CF_DIBV5};
     use windows::core::w;
-    let png = img.to_png()?;
     // With transparency: CF_DIBV5 keeps it; CF_DIB (no alpha) gets white.
-    let alpha = crate::objects::mask::has_alpha(img);
-    let dibv5 = alpha.then(|| rgba_to_dibv5(img));
-    let dib = rgba_to_dib(&crate::objects::mask::flatten_white(img));
+    let flat = crate::objects::mask::flatten_white(img);
+    let dibv5 = matches!(flat, std::borrow::Cow::Owned(_)).then(|| rgba_to_dibv5(img));
+    let dib = rgba_to_dib(&flat);
     with_clipboard(|| unsafe {
         EmptyClipboard().context("empty clipboard")?;
         // "PNG" is the community-standard registered format (CF_PNG).
@@ -567,7 +566,7 @@ mod tests {
         use windows::core::w;
 
         let img = PixBuf::from_pixel(2, 2, [7, 8, 9, 255]);
-        copy_to_clipboard(&img).unwrap();
+        Output::new(&img).copy().unwrap();
         unsafe {
             assert!(IsClipboardFormatAvailable(CF_DIB.0 as u32).is_ok());
             assert!(IsClipboardFormatAvailable(RegisterClipboardFormatW(w!("PNG"))).is_ok());

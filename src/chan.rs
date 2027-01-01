@@ -40,6 +40,8 @@ impl<T> Shared<T> {
 
 /// The sending half of [`channel`]; clone it for more senders.
 pub struct Sender<T> {
+    #[cfg(target_os = "macos")]
+    wake: Option<fn()>,
     s: Arc<Shared<T>>,
 }
 
@@ -65,7 +67,11 @@ fn new<T>(bound: usize) -> Arc<Shared<T>> {
 /// An unbounded channel.
 pub fn channel<T>() -> (Sender<T>, Receiver<T>) {
     let s = new(usize::MAX);
-    (Sender { s: s.clone() }, Receiver { s })
+    (Sender {
+        s: s.clone(),
+        #[cfg(target_os = "macos")]
+        wake: None,
+    }, Receiver { s })
 }
 
 /// A channel holding at most `bound` (at least 1) messages.
@@ -137,14 +143,28 @@ impl std::error::Error for TryRecvError {}
 impl std::error::Error for RecvTimeoutError {}
 
 impl<T> Sender<T> {
+    /// Notify an external event loop when this channel goes from empty
+    /// to readable. Run the callback after unlocking the queue.
+    #[cfg(target_os = "macos")]
+    pub fn with_wake(mut self, f: fn()) -> Self {
+        self.wake = Some(f);
+        self
+    }
+
     pub fn send(&self, t: T) -> Result<(), SendError<T>> {
         let mut st = self.s.lock();
         if !st.receiver {
             return Err(SendError(t));
         }
+        #[cfg(target_os = "macos")]
+        let wake = self.wake.filter(|_| st.q.is_empty());
         st.q.push_back(t);
         drop(st);
         self.s.cv.notify_all();
+        #[cfg(target_os = "macos")]
+        if let Some(f) = wake {
+            f();
+        }
         Ok(())
     }
 }
@@ -183,7 +203,11 @@ fn drop_sender<T>(s: &Shared<T>) {
 
 impl<T> Clone for Sender<T> {
     fn clone(&self) -> Self {
-        Sender { s: clone_sender(&self.s) }
+        Sender {
+            s: clone_sender(&self.s),
+            #[cfg(target_os = "macos")]
+            wake: self.wake,
+        }
     }
 }
 

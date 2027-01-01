@@ -853,7 +853,7 @@ fn perf_magnifier_bench() {
             let prev = e.scene.clone();
             let t1 = Instant::now();
             e.prepare(None, (x, y), Instant::now());
-            let rects = compose::merge_rects(e.dirty_rects(prev.as_ref()));
+            let rects = compose::merge_rects(e.dirty_rects(prev.as_deref()));
             let t2 = Instant::now();
             let bd = PixBufBackdrop { img: e.composed(), dim: e.th.dim };
             for r in &rects {
@@ -1114,7 +1114,7 @@ fn magnifier_moves_leave_nothing_behind() {
                     mv(&mut a, x, y);
                     let State::Edit(e) = &mut a.st else { panic!("editor") };
                     e.prepare(a.notice.as_ref(), a.mouse, Instant::now());
-                    let rects = compose::cap_rects(compose::merge_rects(e.dirty_rects(e.painted.as_ref())), MAX_DAMAGE_RECTS);
+                    let rects = compose::cap_rects(compose::merge_rects(e.dirty_rects(e.painted.as_deref())), MAX_DAMAGE_RECTS);
                     e.painted = e.scene.clone();
                     let bd = PixBufBackdrop { img: e.composed(), dim: e.th.dim };
                     for r in &rects {

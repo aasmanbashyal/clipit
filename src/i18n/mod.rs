@@ -808,6 +808,8 @@ pub(crate) fn downloaded(tag: &str) {
         let setting = lock(&SETTING).clone();
         if setting.trim().is_empty() || setting.trim().eq_ignore_ascii_case("system") {
             *lock(&AUTO) = Some(known(i).name);
+            #[cfg(target_os = "macos")]
+            crate::wind::wake();
         }
     }
     bump();

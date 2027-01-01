@@ -44,6 +44,7 @@ pub struct Image {
     pub rgba: Vec<u8>,
 }
 
+#[cfg(not(all(target_arch = "aarch64", target_feature = "crc")))]
 const CRC_TABLE: [u32; 256] = {
     let mut t = [0u32; 256];
     let mut i = 0;
@@ -64,6 +65,20 @@ const CRC_TABLE: [u32; 256] = {
 pub fn crc32(parts: &[&[u8]]) -> u32 {
     let mut c = !0u32;
     for p in parts {
+        #[cfg(all(target_arch = "aarch64", target_feature = "crc"))]
+        {
+            // ARM's IEEE CRC-32 instructions, not the Castagnoli variants.
+            // SAFETY: these builds require the crc target feature.
+            use std::arch::aarch64::{__crc32b, __crc32d};
+            let (words, tail) = p.as_chunks::<8>();
+            for &word in words {
+                c = unsafe { __crc32d(c, u64::from_le_bytes(word)) };
+            }
+            for &b in tail {
+                c = unsafe { __crc32b(c, b) };
+            }
+        }
+        #[cfg(not(all(target_arch = "aarch64", target_feature = "crc")))]
         for &b in *p {
             c = CRC_TABLE[((c ^ b as u32) & 0xff) as usize] ^ (c >> 8);
         }
@@ -555,8 +570,10 @@ fn filter_row(f: u8, cur: &[u8], prev: &[u8], bpp: usize, out: &mut [u8]) {
 /// `data` too) and compressed: a DEFLATE part, its input's Adler-32 and
 /// length.
 fn compress_rows(data: &[u8], rb: usize, ch: usize, r: (usize, usize), last: bool) -> (Vec<u8>, u32, usize) {
-    let mut z = deflate::Deflater::new(deflate::Effort::DEFAULT, false);
-    let zero = vec![0u8; rb];
+    // Only the first part includes the zlib header. finish_part leaves
+    // the combined Adler-32 trailer to the caller.
+    let mut z = deflate::Deflater::new(deflate::Effort::DEFAULT, r.0 == 0);
+    let zero = vec![0u8; if r.0 == 0 { rb } else { 0 }];
     let mut row = Vec::with_capacity(rb + 1);
     for y in r.0..r.1 {
         let cur = &data[y * rb..(y + 1) * rb];
@@ -585,43 +602,35 @@ pub fn encode(w: u32, h: u32, color: Color, data: &[u8]) -> Result<Vec<u8>, PngE
     if data.len() != rb * h as usize {
         return err("data size does not match the picture");
     }
-    // Big pictures in bands compressed on threads of their own, each a
-    // part of one DEFLATE stream (a band's matches do not reach into the
-    // band above: a few hundred bytes).
-    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8);
-    let bands = threads.min(data.len() / (1 << 20)).clamp(1, h as usize);
-    let per = (h as usize).div_ceil(bands);
-    let rows: Vec<(usize, usize)> = (0..bands).map(|b| (b * per, ((b + 1) * per).min(h as usize))).filter(|r| r.0 < r.1).collect();
-    let last = rows.len() - 1;
-    let parts: Vec<(Vec<u8>, u32, usize)> = if rows.len() == 1 {
-        vec![compress_rows(data, rb, ch, rows[0], true)]
+    // At least 1 MiB per band. Use the calling thread for the first
+    // band, and as a fallback if the OS cannot start a worker.
+    let height = h as usize;
+    let bands = match (data.len() >> 20).min(height) {
+        0 | 1 => 1,
+        n => std::thread::available_parallelism().map_or(1, |cpus| cpus.get().min(n).min(8)),
+    };
+    let per = height.div_ceil(bands);
+    let last = (height - 1) / per;
+    let band = |i: usize| compress_rows(data, rb, ch, (i * per, ((i + 1) * per).min(height)), i == last);
+    let parts = if last == 0 {
+        vec![band(0)]
     } else {
         std::thread::scope(|s| {
-            // A band whose thread does not start is done here.
-            let hs: Vec<_> = rows
-                .iter()
-                .enumerate()
-                .map(|(i, &r)| {
-                    let job = move || compress_rows(data, rb, ch, r, i == last);
-                    std::thread::Builder::new().spawn_scoped(s, job).map_err(|_| job)
-                })
-                .collect();
-            hs.into_iter()
-                .map(|h| match h {
-                    Ok(h) => h.join().expect("png band"),
-                    Err(job) => job(),
-                })
-                .collect()
+            let workers: Vec<_> = (1..=last).map(|i| {
+                std::thread::Builder::new().spawn_scoped(s, move || band(i)).map_err(|_| i)
+            }).collect();
+            let mut parts = Vec::with_capacity(last + 1);
+            parts.push(band(0));
+            parts.extend(workers.into_iter().map(|worker| match worker {
+                Ok(h) => h.join().expect("png band"),
+                Err(i) => band(i),
+            }));
+            parts
         })
     };
-    let mut z = vec![0x78, 0x9c];
-    let mut adler = 1u32;
-    for (part, a, len) in parts {
-        z.extend_from_slice(&part);
-        adler = deflate::adler32_combine(adler, a, len);
-    }
-    z.extend_from_slice(&adler.to_be_bytes());
-    let mut out = Vec::with_capacity(z.len() + 64);
+    const CHUNK: usize = 1 << 20;
+    let size = parts.iter().map(|(v, ..)| v.len() + 12 * v.len().div_ceil(CHUNK)).sum::<usize>();
+    let mut out = Vec::with_capacity(size + 80);
     out.extend_from_slice(&SIG);
     let mut ihdr = [0u8; 13];
     ihdr[..4].copy_from_slice(&w.to_be_bytes());
@@ -632,8 +641,17 @@ pub fn encode(w: u32, h: u32, color: Color, data: &[u8]) -> Result<Vec<u8>, PngE
     // Match the sRGB clipboard bitmap. Give color-managed viewers an
     // explicit source space without converting the captured RGB bytes.
     chunk(&mut out, b"sRGB", &[0]);
-    for part in z.chunks(1 << 20) {
-        chunk(&mut out, b"IDAT", part);
+    // IDAT chunks concatenate to one stream. Write the bands straight
+    // into the PNG without building a second full compressed image.
+    let mut adler = 1;
+    for (i, (mut bytes, a, len)) in parts.into_iter().enumerate() {
+        adler = deflate::adler32_combine(adler, a, len);
+        if i == last {
+            bytes.extend_from_slice(&adler.to_be_bytes());
+        }
+        for part in bytes.chunks(CHUNK) {
+            chunk(&mut out, b"IDAT", part);
+        }
     }
     chunk(&mut out, b"IEND", &[]);
     Ok(out)

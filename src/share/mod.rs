@@ -238,12 +238,6 @@ pub fn share(file: &Path) {
     }
 }
 
-/// The file a share of `img` hands over: what the same export saved, else
-/// a temporary PNG (Open with's private folder).
-pub fn file_for(img: &crate::pixbuf::PixBuf, saved: Option<&Path>, cfg: &crate::config::Config) -> anyhow::Result<PathBuf> {
-    crate::open_with::file_for(img, saved, cfg)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

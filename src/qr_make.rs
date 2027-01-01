@@ -233,7 +233,7 @@ mod window {
             }
             let Some(img) = self.f.image() else { return };
             self.f.status = Some(match c {
-                Click::Copy => match crate::export::copy_to_clipboard(&img) {
+                Click::Copy => match crate::export::Output::new(&img).copy() {
                     Ok(()) => (tr!("qr.copied").to_string(), false),
                     Err(e) => (format!("Copy failed: {e:#}"), true),
                 },

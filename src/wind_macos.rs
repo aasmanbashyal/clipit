@@ -1,11 +1,7 @@
-﻿//! macOS overlay: one borderless `NSWindow` per display, with
-//! layers presented from CoreGraphics images, a hand-rolled Cocoa event pump
-//! (`NSEvent` → `Ev`, the same variable timer cadence as wind_win's
-//! `SetTimer` via `wind::tick_ms`) and the main-thread Carbon hotkey bridge:
-//! registered OS hotkeys only dispatch through the process' event loop, so
-//! `hotkey_macos` parses on its own thread and hands registration/dispatch
-//! over via `HotkeyHook` instead of owning a `CFRunLoop` nobody spins.
-//! Also the decorated `run_window` (titled NSWindow; main thread only).
+//! macOS overlay: one borderless NSWindow per display and a Cocoa
+//! event loop. The hidden daemon sleeps until AppKit or a producer wakes
+//! it. Active windows keep their own animation deadlines.
+//! Also the decorated `run_window` (titled NSWindow, main thread only).
 
 use super::*;
 
@@ -13,7 +9,9 @@ use crate::capture::{CGPoint, CGRect, CGSize, IRect, Shot};
 use core::ffi::{c_char, c_void, CStr};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Mutex;
+use crate::macos_objc::Pool;
+use crate::editor::PxRect;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 // --- frameworks -----------------------------------------------------------
@@ -26,7 +24,9 @@ use std::time::{Duration, Instant};
 unsafe extern "C" {}
 
 #[link(name = "Foundation", kind = "framework")]
-unsafe extern "C" {}
+unsafe extern "C" {
+    static NSDefaultRunLoopMode: *mut c_void;
+}
 
 #[link(name = "QuartzCore", kind = "framework")]
 unsafe extern "C" {}
@@ -159,56 +159,49 @@ pub unsafe fn msg4<A1: Copy, A2: Copy, A3: Copy, A4: Copy, R: Copy>(
     }
 }
 
-/// Manual autorelease pool: AppKit hands back autoreleased objects on every
-/// call, and the pump wants them reclaimed per pass instead of accumulating.
-struct Pool(*mut c_void);
+// A dispatch block runs inside nextEventMatchingMask, but does not by
+// itself return control to the driver. Post a private, process-local event.
+const APP_DEFINED: u64 = 15;
+const WAKE: i16 = 0x4350;
 
-impl Pool {
-    fn new() -> Self {
-        unsafe {
-            let cls = objc_cls(c"NSAutoreleasePool");
-            if cls.is_null() {
-                return Pool(core::ptr::null_mut());
-            }
-            // `+new` (alloc + init): `init` sent to the class itself
-            // returned the class, whose `drain` does not exist.
-            Pool(msg0(cls, objc_sel(c"new")))
+pub(crate) fn wake() {
+    if MAIN_WINDOW.load(Ordering::Acquire) != 0 {
+        crate::macos_objc::on_main(core::ptr::null_mut(), post_wake);
+    }
+}
+
+extern "C" fn post_wake(_: *mut c_void) {
+    unsafe {
+        let _pool = Pool::new();
+        let event: unsafe extern "C" fn(
+            *mut c_void, usize, u64, CGPoint, u64, f64, isize, *mut c_void, i16, isize, isize,
+        ) -> *mut c_void = core::mem::transmute(objc_msgSend as unsafe extern "C" fn());
+        let ev = event(
+            objc_cls(c"NSEvent"),
+            objc_sel(c"otherEventWithType:location:modifierFlags:timestamp:windowNumber:context:subtype:data1:data2:"),
+            APP_DEFINED, CGPoint::default(), 0, 0.0, 0, core::ptr::null_mut(), WAKE, 0, 0,
+        );
+        if !ev.is_null() {
+            let app: *mut c_void = msg0(objc_cls(c"NSApplication"), objc_sel(c"sharedApplication"));
+            let _: () = msg2(app, objc_sel(c"postEvent:atStart:"), ev, 0i8);
         }
     }
 }
 
-impl Drop for Pool {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                let _: () = msg0(self.0, objc_sel(c"drain"));
-            }
-        }
+/// Wait for the first event, then drain without allocating a date per event.
+fn next_event(app: *mut c_void, first: &mut bool, deadline: Option<Instant>) -> *mut c_void {
+    unsafe {
+        let until: *mut c_void = if !std::mem::take(first) {
+            core::ptr::null_mut()
+        } else if let Some(t) = deadline {
+            let wait = t.saturating_duration_since(Instant::now()).as_secs_f64();
+            msg1(objc_cls(c"NSDate"), objc_sel(c"dateWithTimeIntervalSinceNow:"), wait)
+        } else {
+            msg0(objc_cls(c"NSDate"), objc_sel(c"distantFuture"))
+        };
+        msg4(app, objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
+            u64::MAX, until, NSDefaultRunLoopMode, 1i8)
     }
-}
-
-// --- main-thread Carbon hotkey bridge -------------------------------------
-
-/// Function table published by `hotkey_macos`. Its parsing thread cannot own
-/// an event queue: `RegisterEventHotKey` events only dispatch on the main
-/// thread's run loop, so wind's pump accepts this hook and calls it every
-/// pass instead (`ReceiveNextEvent` on any other thread never fires).
-pub struct HotkeyHook {
-    /// Called once on the pump thread before the first loop pass.
-    pub install: fn(),
-    /// Drain pending Carbon hotkey events without blocking.
-    pub pump: fn(),
-    /// Called once when the pump loop ends.
-    pub shutdown: fn(),
-}
-
-/// Slot the parsing thread writes and `run` reads (taken at most once).
-static PENDING_HOOK: Mutex<Option<HotkeyHook>> = Mutex::new(None);
-
-/// Hand a hook over from the hotkey parsing thread to the window pump.
-pub fn publish_hotkeys(hook: HotkeyHook) {
-    let mut slot = PENDING_HOOK.lock().unwrap_or_else(|e| e.into_inner());
-    *slot = Some(hook);
 }
 
 /// Live modifier state via `CGEventSourceFlagsState` (session-state flags:
@@ -272,22 +265,38 @@ impl Viewport {
         (px.round() as i32, py.round() as i32)
     }
 
-    /// CoreGraphics retains the bytes beyond this frame. Copy each
-    /// display's pixels once, skipping gaps in the desktop.
-    fn pixels(self, fb: &PixBuf) -> Vec<u8> {
+    fn bounds(self) -> PxRect {
         let (x, y, w, h) = self.rect;
-        if self.rect == (0, 0, fb.width(), fb.height()) {
-            return fb.as_raw().clone();
-        }
-        let mut crop = fb.crop(x as u32, y as u32, w, h);
-        std::mem::take(crop.as_raw_mut())
+        PxRect::new(x, y, x + w as i32, y + h as i32)
     }
+
+    /// Each layer is positioned in its own window's bottom-left coordinates.
+    fn tile_frame(self, rect: PxRect) -> CGRect {
+        let v = self.bounds();
+        CGRect {
+            origin: CGPoint {
+                x: f64::from(rect.x0 - v.x0) / self.scale,
+                y: f64::from(v.y1 - rect.y1) / self.scale,
+            },
+            size: CGSize {
+                width: f64::from(rect.w()) / self.scale,
+                height: f64::from(rect.h()) / self.scale,
+            },
+        }
+    }
+}
+
+struct Overlay {
+    window: *mut c_void,
+    viewport: Viewport,
+    root: *mut c_void, // the content view owns this layer
+    tiles: Vec<Tile>,
 }
 
 std::thread_local! {
     /// Visible windows on the pump thread. The pump owns MAIN_WINDOW,
     /// and the other windows live only until the overlay is hidden.
-    static OVERLAYS: RefCell<Vec<(*mut c_void, Viewport)>> = const { RefCell::new(Vec::new()) };
+    static OVERLAYS: RefCell<Vec<Overlay>> = const { RefCell::new(Vec::new()) };
 }
 
 // --- public API -----------------------------------------------------------
@@ -345,7 +354,9 @@ pub fn show_overlay(hwnd: Hwnd, shot: &Shot, active: (i32, i32)) {
             if i != key {
                 let _: () = msg1(window, objc_sel(c"orderFront:"), core::ptr::null_mut::<c_void>());
             }
-            windows.push((window, viewport));
+            let view: *mut c_void = msg0(window, objc_sel(c"contentView"));
+            let root = msg0(view, objc_sel(c"layer"));
+            windows.push(Overlay { window, viewport, root, tiles: tiles(viewport.bounds()) });
         }
     }
     OVERLAYS.set(windows);
@@ -357,7 +368,7 @@ pub fn hide(hwnd: Hwnd) {
     if !is_overlay(hwnd) {
         return;
     }
-    for (window, _) in OVERLAYS.take() {
+    for Overlay { window, root, .. } in OVERLAYS.take() {
         unsafe {
             let _: () = msg1(window, objc_sel(c"orderOut:"), core::ptr::null_mut::<c_void>());
             if window as usize != hwnd.0 {
@@ -366,9 +377,7 @@ pub fn hide(hwnd: Hwnd) {
             } else {
                 // This window can be reused on a different display. Never
                 // flash the previous screenshot while awaiting the first frame.
-                let view: *mut c_void = msg0(window, objc_sel(c"contentView"));
-                let layer: *mut c_void = msg0(view, objc_sel(c"layer"));
-                let _: () = msg1(layer, objc_sel(c"setContents:"), core::ptr::null_mut::<c_void>());
+                let _: () = msg1(root, objc_sel(c"setSublayers:"), core::ptr::null_mut::<c_void>());
             }
         }
     }
@@ -381,6 +390,9 @@ pub fn hide(hwnd: Hwnd) {
 pub fn close(hwnd: Hwnd) {
     if !with_slot(hwnd, |s| s.quit = true) && is_overlay(hwnd) {
         QUIT.store(true, Ordering::SeqCst);
+        if !crate::macos_objc::is_main_thread() {
+            wake();
+        }
     }
 }
 
@@ -432,66 +444,28 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
         MAIN_WINDOW.store(window as usize, Ordering::SeqCst);
         driver.on_create(Hwnd(window as usize));
 
-        let mut hook: Option<HotkeyHook> = None;
         let mut cursor: Option<Cursor> = None;
         let mut key: Option<bool> = None;
         let me = Hwnd(window as usize);
-        let mut next_tick = Instant::now() + Duration::from_millis(tick_ms(me));
-        loop {
-            if QUIT.load(Ordering::SeqCst) {
-                break;
-            }
-            // The parsing thread publishes asynchronously: take the hook the
-            // first pass it exists, then feed Carbon before Cocoa each pass
-            // so hotkey events are never swallowed by the Cocoa drain.
-            if hook.is_none() {
-                let taken = PENDING_HOOK
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .take();
-                if let Some(h) = taken {
-                    (h.install)();
-                    hook = Some(h);
-                }
-            }
-            if let Some(h) = hook.as_ref() {
-                (h.pump)();
-            }
-            // Honour a slow->fast switch made during the previous pass.
-            next_tick = next_tick.min(Instant::now() + Duration::from_millis(tick_ms(me)));
-            let pool = Pool::new();
+        let mut last_tick = Instant::now();
+        while !QUIT.load(Ordering::SeqCst) {
+            let _pool = Pool::new();
+            crate::hotkey::pump();
+            let tick = driver.needs_timer().then(|| last_tick + Duration::from_millis(tick_ms(me)));
+            let deadline = tick.into_iter().chain(crate::notice::deadline(last_tick)).min();
+            let mut first = !PRESENT.load(Ordering::SeqCst);
             let mut repaint = false;
-            // Block only for the rest of the current tick slice on the first wait,
-            // then drain the queue without waiting until it runs dry.
-            let mut first = true;
+            let mut wake = false;
             while !QUIT.load(Ordering::SeqCst) {
-                let wait = if first {
-                    first = false;
-                    next_tick
-                        .saturating_duration_since(Instant::now())
-                        .as_secs_f64()
-                } else {
-                    0.0
-                };
-                let deadline: *mut c_void = msg1(
-                    objc_cls(c"NSDate"),
-                    objc_sel(c"dateWithTimeIntervalSinceNow:"),
-                    wait,
-                );
-                let mode = ns_string("kCFRunLoopDefaultMode");
-                let ev: *mut c_void = msg4(
-                    app,
-                    objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
-                    u64::MAX, // NSEventMaskAny
-                    deadline,
-                    mode,
-                    1i64, // dequeue
-                );
+                let ev = next_event(app, &mut first, deadline);
                 if ev.is_null() {
-                    break; // timeout or queue empty
+                    break;
                 }
-                // The recording's control bar and the camera bubble.
-                if aux_event(ev) {
+                if (msg0::<u64>(ev, objc_sel(c"type")) == APP_DEFINED
+                    && msg0::<i16>(ev, objc_sel(c"subtype")) == WAKE) || aux_event(ev)
+                {
+                    // Consume commands and panel input before blocking again.
+                    wake = true;
                     continue;
                 }
                 // AppKit dispatches system-defined hotkeys and status-bar
@@ -500,7 +474,7 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                 // Drop the borrow before dispatch: the event may hide all
                 // the windows or start a new capture.
                 let viewport = OVERLAYS.with_borrow(|windows| {
-                    windows.iter().find(|(w, _)| *w == target).map(|&(_, v)| v)
+                    windows.iter().find(|o| o.window == target).map(|o| o.viewport)
                 });
                 let Some(viewport) = viewport else {
                     let _: () = msg1(app, objc_sel(c"sendEvent:"), ev);
@@ -510,16 +484,13 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                     repaint = true;
                 }
             }
-            if !QUIT.load(Ordering::SeqCst) && Instant::now() >= next_tick {
-                next_tick = Instant::now() + Duration::from_millis(tick_ms(me));
-                // Idle ticks (nothing animating) cost no frame.
+            if !QUIT.load(Ordering::SeqCst) && (wake || deadline.is_some_and(|d| Instant::now() >= d)) {
+                last_tick = Instant::now();
                 repaint |= driver.on_event(Ev::Timer);
             }
             repaint |= PRESENT.swap(false, Ordering::SeqCst);
-            if repaint && !QUIT.load(Ordering::SeqCst)
-                && let Some(fb) = driver.frame()
-            {
-                OVERLAYS.with_borrow(|windows| present(windows, fb));
+            if repaint && !QUIT.load(Ordering::SeqCst) {
+                driver.paint_overlay();
             }
             // Focus lost (another app or window is key) or back: the
             // pointer shows again, or may hide.
@@ -533,10 +504,6 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                 set_cursor(want);
                 cursor = Some(want);
             }
-            drop(pool);
-        }
-        if let Some(h) = hook {
-            (h.shutdown)();
         }
         // A hidden pointer is app-wide on macOS: never leave it hidden.
         set_cursor(Cursor::Arrow);
@@ -933,22 +900,7 @@ mod window {
                 let mut repaint = false;
                 let mut first = true;
                 while !quit() {
-                    let wait = if first {
-                        first = false;
-                        next_tick.saturating_duration_since(Instant::now()).as_secs_f64()
-                    } else {
-                        0.0
-                    };
-                    let deadline: *mut c_void =
-                        msg1(objc_cls(c"NSDate"), objc_sel(c"dateWithTimeIntervalSinceNow:"), wait);
-                    let ev: *mut c_void = msg4(
-                        app,
-                        objc_sel(c"nextEventMatchingMask:untilDate:inMode:dequeue:"),
-                        u64::MAX,
-                        deadline,
-                        ns_string("kCFRunLoopDefaultMode"),
-                        1i64,
-                    );
+                    let ev = next_event(app, &mut first, Some(next_tick));
                     if ev.is_null() {
                         break;
                     }
@@ -1021,8 +973,9 @@ mod window {
                     && !quit()
                     && let Some(fb) = driver.frame()
                 {
-                    let viewport = Viewport { rect: (0, 0, fb.width(), fb.height()), scale: s };
-                    present(&[(win, viewport)], fb);
+                    let view: *mut c_void = msg0(win, objc_sel(c"contentView"));
+                    let layer = msg0(view, objc_sel(c"layer"));
+                    transaction(|| set_pixels(layer, s, fb.width() as usize, RGBX, fb.shared_pixels()));
                 }
                 let want = driver.cursor();
                 if cursor != Some(want) {
@@ -1311,7 +1264,7 @@ fn mods_of(flags: u64) -> Mods {
 
 /// Hardware keycode (Events.h `kVK_*`) → Win32-style virtual key (the
 /// shared numbering from `wind::key` / `key_vk`); 0 = unmapped.
-fn vk_of_kvk(code: u16) -> u32 {
+pub(crate) fn vk_of_kvk(code: u16) -> u32 {
     match code {
         // Letters (irregular on purpose — this is the physical layout).
         0x00 => 0x41, // A
@@ -1417,85 +1370,138 @@ fn vk_of_kvk(code: u16) -> u32 {
 
 // --- presentation ---------------------------------------------------------
 
-/// Commit all displays together. The pump doesn't spin NSWindow's
-/// display cycle, so explicitly flush the transaction to the compositor.
-fn present(windows: &[(*mut c_void, Viewport)], fb: &PixBuf) {
-    if fb.width() == 0 || fb.height() == 0 {
+// Core Animation keeps the displayed image until it has finished with
+// it. Only tiles touched by a change need new pixels. Keep the editor
+// coordinates throughout, including on offset and mixed-density screens.
+struct Tile {
+    rect: PxRect,
+    pixels: Arc<Vec<u8>>,
+    layer: *mut c_void, // retained by the window's root layer until hide()
+    dirty: bool,
+}
+
+fn tiles(bounds: PxRect) -> Vec<Tile> {
+    const SIDE: usize = 256;
+    let mut tiles = Vec::new();
+    for y in (bounds.y0..bounds.y1).step_by(SIDE) {
+        for x in (bounds.x0..bounds.x1).step_by(SIDE) {
+            let rect = PxRect::new(x, y, x + SIDE as i32, y + SIDE as i32).intersect(&bounds);
+            tiles.push(Tile { rect, pixels: Arc::default(), layer: core::ptr::null_mut(), dirty: false });
+        }
+    }
+    tiles
+}
+
+/// Compose each damaged region once, even if an effect reads across tile
+/// boundaries. A first frame (or a change in dimming) covers the whole
+/// display, so draw straight into the tiles without a desktop-sized copy.
+fn update_tiles(tiles: &mut [Tile], bounds: PxRect, damage: &[PxRect], draw: &impl Fn(PxRect, &mut [u8])) {
+    let bytes = |r: PxRect| r.w() as usize * r.h() as usize * 4;
+    if tiles.first().is_some_and(|t| t.pixels.is_empty()) || damage.iter().any(|r| r.contains(&bounds)) {
+        for tile in tiles {
+            let mut pixels = vec![0; bytes(tile.rect)];
+            draw(tile.rect, &mut pixels);
+            tile.pixels = Arc::new(pixels);
+            tile.dirty = true;
+        }
         return;
     }
+    let mut scratch = Vec::new();
+    for r in damage {
+        let r = r.intersect(&bounds);
+        if r.is_empty() {
+            continue;
+        }
+        scratch.resize(bytes(r), 0);
+        draw(r, &mut scratch);
+        for tile in &mut *tiles {
+            let t = tile.rect;
+            let cut = r.intersect(&t);
+            if cut.is_empty() {
+                continue;
+            }
+            let dst = Arc::make_mut(&mut tile.pixels);
+            let start = |a: PxRect| ((cut.y0 - a.y0) as usize * a.w() as usize + (cut.x0 - a.x0) as usize) * 4;
+            let rows = scratch[start(r)..].chunks(r.w() as usize * 4);
+            let out = dst[start(t)..].chunks_mut(t.w() as usize * 4);
+            let n = cut.w() as usize * 4;
+            for (s, d) in rows.zip(out).take(cut.h() as usize) {
+                d[..n].copy_from_slice(&s[..n]);
+            }
+            tile.dirty = true;
+        }
+    }
+}
+
+/// Opaque RGBA. Ignore the fourth byte in CoreGraphics instead of setting
+/// it in a separate pass over every pixel (32Big | alphaNoneSkipLast).
+const RGBX: u32 = (4 << 12) | 5;
+
+pub(crate) fn paint_overlay(damage: &[PxRect], draw: impl Fn(PxRect, &mut [u8])) {
+    if damage.is_empty() {
+        return;
+    }
+    OVERLAYS.with_borrow_mut(|windows| transaction(|| {
+        for o in windows {
+            let v = o.viewport;
+            update_tiles(&mut o.tiles, v.bounds(), damage, &draw);
+            for t in o.tiles.iter_mut().filter(|t| t.dirty) {
+                if t.layer.is_null() {
+                    unsafe {
+                        t.layer = msg0(objc_cls(c"CALayer"), objc_sel(c"layer"));
+                        let _: () = msg1(t.layer, objc_sel(c"setFrame:"), v.tile_frame(t.rect));
+                        let _: () = msg1(o.root, objc_sel(c"addSublayer:"), t.layer);
+                    }
+                }
+                set_pixels(t.layer, v.scale, t.rect.w() as usize, RGBX, t.pixels.clone());
+                t.dirty = false;
+            }
+        }
+    }));
+}
+
+/// No AppKit display cycle runs here. Commit every affected layer together.
+fn transaction(draw: impl FnOnce()) {
     unsafe {
         let tx = objc_cls(c"CATransaction");
         let _: () = msg0(tx, objc_sel(c"begin"));
         let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 1i8);
-        for &(window, viewport) in windows {
-            present_window(window, viewport, fb);
-        }
+        draw();
         let _: () = msg0(tx, objc_sel(c"commit"));
         let _: () = msg0(tx, objc_sel(c"flush"));
     }
 }
 
-fn present_window(window: *mut c_void, viewport: Viewport, fb: &PixBuf) {
-    let (_, _, w, h) = viewport.rect;
+fn set_pixels(layer: *mut c_void, scale: f64, width: usize, info: u32, pixels: Arc<Vec<u8>>) {
+    if layer.is_null() || width == 0 || pixels.is_empty() {
+        return;
+    }
+    let (data, len) = (pixels.as_ptr().cast(), pixels.len());
+    let owner = Arc::into_raw(pixels).cast_mut().cast();
     unsafe {
-        let mut rgba = viewport.pixels(fb);
-        for px in rgba.as_chunks_mut::<4>().0 {
-            px[3] = 255; // frames are opaque; be explicit like wind_win
-        }
-        let (len, cap) = (rgba.len(), rgba.capacity());
-        let data = rgba.as_mut_ptr();
-        std::mem::forget(rgba);
-        let info = Box::into_raw(Box::new([len, cap])) as *mut c_void;
-        let provider = CGDataProviderCreateWithData(info, data.cast(), len, release_pixels);
+        let provider = CGDataProviderCreateWithData(owner, data, len, release_pixels);
         if provider.is_null() {
-            release_pixels(info, data.cast(), len);
+            release_pixels(owner, data, len);
             return;
         }
         let space = CGColorSpaceCreateDeviceRGB();
-        let image = CGImageCreate(
-            w as usize,
-            h as usize,
-            8,
-            32,
-            (w * 4) as usize,
-            space,
-            // premultipliedLast | byteOrder32Big = RGBA bytes in memory
-            // (Apple QA1708); alpha is 255 everywhere, so premultiplied
-            // and straight layouts coincide.
-            crate::capture::RGBA8_BITMAP_INFO,
-            provider,
-            core::ptr::null(),
-            true,
-            0, // kCGRenderingIntentDefault
-        );
-        CGDataProviderRelease(provider);
         if !space.is_null() {
+            let image = CGImageCreate(width, len / (4 * width), 8, 32, width * 4, space, info, provider, core::ptr::null(), false, 0);
+            if !image.is_null() {
+                let _: () = msg1(layer, objc_sel(c"setContentsScale:"), scale);
+                let _: () = msg1(layer, objc_sel(c"setContents:"), image);
+                CGImageRelease(image);
+            }
             CGColorSpaceRelease(space);
         }
-        if image.is_null() {
-            return;
-        }
-        let view: *mut c_void = msg0(window, objc_sel(c"contentView"));
-        let layer: *mut c_void = if view.is_null() {
-            core::ptr::null_mut()
-        } else {
-            msg0(view, objc_sel(c"layer"))
-        };
-        if !layer.is_null() {
-            let _: () = msg1(layer, objc_sel(c"setContentsScale:"), viewport.scale);
-            let _: () = msg1(layer, objc_sel(c"setContents:"), image);
-        }
-        CGImageRelease(image);
+        CGDataProviderRelease(provider);
     }
 }
 
-/// Provider release callback: rebuilds the boxed `[len, cap]` and pixel Vec
-/// `present_window` handed over, freeing them exactly when CoreGraphics is done.
-unsafe extern "C" fn release_pixels(info: *mut c_void, data: *const c_void, size: usize) {
-    unsafe {
-        let cap = Box::from_raw(info as *mut [usize; 2])[1];
-        drop(Vec::from_raw_parts(data as *mut u8, size, cap));
-    }
+/// Balance the provider's reference. Arc::make_mut keeps in-flight frames
+/// immutable even when the compositor releases its reference on another thread.
+unsafe extern "C" fn release_pixels(owner: *mut c_void, _: *const c_void, _: usize) {
+    unsafe { drop(Arc::from_raw(owner.cast::<Vec<u8>>())) }
 }
 
 // --- cursor ---------------------------------------------------------------
@@ -1706,7 +1712,16 @@ impl Layer {
         });
     }
 
+    /// Moving an existing pin needs no new image or upload.
+    pub fn move_to(&mut self, (x, y): (f64, f64)) {
+        let (_, _, w, h) = self.frame.get();
+        self.place(x, y, w, h);
+    }
+
     fn place(&mut self, x: f64, y: f64, w: f64, h: f64) {
+        if self.shown && self.frame.get() == (x, y, w, h) {
+            return;
+        }
         self.frame.set((x, y, w, h));
         let cocoa = CGRect {
             origin: CGPoint { x, y: crate::capture::main_display_height() - y - h },
@@ -1735,55 +1750,25 @@ impl Layer {
 
     /// Show premultiplied BGRA pixels (`w`×`h`) with their top-left at
     /// (x, y) points, at `scale` pixels per point.
-    pub fn put(&mut self, (x, y): (f64, f64), scale: f64, w: u32, h: u32, bgra: &[u8]) {
+    pub fn put(&mut self, (x, y): (f64, f64), scale: f64, w: u32, h: u32, bgra: Vec<u8>) {
         let n = w as usize * h as usize * 4;
-        if w == 0 || h == 0 || bgra.len() < n {
+        if w == 0 || h == 0 || bgra.len() != n {
             self.hide();
             return;
         }
         let s = if scale > 0.0 { scale } else { 1.0 };
+        self.place(x, y, f64::from(w) / s, f64::from(h) / s);
         unsafe {
-            let mut px = bgra[..n].to_vec();
-            let (len, cap, data) = (px.len(), px.capacity(), px.as_mut_ptr());
-            std::mem::forget(px);
-            let info = Box::into_raw(Box::new([len, cap])) as *mut c_void;
-            let provider = CGDataProviderCreateWithData(info, data.cast(), len, release_pixels);
-            if provider.is_null() {
-                release_pixels(info, data.cast(), len);
-                return;
-            }
-            let space = CGColorSpaceCreateDeviceRGB();
-            // kCGImageAlphaPremultipliedFirst | kCGBitmapByteOrder32Little:
-            // B, G, R, A bytes, premultiplied.
-            let image =
-                CGImageCreate(w as usize, h as usize, 8, 32, w as usize * 4, space, 0x2002, provider, core::ptr::null(), false, 0);
-            CGDataProviderRelease(provider);
-            if !space.is_null() {
-                CGColorSpaceRelease(space);
-            }
-            if image.is_null() {
-                return;
-            }
-            // Size the window (and with it the layer) first, then give the
-            // layer its picture: contents never shown stretched to the old
-            // size.
-            self.place(x, y, f64::from(w) / s, f64::from(h) / s);
             let view: *mut c_void = msg0(self.win, objc_sel(c"contentView"));
-            let layer: *mut c_void = if view.is_null() { core::ptr::null_mut() } else { msg0(view, objc_sel(c"layer")) };
-            if !layer.is_null() {
-                let tx = objc_cls(c"CATransaction");
-                let _: () = msg0(tx, objc_sel(c"begin"));
-                let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 1i8);
-                let _: () = msg1(layer, objc_sel(c"setContentsScale:"), s);
-                let _: () = msg1(layer, objc_sel(c"setContents:"), image);
-                let _: () = msg0(tx, objc_sel(c"commit"));
-            }
-            CGImageRelease(image);
+            let layer = msg0(view, objc_sel(c"layer"));
+            // 32Little | premultipliedFirst: premultiplied BGRA.
+            transaction(|| set_pixels(layer, s, w as usize, 0x2002, Arc::new(bgra)));
         }
-        unsafe {
-            // No display cycle runs: hand the new contents over now.
-            let _: () = msg0(objc_cls(c"CATransaction"), objc_sel(c"flush"));
-        }
+    }
+
+    /// Fade a static panel without re-rendering its pixels.
+    pub fn set_alpha(&self, alpha: f32) {
+        unsafe { msg1(self.win, objc_sel(c"setAlphaValue:"), f64::from(alpha)) }
     }
 
     pub fn hide(&mut self) {
@@ -1806,6 +1791,20 @@ impl Drop for Layer {
             let _: () = msg0(self.win, objc_sel(c"release"));
         }
     }
+}
+
+/// Offscreen Core Animation layers for the editor benchmark. No screen access.
+#[cfg(test)]
+pub(crate) fn with_test_display(size: (u32, u32), test: impl FnOnce()) {
+    let _pool = Pool::new();
+    let viewport = Viewport { rect: (0, 0, size.0, size.1), scale: 1.0 };
+    let root: *mut c_void = unsafe { msg0(objc_cls(c"CALayer"), objc_sel(c"layer")) };
+    assert!(!root.is_null());
+    OVERLAYS.set(vec![Overlay {
+        window: core::ptr::null_mut(), root, viewport, tiles: tiles(viewport.bounds()),
+    }]);
+    test();
+    OVERLAYS.take();
 }
 
 #[cfg(test)]
@@ -1848,6 +1847,75 @@ mod overlay_tests {
     }
 
     #[test]
+    fn partial_updates_preserve_in_flight_pixels_and_skip_other_tiles() {
+        let b = PxRect::new(17, 89, 770, 472);
+        let mut tiles = tiles(b);
+        let patch = PxRect::new(251, 331, 310, 367);
+        // Even an incomplete initial invalidation must populate the full viewport.
+        update_tiles(&mut tiles, b, &[patch], &|_, out| out.fill(1));
+        let before: Vec<_> = tiles.iter_mut().map(|t| {
+            t.dirty = false;
+            t.pixels.clone()
+        }).collect();
+        update_tiles(&mut tiles, b, &[patch], &|_, out| out.fill(2));
+        for (t, old) in tiles.iter().zip(before) {
+            assert!(old.iter().all(|&v| v == 1));
+            assert_eq!(t.dirty, t.rect.intersects(&patch));
+            assert_eq!(Arc::ptr_eq(&t.pixels, &old), !t.dirty);
+            for (i, p) in t.pixels.as_chunks::<4>().0.iter().enumerate() {
+                let x = t.rect.x0 + i as i32 % t.rect.w();
+                let y = t.rect.y0 + i as i32 / t.rect.w();
+                assert_eq!(*p, [if patch.contains_px(x, y) { 2 } else { 1 }; 4]);
+            }
+        }
+    }
+
+    /// Ask Core Animation to draw the submitted layers, including a patch
+    /// across four tiles and narrow edge tiles. No window or screen is used.
+    #[test]
+    fn native_layers_preserve_orientation_channels_and_seams() {
+        use crate::capture::{CGBitmapContextCreate, CGContextRelease};
+        const W: usize = 271;
+        const H: usize = 282;
+        with_test_display((W as u32, H as u32), || {
+            let root = OVERLAYS.with_borrow(|o| o[0].root);
+            let frame = CGRect {
+                origin: CGPoint { x: 0., y: 0. },
+                size: CGSize { width: W as f64, height: H as f64 },
+            };
+            unsafe { msg1::<_, ()>(root, objc_sel(c"setFrame:"), frame) };
+            let patch = PxRect::new(252, 250, 262, 269);
+            paint_overlay(&[PxRect::new(0, 0, W as i32, H as i32)], |r, out| {
+                for (i, p) in out.as_chunks_mut::<4>().0.iter_mut().enumerate() {
+                    let x = r.x0 + i as i32 % r.w();
+                    let y = r.y0 + i as i32 / r.w();
+                    p.copy_from_slice(&[x as u8, y as u8, 77, 0]);
+                }
+            });
+            paint_overlay(&[patch], |_, out| out.fill(21));
+            let mut pixels = vec![0u8; W * H * 4];
+            unsafe {
+                let space = CGColorSpaceCreateDeviceRGB();
+                let ctx = CGBitmapContextCreate(pixels.as_mut_ptr().cast(), W, H, 8, W * 4,
+                    space, crate::capture::RGBA8_BITMAP_INFO);
+                assert!(!ctx.is_null());
+                let _: () = msg1(root, objc_sel(c"renderInContext:"), ctx);
+                CGContextRelease(ctx);
+                CGColorSpaceRelease(space);
+            }
+            for (i, p) in pixels.as_chunks::<4>().0.iter().enumerate() {
+                let (x, y) = (i % W, i / W);
+                let expected = if patch.contains_px(x as i32, y as i32) {
+                    [21, 21, 21, 255]
+                } else {
+                    [x as u8, y as u8, 77, 255]
+                };
+                assert_eq!(*p, expected, "at {x}, {y}");
+            }
+        });
+    }
+
+    #[test]
     fn each_window_draws_the_pixels_its_pointer_addresses() {
         let mut fb = PixBuf::new(8, 5);
         for (i, pixel) in fb.as_raw_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
@@ -1855,7 +1923,11 @@ mod overlay_tests {
         }
         for rect in [(0, 1, 4, 4), (4, 0, 4, 4), (0, 0, 8, 5)] {
             let v = Viewport { rect, scale: 2.0 };
-            let pixels = v.pixels(&fb);
+            let mut tiles = tiles(v.bounds());
+            update_tiles(&mut tiles, v.bounds(), &[PxRect::image(fb.dimensions())], &|r, out| {
+                out.copy_from_slice(fb.crop(r.x0 as u32, r.y0 as u32, r.w() as u32, r.h() as u32).as_raw());
+            });
+            let pixels = &tiles[0].pixels;
             assert_eq!(pixels.len(), (rect.2 * rect.3 * 4) as usize);
             for y in 0..rect.3 {
                 for x in 0..rect.2 {

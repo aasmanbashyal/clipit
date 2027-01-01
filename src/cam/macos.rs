@@ -184,7 +184,6 @@ struct Ui {
     geo: RefCell<Geo>,
     layer: RefCell<Layer>,
     shared: Arc<Shared>,
-    px: RefCell<Vec<u8>>,
 }
 
 std::thread_local! {
@@ -221,7 +220,7 @@ impl Ui {
             return;
         }
         let g = self.geo.borrow();
-        let mut px = self.px.borrow_mut();
+        let mut px = Vec::new();
         super::compose(&g.tpl, g.frame.as_ref(), g.look.mirror, &mut px);
         if g.drag.is_some() {
             super::fade_layer(&mut px, super::DRAG_OPACITY);
@@ -229,7 +228,7 @@ impl Ui {
         let s = f64::from(g.px);
         let pad = f64::from(g.tpl.pad) / s;
         let at = (f64::from(g.pos.0) - pad, f64::from(g.pos.1) - pad);
-        layer.put(at, s, g.tpl.w, g.tpl.w, &px);
+        layer.put(at, s, g.tpl.w, g.tpl.w, px);
     }
 
     /// A new template for the look and scale (the picture is fitted again).
@@ -356,7 +355,7 @@ impl Bubble {
         let shared = Arc::new(Shared::default());
         shared.side.store(geo.tpl.d, Ordering::SeqCst);
         shared.bg.store(look.bg.to_u8(), Ordering::SeqCst);
-        let ui = Rc::new(Ui { geo: RefCell::new(geo), layer: RefCell::new(layer), shared: shared.clone(), px: RefCell::new(Vec::new()) });
+        let ui = Rc::new(Ui { geo: RefCell::new(geo), layer: RefCell::new(layer), shared: shared.clone() });
         let weak = Rc::downgrade(&ui);
         ui.layer.borrow().on_pointer(move |ev| {
             if let Some(ui) = weak.upgrade() {

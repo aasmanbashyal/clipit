@@ -163,11 +163,12 @@ impl Edit {
         }
         let (w, h) = base.dimensions();
         let mut img = PixBuf::new(w + 2 * pad, h + 2 * pad);
-        img.as_raw_mut().fill(255);
         let stride = img.width() as usize * 4;
+        let dst = img.as_raw_mut();
+        dst.fill(255);
         for (i, row) in base.as_raw().chunks_exact(w as usize * 4).enumerate() {
             let off = (pad as usize + i) * stride + pad as usize * 4;
-            img.as_raw_mut()[off..off + row.len()].copy_from_slice(row);
+            dst[off..off + row.len()].copy_from_slice(row);
         }
         for obj in &mut objects {
             crate::objects::edit::translate(obj, pad as f32, pad as f32);

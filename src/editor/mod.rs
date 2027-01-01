@@ -13,6 +13,8 @@ use crate::rec_ui::{self, RecOpts};
 use crate::uifb::C4;
 use crate::uisize::UiSize;
 use compose::PixBufBackdrop;
+#[cfg(target_os = "macos")]
+pub(crate) use compose::PxRect;
 use crate::wind::{self, Cursor, Driver, Ev, Hwnd, Mods};
 use crate::fonts::UiFont;
 use crate::text::AnnotFont;
@@ -692,11 +694,10 @@ impl App {
                     }
                     break;
                 }
-                State::Edit(edit) => {
-                    let mut edit = *edit;
+                State::Edit(mut edit) => {
                     // Windows only delivers keys to the foreground window;
                     // retry focus for a few events after the overlay shows.
-                    if self.focus_tries < 5 {
+                    if !cfg!(target_os = "macos") && self.focus_tries < 5 {
                         self.focus_tries += 1;
                         capture::focus_our_window();
                     }
@@ -705,7 +706,7 @@ impl App {
                         edit.notice = None;
                     }
                     let cleared = had && edit.notice.is_none();
-                    self.st = State::Edit(Box::new(edit));
+                    self.st = State::Edit(edit);
                     if cleared {
                         self.repaint();
                     }
@@ -1136,7 +1137,7 @@ impl App {
                 scale: meta.2,
                 ..Default::default()
             };
-            crate::history::record(&self.cfg, &root, crate::history::ShotRec { original: pic.clone(), objects: Vec::new(), meta: hist })
+            crate::history::record(&self.cfg, &root, crate::history::ShotRec { png: None, original: pic.clone(), objects: Vec::new(), meta: hist })
         });
         match entry {
             // The Edit window opens once the entry is on disk.
@@ -1445,13 +1446,8 @@ impl App {
         if let Some(name) = crate::i18n::take_auto_switch() {
             crate::notice::show(crate::notice::language_note(name), capture::cursor_pos(), theme::resolve(&self.cfg));
         }
-        // macOS: the notice fades on these ticks (fast while it is up).
-        if let Some(fast) = crate::notice::tick()
-            && self.rec.is_none()
-            && !matches!(self.st, State::Edit(_))
-        {
-            wind::set_fast_timer(self.hwnd, fast);
-        }
+        #[cfg(all(target_os = "macos", not(test)))]
+        crate::notice::tick();
         let State::Edit(edit) = &self.st else { return changed };
         let repaint = changed || stale(edit, self.notice.as_ref(), Instant::now());
         // The microphone's level is looked at 20 times a second.
@@ -1468,10 +1464,9 @@ impl App {
         if !matches!(self.st, State::Edit(_)) {
             return;
         }
-        let State::Edit(edit) = std::mem::replace(&mut self.st, State::Hidden) else {
+        let State::Edit(mut edit) = std::mem::replace(&mut self.st, State::Hidden) else {
             unreachable!("guarded by matches! above");
         };
-        let mut edit = *edit;
         f(self, &mut edit);
         if std::mem::take(&mut edit.settings_requested) {
             // The click hides the window before the pointer-up arrives.
@@ -1480,13 +1475,13 @@ impl App {
             edit.flush_pending(true);
             wind::set_fast_timer(self.hwnd, false);
             wind::hide(self.hwnd);
-            self.st = State::Settings(Box::new(edit));
+            self.st = State::Settings(edit);
             open_settings();
         } else if edit.done {
             let cancelled = edit.cancelled;
             self.finish(&mut edit, cancelled);
         } else {
-            self.st = State::Edit(Box::new(edit));
+            self.st = State::Edit(edit);
         }
     }
 
@@ -1747,7 +1742,15 @@ impl App {
         }
         // History: the capture as it was, its objects, where it came from.
         let hist = (self.history_root.is_some() && edit.cfg.history && history_keeps(&tasks)).then(|| {
-            let (original, objects) = if framed { edit.padded_history(sel) } else { edit.history_shot(sel) };
+            // Before borders, scaling or watermarking, an unannotated
+            // export is already the exact (possibly masked or padded) crop.
+            let (original, objects) = if edit.objects.is_empty() {
+                (img.clone(), Vec::new())
+            } else if framed {
+                edit.padded_history(sel)
+            } else {
+                edit.history_shot(sel)
+            };
             let c = (g.0 + img.width() as i32 / 2, g.1 + img.height() as i32 / 2);
             let name = if cfg!(test) { String::new() } else { crate::history::source::monitor_name(c.0, c.1) };
             Box::new(HistShot {
@@ -1788,12 +1791,10 @@ impl App {
 
     /// Keep the exported capture in the history (its id), saying where it
     /// was saved.
-    fn keep_history(&mut self, h: HistShot, res: &export::ExportResult, cfg: &Config) -> Option<String> {
+    fn keep_history(&mut self, h: HistShot, res: &export::ExportResult, cfg: &Config, output: &export::Output<'_>) -> Option<String> {
         let root = self.history_root.clone()?;
-        let saved = res.done.iter().rev().find_map(|d| match d {
-            export::Done::Saved(p) | export::Done::SavedDesktop(p) => Some(p.clone()),
-            _ => None,
-        });
+        let saved = res.saved().map(std::path::Path::to_owned);
+        let png = output.encoded_original(&h.original);
         let meta = crate::history::Meta {
             captured: export::local_ymdhms(),
             title: h.title,
@@ -1804,11 +1805,12 @@ impl App {
             saved,
             ..Default::default()
         };
-        crate::history::record(cfg, &root, crate::history::ShotRec { original: h.original, objects: h.objects, meta })
+        crate::history::record(cfg, &root, crate::history::ShotRec { original: h.original, png, objects: h.objects, meta })
     }
 
     fn run_finish(&mut self, job: FinishJob) {
-        let res = export::run_export(&job.img, job.sel_global, &job.tasks, &job.cfg);
+        let mut output = export::Output::new(&job.img);
+        let res = output.run(job.sel_global, &job.tasks, &job.cfg);
         for m in &res.messages {
             println!("{m}");
         }
@@ -1817,7 +1819,7 @@ impl App {
         }
         let at = (job.sel_global.0 + job.img.width() as i32 / 2, job.sel_global.1 + job.img.height() as i32 / 2);
         let th = theme::resolve(&job.cfg);
-        let entry = job.hist.and_then(|h| self.keep_history(*h, &res, &job.cfg));
+        let entry = job.hist.and_then(|h| self.keep_history(*h, &res, &job.cfg, &output));
         self.last_entry = entry.clone();
         let img = Arc::new(job.img);
         // Pin to screen: the image where it was captured (at the screen's
@@ -1972,8 +1974,20 @@ impl App {
 }
 
 impl App {
-    /// Ask for a repaint of what changed (GDI: the dirty rects; software:
-    /// the whole window).
+    fn prepare_damage(&mut self) -> Option<(&Edit, Vec<compose::PxRect>)> {
+        let State::Edit(edit) = &mut self.st else { return None };
+        let _p = crate::perf::span(crate::perf::K::Damage);
+        let now = Instant::now();
+        edit.prepare(self.notice.as_ref(), self.mouse, now);
+        wind::set_fast_timer(self.hwnd, edit.anim_drawn || edit.rec.meter.is_some());
+        let rects = compose::cap_rects(compose::merge_rects(edit.dirty_rects(edit.painted.as_deref())), MAX_DAMAGE_RECTS);
+        edit.painted = edit.scene.clone();
+        crate::perf::damage(rects.len(), rects.iter().map(|r| r.w() as u64 * r.h() as u64).sum());
+        Some((edit, rects))
+    }
+
+    /// Invalidate immediately on Windows. The Cocoa pump batches all
+    /// pending input before it computes the damage for a display update.
     fn repaint(&mut self) {
         let h = self.hwnd;
         wind::request(h, self);
@@ -1983,7 +1997,19 @@ impl App {
 impl Driver for App {
     fn on_create(&mut self, hwnd: Hwnd) {
         self.hwnd = hwnd;
+        #[cfg(target_os = "macos")]
+        if let Some(hot) = &mut self.hot {
+            hot.install();
+        }
         self.pump();
+    }
+
+    #[cfg(target_os = "macos")]
+    fn needs_timer(&self) -> bool {
+        // A hidden daemon has no deadline. Hotkeys, the tray and the
+        // single-instance listener all wake AppKit through the same channel.
+        !self.idle() || self.delay.active() || self.leaving() || self.quit_pending
+            || self.notice.is_some()
     }
 
     fn on_event(&mut self, ev: Ev) -> bool {
@@ -2078,23 +2104,22 @@ impl Driver for App {
         // The whole image as one rect: same code path as partial repaints.
         let bd = PixBufBackdrop { img: edit.composed(), dim: edit.th.dim };
         edit.compose_rect(compose::PxRect::image(edit.shot.size), &bd, img.as_raw_mut(), Order::Rgba);
-        wind::set_fast_timer(self.hwnd, animating(edit, self.notice.as_ref(), now) || edit.rec.meter.is_some());
+        wind::set_fast_timer(self.hwnd, edit.anim_drawn || edit.rec.meter.is_some());
         edit.frame = img;
         Some(&mut edit.frame)
     }
 
+    #[cfg(target_os = "macos")]
+    fn paint_overlay(&mut self) {
+        let Some((edit, rects)) = self.prepare_damage() else { return };
+        let bd = PixBufBackdrop { img: edit.composed(), dim: edit.th.dim };
+        wind::paint_overlay(&rects, |r, buf| edit.compose_rect(r, &bd, buf, Order::Rgba));
+    }
+
     fn damage(&mut self) -> Option<Vec<[i32; 4]>> {
-        let State::Edit(edit) = &mut self.st else { return None };
-        let edit: &mut Edit = edit;
+        let State::Edit(edit) = &self.st else { return None };
         edit.gdi.as_ref()?;
-        let _p = crate::perf::span(crate::perf::K::Damage);
-        let now = Instant::now();
-        edit.prepare(self.notice.as_ref(), self.mouse, now);
-        wind::set_fast_timer(self.hwnd, animating(edit, self.notice.as_ref(), now) || edit.rec.meter.is_some());
-        let rects = compose::cap_rects(compose::merge_rects(edit.dirty_rects(edit.painted.as_ref())), MAX_DAMAGE_RECTS);
-        // The target state: every pixel that differs from it is invalid now.
-        edit.painted = edit.scene.clone();
-        crate::perf::damage(rects.len(), rects.iter().map(|r| r.w() as u64 * r.h() as u64).sum());
+        let (_, rects) = self.prepare_damage()?;
         Some(rects.into_iter().map(|r| [r.x0, r.y0, r.x1, r.y1]).collect())
     }
 
@@ -2109,7 +2134,7 @@ impl Driver for App {
             // A system paint before any damage (first show).
             let now = Instant::now();
             edit.prepare(self.notice.as_ref(), self.mouse, now);
-            wind::set_fast_timer(self.hwnd, animating(edit, self.notice.as_ref(), now) || edit.rec.meter.is_some());
+            wind::set_fast_timer(self.hwnd, edit.anim_drawn || edit.rec.meter.is_some());
             edit.painted = edit.scene.clone();
         }
         let rects: Vec<compose::PxRect> =
@@ -2881,10 +2906,10 @@ struct Edit {
     /// allocated on the first frame of a capture.
     frame: PixBuf,
     /// The last prepared frame state (`prepare`), drawn by `compose_rect`.
-    scene: Option<compose::Scene>,
-    /// GDI renderer: the scene the window shows once the pending
-    /// invalidations are painted (what `dirty_rects` diffs against).
-    painted: Option<compose::Scene>,
+    scene: Option<Arc<compose::Scene>>,
+    /// Last scene submitted to GDI or Core Animation. The next paint
+    /// only updates the regions that differ from it.
+    painted: Option<Arc<compose::Scene>>,
     /// GDI renderer (Windows, `renderer = "gdi"`): the capture as GDI
     /// bitmaps; `base` then stays empty and `composed` unused.
     gdi: Option<gdi::GdiScreen>,
@@ -3194,8 +3219,13 @@ impl Edit {
                 }
                 _ => {
                     // Re-bake in place; allocate only when it was `None`.
-                    let composed = self.composed.get_or_insert_with(|| base.clone());
-                    composed.as_raw_mut().copy_from_slice(base.as_raw());
+                    let composed = match &mut self.composed {
+                        Some(img) => {
+                            img.as_raw_mut().copy_from_slice(base.as_raw());
+                            img
+                        }
+                        None => self.composed.insert(base.clone()),
+                    };
                     let img = compose::PxRect::image(size);
                     let iw = base.width() as usize;
                     let bg = |r: compose::PxRect, out: &mut [u8]| {
@@ -4089,19 +4119,7 @@ fn crop_to_image(img: &PixBuf, r: FRect) -> PixBuf {
     let y1 = y1_clamp(r.y, r.h, ph);
     let w = (x1 - x0).max(1) as u32;
     let h = (y1 - y0).max(1) as u32;
-    let data = img.as_raw();
-    let mut out = PixBuf::new(w, h);
-    let dst = out.as_raw_mut();
-    for y in 0..h {
-        for x in 0..w {
-            let sx = (x0.max(0) as u32 + x).min(img.width() - 1);
-            let sy = (y0.max(0) as u32 + y).min(img.height() - 1);
-            let si = ((sy * img.width() + sx) as usize) * 4;
-            let di = ((y * w + x) as usize) * 4;
-            dst[di..di + 4].copy_from_slice(&data[si..si + 4]);
-        }
-    }
-    out
+    img.crop((x0 as u32).min(img.width() - 1), (y0 as u32).min(img.height() - 1), w, h)
 }
 
 /// The monitor chrome is placed on: largest overlap with `sel` (ties go to
@@ -5730,6 +5748,41 @@ mod tests {
         }
     }
 
+    // Synthetic 4K desktop, no display or clipboard access.
+    #[cfg(target_os = "macos")]
+    #[test]
+    #[ignore = "benchmark; run in release"]
+    fn perf_mac_overlay_bench() {
+        const W: u32 = 3840;
+        const H: u32 = 2160;
+        for (name, mag, step) in [("select", false, false), ("magnifier", true, false), ("numbered", false, true)] {
+            let shot = Shot { origin: (0, 0), size: (W, H), scale: 1.5,
+                image: PixBuf::from_pixel(W, H, [64, 90, 110, 255]), monitors: vec![(0, 0, W, H)] };
+            let sel = step.then_some(FRect { x: 200., y: 120., w: 2300., h: 1500. });
+            let mut a = preview_app_with(theme::DARK, sel, shot);
+            let e = edit_of(&mut a);
+            e.cfg.magnifier = mag;
+            e.assist.dismiss_hint(Instant::now());
+            if step { e.tool = Some(Tool::NumberedRect); }
+            a.on_event(Ev::Down { x: 400, y: 300 });
+            a.on_event(Ev::Move { x: 500, y: 400 });
+            settled(&mut a);
+            wind::with_test_display((W, H), || {
+                a.paint_overlay();
+                let mut times = Vec::new();
+                for i in 1..=120 {
+                    let _pool = crate::macos_objc::Pool::new();
+                    let t = Instant::now();
+                    a.on_event(Ev::Move { x: 500 + i * 7, y: 400 + i * 4 });
+                    a.paint_overlay();
+                    times.push(t.elapsed());
+                }
+                times.sort_unstable();
+                println!("BENCH 4K {name} median {:?}, p90 {:?}", times[60], times[108]);
+            });
+        }
+    }
+
     /// Release-mode frame cost at 5120x1440 (states A-D of the perf report).
     /// `cargo test --release perf_frame_bench -- --ignored --nocapture`
     #[test]
@@ -5797,6 +5850,5 @@ mod tests {
     }
 
     #[cfg(windows)]
-    #[path = "../gdi_tests.rs"]
     mod gdi_path;
 }

@@ -254,12 +254,12 @@ pub fn menu_more(autostart: Option<bool>, rec: Option<RecMenu>, pins: bool, hist
 pub fn current_menu() -> Vec<MenuItem> {
     let status = crate::autostart::status();
     let auto = status.map(crate::autostart::Status::on);
-    let cfg = crate::config::load();
-    let today = {
-        let t = crate::export::local_ymdhms();
-        (t.0, t.1, t.2)
-    };
-    let history = cfg.history.then(|| crate::history::today_count(&crate::history::default_root(), today));
+    // The macOS menu has no history window. Avoid reading settings and
+    // scanning the history directory each time the status item opens.
+    let history = (!cfg!(target_os = "macos") && crate::config::load().history).then(|| {
+        let (y, m, d, ..) = crate::export::local_ymdhms();
+        crate::history::today_count(&crate::history::default_root(), (y, m, d))
+    });
     let x = Extras {
         launcher: true,
         delay: DELAYING.load(Ordering::SeqCst),

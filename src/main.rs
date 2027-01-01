@@ -550,14 +550,15 @@ fn run_direct(cfg: &Config, args: &CaptureArgs, shot: Shot, region: Option<(i32,
                 return 1;
             }
         },
-        None => (shot.image.clone(), shot.origin),
+        None => (shot.image, shot.origin),
     };
     // Settings › Capture "Add a border", around what is exported, at the
     // Settings › Saving "Save at" size (the history keeps the capture).
     let b = export::output_border(cfg, shot.scale) as i32;
     let original = img.clone();
     let (img, global) = (export::for_output(img, cfg, shot.scale, false), (global.0 - b, global.1 - b));
-    let res = export::run_export(&img, global, &tasks, cfg);
+    let mut output = export::Output::new(&img);
+    let res = output.run(global, &tasks, cfg);
     let raw_stdout = tasks.iter().any(|t| matches!(t, Task::Raw));
     for m in &res.messages {
         if raw_stdout {
@@ -568,14 +569,11 @@ fn run_direct(cfg: &Config, args: &CaptureArgs, shot: Shot, region: Option<(i32,
     }
     // History keeps direct captures too (never the tests' ones).
     let keeps = tasks.iter().any(|t| matches!(t, Task::Copy | Task::Save { .. } | Task::SaveDesktop));
-    let root = history::find_root().unwrap_or_default();
-    if !cfg!(test) && keeps && !root.as_os_str().is_empty() {
-        let saved = res.done.iter().rev().find_map(|d| match d {
-            export::Done::Saved(p) | export::Done::SavedDesktop(p) => Some(p.clone()),
-            _ => None,
-        });
+    if !cfg!(test) && keeps && cfg.history && let Some(root) = history::find_root() {
+        let saved = res.saved().map(std::path::Path::to_owned);
+        let png = output.encoded_original(&original);
         let meta = history::Meta { captured: export::local_ymdhms(), scale: shot.scale, saved, ..Default::default() };
-        history::record(cfg, &root, history::ShotRec { original, objects: Vec::new(), meta });
+        history::record(cfg, &root, history::ShotRec { original, png, objects: Vec::new(), meta });
     }
     history::flush(Duration::from_secs(30));
     i32::from(res.error)

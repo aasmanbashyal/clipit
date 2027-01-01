@@ -388,6 +388,9 @@ pub struct Hwnd(pub usize);
 pub trait Driver {
     /// Window created; stash the handle.
     fn on_create(&mut self, hwnd: Hwnd);
+    /// With no deadline the Cocoa pump can block until the next event.
+    #[cfg(target_os = "macos")]
+    fn needs_timer(&self) -> bool { true }
     /// Input/timer event (client coordinates). Returns whether the event
     /// needs a repaint. Backends invalidate after every input event (as a
     /// wndproc would) but after `Ev::Timer` only when this is true, so idle
@@ -409,6 +412,10 @@ pub trait Driver {
     fn damage(&mut self) -> Option<Vec<[i32; 4]>> {
         None
     }
+    /// Present the overlay after draining input. The editor retains
+    /// individual display tiles instead of a full-screen staging buffer.
+    #[cfg(target_os = "macos")]
+    fn paint_overlay(&mut self) {}
     /// Windows GDI renderer: paint `rects` of the window into `hdc`
     /// directly. `false` = not handled (present `frame()` instead).
     #[cfg(windows)]

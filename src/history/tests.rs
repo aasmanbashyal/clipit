@@ -241,7 +241,7 @@ fn the_writer_flushes_queued_captures() {
     let r = TempRoot::new("worker");
     let cfg = crate::config::Config::default();
     let t = (2026, 10, 12, 8, 1, 2);
-    let id = record(&cfg, &r.0, ShotRec { original: img(32, 32, 1), objects: vec![arrow()], meta: meta_at(t) }).expect("on by default");
+    let id = record(&cfg, &r.0, ShotRec { png: None, original: img(32, 32, 1), objects: vec![arrow()], meta: meta_at(t) }).expect("on by default");
     flush(std::time::Duration::from_secs(20));
     let e = Store::new(&r.0).get(&id).expect("written");
     assert_eq!(e.meta.title, meta_at(t).title);
@@ -249,7 +249,7 @@ fn the_writer_flushes_queued_captures() {
     assert_eq!(today_count(&r.0, (2026, 10, 13)), 0);
     // History off: nothing is kept.
     let off = crate::config::Config { history: false, ..cfg };
-    assert!(record(&off, &r.0, ShotRec { original: img(4, 4, 1), objects: vec![], meta: meta_at(t) }).is_none());
+    assert!(record(&off, &r.0, ShotRec { png: None, original: img(4, 4, 1), objects: vec![], meta: meta_at(t) }).is_none());
 }
 
 /// The daemon prunes without new captures and with History off (the

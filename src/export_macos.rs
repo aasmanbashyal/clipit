@@ -2,6 +2,7 @@
 //! save dialog and optional data downloads.
 
 use super::*;
+use crate::macos_objc::Pool;
 
 use crate::wind::{msg0, msg1, msg2, ns_string, objc_cls, objc_sel};
 use core::ffi::{c_char, c_void, CStr};
@@ -15,31 +16,6 @@ unsafe extern "C" {}
 
 #[link(name = "Foundation", kind = "framework")]
 unsafe extern "C" {}
-
-/// Exports may run outside the main event loop.
-struct Pool(*mut c_void);
-
-impl Pool {
-    fn new() -> Self {
-        unsafe {
-            let cls = objc_cls(c"NSAutoreleasePool");
-            if cls.is_null() {
-                return Pool(core::ptr::null_mut());
-            }
-            Pool(msg0(cls, objc_sel(c"new"))) // alloc + init
-        }
-    }
-}
-
-impl Drop for Pool {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                let _: () = msg0(self.0, objc_sel(c"drain"));
-            }
-        }
-    }
-}
 
 /// Open the system clipboard and clear it; shared by the two copy fns.
 fn open_pasteboard() -> Option<*mut c_void> {
@@ -57,8 +33,7 @@ fn open_pasteboard() -> Option<*mut c_void> {
     }
 }
 
-pub fn copy_to_clipboard(img: &PixBuf) -> Result<()> {
-    let png = img.to_png()?;
+pub(super) fn copy_png(_img: &PixBuf, png: PngBytes) -> Result<()> {
     let _pool = Pool::new();
     let pb = open_pasteboard()
         .ok_or_else(|| anyhow!("failed to reach the system pasteboard"))?;

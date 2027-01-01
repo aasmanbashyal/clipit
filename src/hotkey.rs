@@ -163,6 +163,8 @@ pub const SLOTS: usize = 9;
 /// `global-hotkey` crate). Registration and the message loop run on a
 /// dedicated thread so we own the queue instead of relying on any toolkit.
 pub struct Hotkeys {
+    #[cfg(target_os = "macos")]
+    registration: Option<imp::Registration>,
     rx: Receiver<HotEvent>,
     tx: Sender<HotEvent>,
     /// The registration thread (stopped and replaced by `reload`).
@@ -241,6 +243,7 @@ pub fn slot_event(i: usize) -> HotEvent {
 }
 
 /// Registration specs per slot: ids 1..=SLOTS.
+#[cfg(any(not(target_os = "macos"), test))]
 fn specs_for(s: &[String; SLOTS]) -> [(i32, String, HotEvent); SLOTS] {
     std::array::from_fn(|i| (i as i32 + 1, s[i].clone(), HotEvent::Pressed(i)))
 }
@@ -647,18 +650,16 @@ impl Hotkeys {
     pub fn new(cfg: &Config) -> Self {
         let (tx, rx) = mpsc::channel();
         let now = wanted(cfg);
-        let specs = specs_for(&now);
+        #[cfg(target_os = "macos")]
+        let tx = tx.with_wake(crate::wind::wake);
         #[cfg(not(target_os = "macos"))]
         let (worker, started) = {
             let (done, started) = mpsc::channel();
-            (Some(imp::Worker::start(specs, tx.clone(), done)), Some(started))
+            (Some(imp::Worker::start(specs_for(&now), tx.clone(), done)), Some(started))
         };
-        #[cfg(target_os = "macos")]
-        {
-            let hot_tx = tx.clone();
-            std::thread::spawn(move || imp::hotkey_thread(specs, hot_tx));
-        }
         Self {
+            #[cfg(target_os = "macos")]
+            registration: None,
             rx,
             tx,
             #[cfg(not(target_os = "macos"))]
@@ -808,6 +809,8 @@ mod imp;
 #[cfg(target_os = "macos")]
 #[path = "hotkey_macos.rs"]
 mod imp;
+#[cfg(target_os = "macos")]
+pub(crate) use imp::pump;
 
 /// Parse things like `Shift+Meta+X`, `Ctrl+Alt+Shift+Q`, `PrintScreen`.
 /// Returns `(modifier flags, virtual-key code)` for `RegisterHotKey`.
