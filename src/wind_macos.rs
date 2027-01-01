@@ -1,5 +1,5 @@
-﻿//! macOS overlay window: a borderless, keyable `NSWindow` whose layer is
-//! presented from raw CoreGraphics images, a hand-rolled Cocoa event pump
+﻿//! macOS overlay: one borderless `NSWindow` per display, with
+//! layers presented from CoreGraphics images, a hand-rolled Cocoa event pump
 //! (`NSEvent` → `Ev`, the same variable timer cadence as wind_win's
 //! `SetTimer` via `wind::tick_ms`) and the main-thread Carbon hotkey bridge:
 //! registered OS hotkeys only dispatch through the process' event loop, so
@@ -9,7 +9,7 @@
 
 use super::*;
 
-use crate::capture::{CGPoint, CGRect, CGSize};
+use crate::capture::{CGPoint, CGRect, CGSize, IRect, Shot};
 use core::ffi::{c_char, c_void, CStr};
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -231,24 +231,63 @@ pub fn current_mods() -> Mods {
 /// Set by `close` (always inside a driver callback on the pump thread; an
 /// atomic also makes a cross-thread close safe, like wind_linux's).
 static QUIT: AtomicBool = AtomicBool::new(false);
-/// Set by `invalidate`/`show_at`, consumed once per loop pass.
+/// Set by `invalidate`/`show_overlay`, consumed once per loop pass.
 static PRESENT: AtomicBool = AtomicBool::new(false);
-/// Window of the running overlay (0 = none); read by `capture_macos`.
+/// The overlay's persistent key window (0 = none); read by `capture_macos`.
 pub static MAIN_WINDOW: AtomicUsize = AtomicUsize::new(0);
-/// Cached overlay class (NSWindow subclass), created on first use.
 /// NSWindowCollectionBehavior of the overlay and the recording windows:
 /// CanJoinAllSpaces (1 << 0) | Stationary (1 << 4) | IgnoresCycle (1 << 6)
 /// | FullScreenAuxiliary (1 << 8).
 const COLLECT_OVERLAY: u64 = (1 << 0) | (1 << 4) | (1 << 6) | (1 << 8);
 
+/// Cached overlay class (NSWindow subclass), created on first use.
 static OVERLAY_CLASS: AtomicUsize = AtomicUsize::new(0);
 
+/// The part of the editor image displayed by one window. All displays
+/// share the shot's pixel grid, including a 1x display beside a Retina one.
+#[derive(Clone, Copy)]
+struct Viewport {
+    rect: IRect,
+    scale: f64,
+}
+
+impl Viewport {
+    /// Only native window placement needs the global origin of the shot.
+    fn frame(self, origin: (i32, i32), main_height: f64) -> CGRect {
+        let (x, y, w, h) = self.rect;
+        let global = (origin.0 + x, origin.1 + y, w, h);
+        let (x, y, width, height) = crate::capture::pts::rect_pt(global, self.scale);
+        CGRect {
+            origin: CGPoint { x, y: main_height - y - height },
+            size: CGSize { width, height },
+        }
+    }
+
+    /// AppKit supplies window-local points from the bottom left. The
+    /// editor expects pixels from the top left of the captured image.
+    fn client_pos(self, p: CGPoint) -> (i32, i32) {
+        let (x, y, _, h) = self.rect;
+        let px = f64::from(x) + p.x * self.scale;
+        let py = f64::from(y) + f64::from(h) - p.y * self.scale;
+        (px.round() as i32, py.round() as i32)
+    }
+
+    /// CoreGraphics retains the bytes beyond this frame. Copy each
+    /// display's pixels once, skipping gaps in the desktop.
+    fn pixels(self, fb: &PixBuf) -> Vec<u8> {
+        let (x, y, w, h) = self.rect;
+        if self.rect == (0, 0, fb.width(), fb.height()) {
+            return fb.as_raw().clone();
+        }
+        let mut crop = fb.crop(x as u32, y as u32, w, h);
+        std::mem::take(crop.as_raw_mut())
+    }
+}
+
 std::thread_local! {
-    /// The overlay as last placed by `show_at` (pump thread only): its
-    /// top-left in pixels, its height in points and the pixels per point
-    /// (`capture::backing`). NSEvent locations are window-local points
-    /// with y up; the driver's are global pixels with y down.
-    static WIN_FRAME: Cell<(f64, f64, f64, f64)> = const { Cell::new((0.0, 0.0, 0.0, 1.0)) };
+    /// Visible windows on the pump thread. The pump owns MAIN_WINDOW,
+    /// and the other windows live only until the overlay is hidden.
+    static OVERLAYS: RefCell<Vec<(*mut c_void, Viewport)>> = const { RefCell::new(Vec::new()) };
 }
 
 // --- public API -----------------------------------------------------------
@@ -269,46 +308,69 @@ pub fn invalidate(hwnd: Hwnd) {
 /// The event loops read `tick_ms(win)` each pass; nothing to re-arm.
 pub fn retime(_hwnd: Hwnd, _ms: u64) {}
 
-/// Position + show the overlay at an exact rect (the shared code's pixels,
-/// see `capture_macos`; placed in points) and take focus.
+/// The shared window lifecycle test uses a single, synthetic surface.
+#[cfg(test)]
 pub fn show_at(hwnd: Hwnd, x: i32, y: i32, w: i32, h: i32) {
-    if hwnd.0 == 0 {
+    let size = (w as u32, h as u32);
+    let shot = Shot {
+        origin: (x, y),
+        size,
+        scale: crate::capture::backing() as f32,
+        image: PixBuf::default(),
+        monitors: vec![(0, 0, size.0, size.1)],
+    };
+    show_overlay(hwnd, &shot, (0, 0));
+}
+
+/// With separate Spaces, macOS clips a spanning window to one display.
+/// Use the same monitor rectangles for placement, painting and input.
+pub fn show_overlay(hwnd: Hwnd, shot: &Shot, active: (i32, i32)) {
+    if !is_overlay(hwnd) {
         return;
     }
+    hide(hwnd);
+    let main_height = crate::capture::main_display_height();
+    let key = shot.monitors.iter().position(|r| (r.0, r.1) == active).unwrap_or(0);
+    let mut windows = Vec::with_capacity(shot.monitors.len());
     unsafe {
-        let window = hwnd.0 as *mut c_void;
-        let k = crate::capture::backing();
-        let (px, py, pw, ph) = crate::capture::pts::rect_pt((x, y, w.max(0) as u32, h.max(0) as u32), k);
-        WIN_FRAME.with(|f| f.set((f64::from(x), f64::from(y), ph, k)));
-        let size = CGSize { width: pw, height: ph };
-        let _: () = msg1(window, objc_sel(c"setContentSize:"), size);
-        // Quartz top-down origin → Cocoa bottom-up frame (a borderless
-        // window's frame equals its content rect).
-        let origin = CGPoint { x: px, y: crate::capture::main_display_height() - py - ph };
-        let _: () = msg1(window, objc_sel(c"setFrameOrigin:"), origin);
-        let app = objc_cls(c"NSApplication");
-        let app: *mut c_void = msg0(app, objc_sel(c"sharedApplication"));
-        let _: () = msg1(app, objc_sel(c"activateIgnoringOtherApps:"), 1i64);
-        let _: () = msg1(
-            window,
-            objc_sel(c"makeKeyAndOrderFront:"),
-            core::ptr::null_mut::<c_void>(),
-        );
+        for (i, &rect) in shot.monitors.iter().enumerate() {
+            let window = if i == key { hwnd.0 as *mut c_void } else { create_window(false) };
+            if window.is_null() {
+                eprintln!("failed to create overlay window for display {i}");
+                continue;
+            }
+            let viewport = Viewport { rect, scale: f64::from(shot.scale) };
+            let frame = viewport.frame(shot.origin, main_height);
+            let _: () = msg2(window, objc_sel(c"setFrame:display:"), frame, 0i8);
+            if i != key {
+                let _: () = msg1(window, objc_sel(c"orderFront:"), core::ptr::null_mut::<c_void>());
+            }
+            windows.push((window, viewport));
+        }
     }
-    // A re-positioned window must repaint even when no input follows.
+    OVERLAYS.set(windows);
+    crate::capture::focus_our_window();
     PRESENT.store(true, Ordering::SeqCst);
 }
 
 pub fn hide(hwnd: Hwnd) {
-    if hwnd.0 == 0 {
+    if !is_overlay(hwnd) {
         return;
     }
-    unsafe {
-        let _: () = msg1(
-            hwnd.0 as *mut c_void,
-            objc_sel(c"orderOut:"),
-            core::ptr::null_mut::<c_void>(),
-        );
+    for (window, _) in OVERLAYS.take() {
+        unsafe {
+            let _: () = msg1(window, objc_sel(c"orderOut:"), core::ptr::null_mut::<c_void>());
+            if window as usize != hwnd.0 {
+                let _: () = msg0(window, objc_sel(c"close"));
+                let _: () = msg0(window, objc_sel(c"release"));
+            } else {
+                // This window can be reused on a different display. Never
+                // flash the previous screenshot while awaiting the first frame.
+                let view: *mut c_void = msg0(window, objc_sel(c"contentView"));
+                let layer: *mut c_void = msg0(view, objc_sel(c"layer"));
+                let _: () = msg1(layer, objc_sel(c"setContents:"), core::ptr::null_mut::<c_void>());
+            }
+        }
     }
 }
 
@@ -362,12 +424,11 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
             return 1;
         }
         launch_app(app);
-        let window = create_window();
+        let window = create_window(true);
         if window.is_null() {
             eprintln!("failed to create overlay window");
             return 1;
         }
-        WIN_FRAME.with(|f| f.set((0.0, 0.0, 0.0, 1.0)));
         MAIN_WINDOW.store(window as usize, Ordering::SeqCst);
         driver.on_create(Hwnd(window as usize));
 
@@ -436,11 +497,16 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
                 // AppKit dispatches system-defined hotkeys and status-bar
                 // clicks when they are dequeued during the blocking wait.
                 let target: *mut c_void = msg0(ev, objc_sel(c"window"));
-                if target != window {
+                // Drop the borrow before dispatch: the event may hide all
+                // the windows or start a new capture.
+                let viewport = OVERLAYS.with_borrow(|windows| {
+                    windows.iter().find(|(w, _)| *w == target).map(|&(_, v)| v)
+                });
+                let Some(viewport) = viewport else {
                     let _: () = msg1(app, objc_sel(c"sendEvent:"), ev);
                     continue;
-                }
-                if dispatch_nsevent(ev, driver) {
+                };
+                if dispatch_nsevent(ev, driver, viewport) {
                     repaint = true;
                 }
             }
@@ -453,7 +519,7 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
             if repaint && !QUIT.load(Ordering::SeqCst)
                 && let Some(fb) = driver.frame()
             {
-                present(window, &*fb);
+                OVERLAYS.with_borrow(|windows| present(windows, fb));
             }
             // Focus lost (another app or window is key) or back: the
             // pointer shows again, or may hide.
@@ -476,24 +542,21 @@ fn pump_loop(driver: &mut dyn Driver) -> i32 {
         set_cursor(Cursor::Arrow);
         driver.on_quit();
         forget_tick(me);
-        let _: () = msg1(
-            window,
-            objc_sel(c"orderOut:"),
-            core::ptr::null_mut::<c_void>(),
-        );
+        hide(me);
         let _: () = msg0(window, objc_sel(c"close"));
         let _: () = msg0(window, objc_sel(c"release"));
         MAIN_WINDOW.store(0, Ordering::SeqCst);
-        WIN_FRAME.with(|f| f.set((0.0, 0.0, 0.0, 1.0)));
         0
     }
 }
 
 // --- window ---------------------------------------------------------------
 
-fn create_window() -> *mut c_void {
+fn create_window(keyable: bool) -> *mut c_void {
     unsafe {
-        let class = overlay_class();
+        // Only the persistent window takes keyboard focus. Otherwise AppKit
+        // can activate the first display ordered in front on initial launch.
+        let class = if keyable { overlay_class() } else { objc_cls(c"NSWindow") };
         if class.is_null() {
             return core::ptr::null_mut();
         }
@@ -512,6 +575,8 @@ fn create_window() -> *mut c_void {
             return core::ptr::null_mut();
         }
         let _: () = msg1(w, objc_sel(c"setReleasedWhenClosed:"), 0i64);
+        // The display can change between consecutive hotkey presses.
+        let _: () = msg1(w, objc_sel(c"setAnimationBehavior:"), 2i64); // NSWindowAnimationBehaviorNone
         // Floating keeps us above normal windows without reaching the
         // screensaver/menu-bar levels (kCGFloatingWindowLevelKey = 5 → 3).
         let level = CGWindowLevelForKey(5) as i64;
@@ -956,7 +1021,8 @@ mod window {
                     && !quit()
                     && let Some(fb) = driver.frame()
                 {
-                    present(win, &*fb);
+                    let viewport = Viewport { rect: (0, 0, fb.width(), fb.height()), scale: s };
+                    present(&[(win, viewport)], fb);
                 }
                 let want = driver.cursor();
                 if cursor != Some(want) {
@@ -1075,7 +1141,7 @@ mod window {
                     driver.on_event(Ev::Wheel { delta, x, y });
                     true
                 }
-                KEY_DOWN | KEY_UP => dispatch_nsevent(ev, driver),
+                KEY_DOWN | KEY_UP => dispatch_key(ev, driver, ty),
                 _ => false,
             }
         }
@@ -1144,8 +1210,6 @@ fn wheel_units(dy: f64, precise: bool, inverted: bool) -> i32 {
 // FlagsChanged (12) is deliberately absent: modifier-only changes are not
 // keys on any backend (wind_linux ignores them the same way).
 
-/// `locationInWindow` is window-local with y up from the bottom-left;
-/// events are reported in Quartz global space (y down).
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 struct NSRange {
@@ -1155,25 +1219,23 @@ struct NSRange {
 
 /// Map one NSEvent onto `Ev` calls; returns whether a repaint is due (input
 /// and timer repaint, WM_MOUSEMOVE-style motion never does).
-fn dispatch_nsevent(ev: *mut c_void, driver: &mut dyn Driver) -> bool {
+fn dispatch_nsevent(ev: *mut c_void, driver: &mut dyn Driver, viewport: Viewport) -> bool {
     unsafe {
         let ty: u64 = msg0(ev, objc_sel(c"type"));
+        let pos = || viewport.client_pos(msg0(ev, objc_sel(c"locationInWindow")));
         match ty {
             MOUSE_MOVED | LEFT_DRAGGED | RIGHT_DRAGGED => {
-                let p: CGPoint = msg0(ev, objc_sel(c"locationInWindow"));
-                let (x, y) = client_pos(p);
+                let (x, y) = pos();
                 driver.on_event(Ev::Move { x, y });
                 false
             }
             RIGHT_DOWN | RIGHT_UP => {
-                let p: CGPoint = msg0(ev, objc_sel(c"locationInWindow"));
-                let (x, y) = client_pos(p);
+                let (x, y) = pos();
                 driver.on_event(Ev::Right { down: ty == RIGHT_DOWN, x, y });
                 true
             }
             LEFT_DOWN | LEFT_UP => {
-                let p: CGPoint = msg0(ev, objc_sel(c"locationInWindow"));
-                let (x, y) = client_pos(p);
+                let (x, y) = pos();
                 if ty == LEFT_DOWN {
                     driver.on_event(Ev::Down { x, y });
                 } else {
@@ -1181,28 +1243,10 @@ fn dispatch_nsevent(ev: *mut c_void, driver: &mut dyn Driver) -> bool {
                 }
                 true
             }
-            KEY_DOWN => {
-                key_down(ev, driver);
-                true
-            }
-            KEY_UP => {
-                let flags: u64 = msg0(ev, objc_sel(c"modifierFlags"));
-                let code: u16 = msg0(ev, objc_sel(c"keyCode"));
-                let vk = vk_of_kvk(code);
-                if vk != 0 {
-                    driver.on_event(Ev::Key {
-                        vk,
-                        up: true,
-                        repeat: false,
-                        mods: mods_of(flags),
-                    });
-                }
-                true
-            }
+            KEY_DOWN | KEY_UP => dispatch_key(ev, driver, ty),
             SCROLL_WHEEL => {
                 let delta = wheel_delta(ev);
-                let p: CGPoint = msg0(ev, objc_sel(c"locationInWindow"));
-                let (x, y) = client_pos(p);
+                let (x, y) = pos();
                 driver.on_event(Ev::Wheel { delta, x, y });
                 true
             }
@@ -1211,20 +1255,23 @@ fn dispatch_nsevent(ev: *mut c_void, driver: &mut dyn Driver) -> bool {
     }
 }
 
-fn key_down(ev: *mut c_void, driver: &mut dyn Driver) {
+fn dispatch_key(ev: *mut c_void, driver: &mut dyn Driver, ty: u64) -> bool {
     unsafe {
         let flags: u64 = msg0(ev, objc_sel(c"modifierFlags"));
-        let repeat: i8 = msg0(ev, objc_sel(c"isARepeat"));
+        let repeat = ty == KEY_DOWN && msg0::<i8>(ev, objc_sel(c"isARepeat")) != 0;
         let code: u16 = msg0(ev, objc_sel(c"keyCode"));
         let mods = mods_of(flags);
         let vk = vk_of_kvk(code);
         if vk != 0 {
             driver.on_event(Ev::Key {
                 vk,
-                up: false,
-                repeat: repeat != 0,
+                up: ty == KEY_UP,
+                repeat,
                 mods,
             });
+        }
+        if ty == KEY_UP {
+            return true;
         }
         // One Char per UTF-16 unit of `characters` (Win32 WM_CHAR parity);
         // empty for arrows/navigation keys, control codes for Ctrl combos.
@@ -1247,13 +1294,8 @@ fn key_down(ev: *mut c_void, driver: &mut dyn Driver) {
                 }
             }
         }
+        true
     }
-}
-
-/// A window-local event location (points, y up) → global pixels, y down.
-fn client_pos(p: CGPoint) -> (i32, i32) {
-    let (fx, fy, fh, k) = WIN_FRAME.with(|f| f.get());
-    ((fx + p.x * k).round() as i32, (fy + (fh - p.y) * k).round() as i32)
 }
 
 /// NSEventModifierFlag bits: shift 1<<17, control 1<<18, option 1<<19,
@@ -1375,17 +1417,28 @@ fn vk_of_kvk(code: u16) -> u32 {
 
 // --- presentation ---------------------------------------------------------
 
-/// Push an unpremultiplied RGBA framebuffer into the window's layer. The
-/// loop never spins NSWindow's display cycle, so the transaction is
-/// committed *and flushed* — without a run loop, flush is what actually
-/// hands the new contents to the compositor.
-fn present(window: *mut c_void, fb: &PixBuf) {
-    let (w, h) = fb.dimensions();
-    if w == 0 || h == 0 {
+/// Commit all displays together. The pump doesn't spin NSWindow's
+/// display cycle, so explicitly flush the transaction to the compositor.
+fn present(windows: &[(*mut c_void, Viewport)], fb: &PixBuf) {
+    if fb.width() == 0 || fb.height() == 0 {
         return;
     }
     unsafe {
-        let mut rgba = fb.as_raw().clone();
+        let tx = objc_cls(c"CATransaction");
+        let _: () = msg0(tx, objc_sel(c"begin"));
+        let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 1i8);
+        for &(window, viewport) in windows {
+            present_window(window, viewport, fb);
+        }
+        let _: () = msg0(tx, objc_sel(c"commit"));
+        let _: () = msg0(tx, objc_sel(c"flush"));
+    }
+}
+
+fn present_window(window: *mut c_void, viewport: Viewport, fb: &PixBuf) {
+    let (_, _, w, h) = viewport.rect;
+    unsafe {
+        let mut rgba = viewport.pixels(fb);
         for px in rgba.as_chunks_mut::<4>().0 {
             px[3] = 255; // frames are opaque; be explicit like wind_win
         }
@@ -1429,22 +1482,15 @@ fn present(window: *mut c_void, fb: &PixBuf) {
             msg0(view, objc_sel(c"layer"))
         };
         if !layer.is_null() {
-            let tx = objc_cls(c"CATransaction");
-            let _: () = msg0(tx, objc_sel(c"begin"));
-            let _: () = msg1(tx, objc_sel(c"setDisableActions:"), 1i8);
-            // The frame is in pixels, the layer in points.
-            let k = WIN_FRAME.with(|f| f.get().3);
-            let _: () = msg1(layer, objc_sel(c"setContentsScale:"), k);
+            let _: () = msg1(layer, objc_sel(c"setContentsScale:"), viewport.scale);
             let _: () = msg1(layer, objc_sel(c"setContents:"), image);
-            let _: () = msg0(tx, objc_sel(c"commit"));
-            let _: () = msg0(tx, objc_sel(c"flush"));
         }
         CGImageRelease(image);
     }
 }
 
 /// Provider release callback: rebuilds the boxed `[len, cap]` and pixel Vec
-/// `present` handed over, freeing them exactly when CoreGraphics is done.
+/// `present_window` handed over, freeing them exactly when CoreGraphics is done.
 unsafe extern "C" fn release_pixels(info: *mut c_void, data: *const c_void, size: usize) {
     unsafe {
         let cap = Box::from_raw(info as *mut [usize; 2])[1];
@@ -1758,6 +1804,67 @@ impl Drop for Layer {
             let _: () = msg1(self.win, objc_sel(c"orderOut:"), core::ptr::null_mut::<c_void>());
             let _: () = msg0(self.win, objc_sel(c"close"));
             let _: () = msg0(self.win, objc_sel(c"release"));
+        }
+    }
+}
+
+#[cfg(test)]
+mod overlay_tests {
+    use super::*;
+
+    fn bounds(v: Viewport, origin: (i32, i32), main_height: f64) -> (f64, f64, f64, f64) {
+        let r = v.frame(origin, main_height);
+        (r.origin.x, r.origin.y, r.size.width, r.size.height)
+    }
+
+    #[test]
+    fn main_display_below_an_offset_external_display() {
+        // A 1x display above a 2x laptop. Both use the shot's 2x grid.
+        let origin = (-442, -2160);
+        let top = Viewport { rect: (0, 0, 3840, 2160), scale: 2.0 };
+        let main = Viewport { rect: (442, 2160, 3024, 1964), scale: 2.0 };
+        assert_eq!(bounds(top, origin, 982.0), (-221.0, 982.0, 1920.0, 1080.0));
+        assert_eq!(bounds(main, origin, 982.0), (0.0, 0.0, 1512.0, 982.0));
+
+        let center = main.client_pos(CGPoint { x: 756.0, y: 491.0 });
+        assert_eq!(center, (1954, 3142), "the main screen's part of the image");
+        assert_eq!((center.0 + origin.0, center.1 + origin.1), (1512, 982), "export location");
+        assert_eq!(top.client_pos(CGPoint { x: 960.0, y: 540.0 }), (1920, 1080));
+        // A drag crossing the seam can still be delivered to its starting window.
+        assert_eq!(
+            top.client_pos(CGPoint { x: 321.5, y: -20.0 }),
+            main.client_pos(CGPoint { x: 100.5, y: 962.0 }),
+        );
+    }
+
+    #[test]
+    fn single_monitor_input_is_independent_of_desktop_origin() {
+        let v = Viewport { rect: (0, 0, 1280, 720), scale: 1.0 };
+        for origin in [(-1280, 90), (0, 0), (1920, -100)] {
+            let (x, y, ..) = bounds(v, origin, 1080.0);
+            assert_eq!((x, y), (f64::from(origin.0), 360.0 - f64::from(origin.1)));
+            assert_eq!(v.client_pos(CGPoint { x: 45.0, y: 650.0 }), (45, 70));
+        }
+    }
+
+    #[test]
+    fn each_window_draws_the_pixels_its_pointer_addresses() {
+        let mut fb = PixBuf::new(8, 5);
+        for (i, pixel) in fb.as_raw_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {
+            pixel.copy_from_slice(&[i as u8, 0, 0, 255]);
+        }
+        for rect in [(0, 1, 4, 4), (4, 0, 4, 4), (0, 0, 8, 5)] {
+            let v = Viewport { rect, scale: 2.0 };
+            let pixels = v.pixels(&fb);
+            assert_eq!(pixels.len(), (rect.2 * rect.3 * 4) as usize);
+            for y in 0..rect.3 {
+                for x in 0..rect.2 {
+                    let p = CGPoint { x: f64::from(x) / 2.0, y: f64::from(rect.3 - y) / 2.0 };
+                    let (ix, iy) = v.client_pos(p);
+                    let start = ((y * rect.2 + x) * 4) as usize;
+                    assert_eq!(pixels[start..start + 4], fb.get_pixel(ix as u32, iy as u32));
+                }
+            }
         }
     }
 }

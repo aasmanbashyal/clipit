@@ -1617,6 +1617,13 @@ impl App {
 
     /// Show or restore the overlay at the exact physical rect of the shot.
     fn show_overlay(&mut self, edit: &Edit) {
+        #[cfg(target_os = "macos")]
+        {
+            // Give keyboard focus to the display holding the tools.
+            let area = pick_area(&edit.shot.monitors, edit.sel, self.mouse_pt());
+            wind::show_overlay(self.hwnd, &edit.shot, (area.x as i32, area.y as i32));
+        }
+        #[cfg(not(target_os = "macos"))]
         wind::show_at(
             self.hwnd,
             edit.shot.origin.0,

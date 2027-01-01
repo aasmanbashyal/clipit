@@ -932,11 +932,14 @@ pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
   `pulseaudio-utils`), `libpipewire-0.3`, `libopus`, `bzip2` and `curl`
   (OpenH264), `tesseract` (OCR). On X11, a pin's opacity needs a running
   compositor.
-- **Mixed-DPI setups** (for example a 150 % laptop with a 100 % monitor):
-  the overlay captures the monitor under the cursor instead of spanning all
-  of them.
-- **macOS 11+:** asks for *Screen Recording* permission on first capture
-  (System Settings › Privacy & Security), and for the microphone and camera
-  the first time a recording uses them. The launcher, Settings, History and
-  Edit windows are not available yet, and the build has not been tested on
-  real hardware.
+- **Multiple displays.** On macOS you can start a selection on either
+  display, even when one is Retina and the other uses standard resolution.
+  The toolbar stays on the display containing most of the selection.
+  Set `capture_active_monitor = true` to limit capture to the display
+  under the pointer. On Windows, displays with different scaling factors
+  automatically use this single-display mode.
+- **macOS 11+.** Choose **Allow Screen Recording…** from Rustshot’s menu
+  bar icon and enable Rustshot in System Settings › Privacy & Security.
+  A locally signed rebuild may need approval again. macOS asks for
+  microphone and camera access the first time a recording uses them.
+  The launcher, Settings, History and Edit windows are not available yet.
