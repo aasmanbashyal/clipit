@@ -1171,9 +1171,7 @@ impl Edit {
                 Some(Obj::NumberedRect { badge, .. }) if !badge.is_trivial() => Some(*badge),
                 _ => None,
             }).fold(b, super::toolbar::union);
-            let mut m = mini::layout(&inp, avoid, area, s);
-            m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
-            m
+            mini::layout(&inp, avoid, area, s)
         });
         // The text draft's bar: its style, over its box.
         let mini = mini.or_else(|| {
@@ -1194,9 +1192,7 @@ impl Edit {
                 draft: true,
                 font_open,
             };
-            let mut m = mini::layout(&inp, b, area, s);
-            m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
-            Some(m)
+            Some(mini::layout(&inp, b, area, s))
         });
         let mut mini = mini.or_else(|| {
             if !idle { return None; }
@@ -1220,12 +1216,11 @@ impl Edit {
                 count: 0, fmt: None, align: false, draft: true, font_open: false,
             };
             let target = self.annotation_area();
-            let mut m = mini::layout(&inp, target, area, s);
-            m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
-            Some(m)
+            Some(mini::layout(&inp, target, area, s))
         });
         if let Some(m) = &mut mini {
             self.place_mini(m, area, s);
+            m.hover = self.obj.mini_hover.filter(|i| *i < m.items.len());
         }
         if mini.as_ref().is_none_or(|m| m.inp.fmt.is_none()) {
             self.obj.font_menu = false;
@@ -1256,23 +1251,21 @@ impl Edit {
             }
         }
         let gap = 6.0*s;
-        let bounds = |m: &MiniUi| m.pop.map_or(m.r, |p| super::toolbar::union(m.r, p));
-        let mut old = bounds(m);
         // Put the step controls on the same line as the mode switch,
         // opposite the dimensions. Use the regular placement for tight
         // crops, object-specific menus and selections near the top.
-        let mut preferred = old;
+        let mut preferred = m.r;
         if self.host.is_none() && !self.compact_selection() && m.inp.count == 0
-            && (m.inp.details.is_some() || !m.inp.controls.is_empty()) && m.pop.is_none()
+            && (m.inp.details.is_some() || !m.inp.controls.is_empty())
             && let Some(mode) = self.toolbar.as_ref().and_then(|t| t.mode)
         {
             let crop = self.annotation_area();
             let anchor = v.to_img(Pt::new(mode.x1(), mode.y1()));
             let lead = self.label_at.map_or(anchor.x, |r| v.to_img(Pt::new(r.x1(), r.y)).x);
-            let x = (crop.x1() - old.w).max(lead.max(anchor.x) + gap);
-            let y = anchor.y - old.h;
-            if x + old.w <= area.x1() - gap && y >= area.y + gap && anchor.y <= crop.y {
-                preferred = FRect { x, y, ..old };
+            let x = (crop.x1() - m.r.w).max(lead.max(anchor.x) + gap);
+            let y = anchor.y - m.r.h;
+            if x + m.r.w <= area.x1() - gap && y >= area.y + gap && anchor.y <= crop.y {
+                preferred = FRect { x, y, ..m.r };
             }
         }
         // For a full-screen capture no slot is outside the image. Keep
@@ -1280,30 +1273,25 @@ impl Edit {
         let room = super::toolbar::inset(area, gap);
         let place = |r, fallback| super::compact::clear_slot(r, room, &avoid, gap)
             .or_else(|| super::compact::clear_slot(fallback, room, &avoid[..chrome_len], gap));
-        let mut slot = place(preferred, old);
+        let mut slot = place(preferred, m.r);
         // Try each narrower wrap, from the fewest rows to the widest
         // unbreakable group. A half-screen split can miss a free column.
         let mut width = m.r.w;
         while slot.is_none() && self.toolbar.is_some() {
             let w = width + (2. * mini::MARGIN - 0.5) * s;
-            let mut wrapped = mini::layout(&m.inp, self.annotation_area(), FRect { w, ..area }, s);
+            let wrapped = mini::layout(&m.inp, self.annotation_area(), FRect { w, ..area }, s);
             if wrapped.r.w >= width { break; }
             width = wrapped.r.w;
-            let b = bounds(&wrapped);
-            let want = FRect { x: old.x, y: old.y, ..b };
+            let want = FRect { x: m.r.x, y: m.r.y, ..wrapped.r };
             slot = place(want, want);
             if slot.is_some() {
-                wrapped.hover = self.obj.mini_hover.filter(|i| *i < wrapped.items.len());
                 *m = wrapped;
-                old = b;
             }
         }
-        if let Some(to) = slot.or_else(|| super::compact::clear_slot(old, area, &avoid[..chrome_len], gap)) {
-            super::toolbar::relocate(&mut m.items, old, to);
-            for b in std::iter::once(&mut m.r).chain(m.pop.as_mut()) {
-                b.x += to.x - old.x;
-                b.y += to.y - old.y;
-            }
+        if let Some(to) = slot.or_else(|| super::compact::clear_slot(m.r, area, &avoid[..chrome_len], gap)) {
+            super::toolbar::relocate(&mut m.items, m.r, to);
+            m.r = to;
         }
+        m.place_fonts(area, &avoid[..chrome_len], s);
     }
 }

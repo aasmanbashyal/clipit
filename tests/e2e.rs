@@ -379,7 +379,11 @@ fn compact_numbered_rectangle_exports_at_original_size() {
     let rgb = |x: usize, y: usize| &buf[(y * 64 + x) * stride..][..3];
     assert_eq!(rgb(23, 4), [139, 92, 246], "top edge at native y=4");
     assert_eq!(rgb(4, 17), [139, 92, 246], "left edge at native x=4");
-    assert!(buf.chunks_exact(stride).any(|px| px[..3] == [14, 159, 110]), "independent badge color");
+    // The 12 px badge sits to the right of the outline. Its green tint
+    // (74, 219, 170) at 78% over the (64, 96, 128) backdrop still lets
+    // the image through. The stem of the 1 stays dark and legible.
+    assert_eq!(rgb(60, 10), [72, 192, 161], "translucent badge fill");
+    assert!((8..=12).all(|y| rgb(58, y).iter().all(|&v| v < 12)), "dark digit above the tint");
 }
 
 /// The window classes of process `pid`'s visible top-level windows.

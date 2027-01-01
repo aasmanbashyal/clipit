@@ -97,6 +97,32 @@ impl MiniUi {
     pub fn contains(&self, p: Pt) -> bool {
         super::toolbar::hit(self.r, p) || self.pop.is_some_and(|r| super::toolbar::hit(r, p))
     }
+
+    /// Anchor the list to the final button. Opening it must not move or
+    /// rewrap the toolbar under the pointer.
+    pub(super) fn place_fonts(&mut self, area: FRect, avoid: &[FRect], s: f32) {
+        if !self.inp.font_open { return; }
+        let Some(button) = self.items.iter().find(|i| i.kind == Kind::Btn(Act::ObjFontMenu)) else { return };
+        let gap = MENU_GAP * s;
+        let want = FRect {
+            x: button.r.x, y: self.r.y1() + gap, w: MENU_W * s,
+            h: (Family::ALL.len() as f32 * MENU_ROW + 2.0 * MENU_PAD) * s,
+        };
+        let room = super::toolbar::inset(area, MARGIN * s);
+        let p = super::compact::free_slot(want, room, avoid, Some(self.r), gap)
+            .or_else(|| super::compact::free_slot(want, area, avoid, Some(self.r), 0.))
+            .or_else(|| super::compact::clear_slot(want, area, &[self.r], gap))
+            .unwrap_or_else(|| FRect {
+                x: want.x.clamp(area.x, (area.x1() - want.w).max(area.x)),
+                y: want.y.clamp(area.y, (area.y1() - want.h).max(area.y)),
+                ..want
+            });
+        self.pop = Some(p);
+        for (i, fam) in Family::ALL.iter().enumerate() {
+            let row = FRect { x: p.x + MENU_PAD * s, y: p.y + (MENU_PAD + i as f32 * MENU_ROW) * s, w: p.w - 2.0 * MENU_PAD * s, h: MENU_ROW * s };
+            self.items.push(Item { kind: Kind::Btn(Act::ObjFont(*fam)), r: row, disabled: false });
+        }
+    }
 }
 
 /// Whether `act` shows as on for style `f`.
@@ -195,20 +221,7 @@ pub fn layout(inp: &MiniIn, sel: FRect, area: FRect, s: f32) -> MiniUi {
         it.r = FRect { x: bx + it.r.x * s, y: by + it.r.y * s, w: it.r.w * s, h: it.r.h * s };
     }
     let r = FRect { x: bx, y: by, w: bw, h: bh };
-    // The font list: under the font box (over it when the bar is below
-    // the selection and there is no room under), kept in the area.
-    let pop = inp.font_open.then(|| items.iter().find(|i| i.kind == Kind::Btn(Act::ObjFontMenu)).map(|i| i.r)).flatten().map(|fb| {
-        let (pw, ph) = (MENU_W * s, (Family::ALL.len() as f32 * MENU_ROW + 2.0 * MENU_PAD) * s);
-        let px = fb.x.clamp(area.x + m, (area.x1() - m - pw).max(area.x + m));
-        let down = r.y1() + MENU_GAP * s;
-        let py = if down + ph <= area.y1() - m { down } else { r.y - MENU_GAP * s - ph };
-        for (i, fam) in Family::ALL.iter().enumerate() {
-            let row = FRect { x: px + MENU_PAD * s, y: py + (MENU_PAD + i as f32 * MENU_ROW) * s, w: pw - 2.0 * MENU_PAD * s, h: MENU_ROW * s };
-            items.push(Item { kind: Kind::Btn(Act::ObjFont(*fam)), r: row, disabled: false });
-        }
-        FRect { x: px, y: py, w: pw, h: ph }
-    });
-    MiniUi { r, items, inp: inp.clone(), hover: None, pop }
+    MiniUi { r, items, inp: inp.clone(), hover: None, pop: None }
 }
 
 pub fn bounds(ui: &Ui, m: &MiniUi) -> FRect {
@@ -504,7 +517,8 @@ mod tests {
         let sel = FRect { x: 900.0, y: 300.0, w: 200.0, h: 80.0 };
         let one = layout(&inp, sel, area, 1.0);
         assert_eq!(one.r.h, H, "one row at 100 %");
-        let m = layout(&inp, sel, area, 2.0);
+        let mut m = layout(&inp, sel, area, 2.0);
+        m.place_fonts(area, &[], 2.0);
         assert!(m.r.h >= 2.0 * H * 2.0 && m.r.x >= area.x && m.r.x1() <= area.x1(), "{:?}", m.r);
         for it in m.items.iter().filter(|i| !matches!(i.kind, Kind::Btn(Act::ObjFont(_)))) {
             assert!(it.r.x >= m.r.x && it.r.x1() <= m.r.x1() + 0.5 && it.r.y >= m.r.y && it.r.y1() <= m.r.y1() + 0.5, "{it:?} outside {:?}", m.r);

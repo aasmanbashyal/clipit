@@ -545,6 +545,38 @@ fn the_blur_button_holds_invert_too() {
     assert!(ed(&mut a).tool_menu.is_none() && ed(&mut a).objects.is_empty());
 }
 
+#[test]
+fn opening_the_font_list_keeps_the_strip_still_and_clear_of_the_rail() {
+    use crate::objects::numbered::overlap;
+    use crate::text::Family;
+    let shot = Shot {
+        origin: (0, 0), size: (1200, 1000), scale: 2.25,
+        image: PixBuf::from_pixel(1200, 1000, [30, 30, 30, 255]),
+        monitors: vec![(0, 0, 1200, 1000)],
+    };
+    let mut a = preview_app_with(theme::DARK, Some(r(540., 460., 120., 80.)), shot);
+    let e = ed(&mut a);
+    e.display_frames = vec![((0, 0, 1200, 1000), (0, 74, 1200, 804))];
+    e.commit_object(Obj::Text {
+        pos: Pt::new(543., 462.), text: "Clipit".into(), color: RED, size: 18., fmt: Default::default(),
+    });
+    e.tool = Some(Tool::Select);
+    e.obj.sel = vec![0];
+    let button = control_rect(&mut a, Act::ObjFontMenu).unwrap();
+    tap_action(&mut a, Act::ObjFontMenu);
+    assert_eq!(control_rect(&mut a, Act::ObjFontMenu), Some(button));
+    let e = ed(&mut a);
+    let m = e.obj.mini.as_ref().unwrap();
+    let pop = m.pop.unwrap();
+    assert_eq!(overlap(m.r, pop), 0.);
+    for p in [m.r, pop] {
+        assert!(p.x >= 0. && p.y >= 74. && p.x1() <= 1200. && p.y1() <= 878.);
+        assert!(e.toolbar.as_ref().unwrap().surfaces().chain(e.label_at).all(|q| overlap(p, q) == 0.));
+    }
+    tap_action(&mut a, Act::ObjFont(Family::Mono));
+    assert!(matches!(&ed(&mut a).objects[0], Obj::Text { fmt, .. } if fmt.family == Family::Mono));
+}
+
 /// The text style: the mini-toolbar of a text has the font box, B / I /
 /// U / S and the alignment (a callout no alignment); its acts style the
 /// selection (one undo step) and the tool remembers them; the font list

@@ -1695,17 +1695,21 @@ impl App {
                 self.rec_cam = edit.rec.cam.shown.clone();
             }
             let mut bubble = edit.rec.cam.take();
-            // Started without the popover (Enter in record mode): the
-            // camera opens now. Without a countdown the recording waits
-            // (up to a second) for its first picture, so it does not
-            // begin on the placeholder.
+            // A keyboard start can beat the preview to opening the camera.
             if bubble.is_none() && opts.camera && rec_ui::supported() {
                 edit.rec.wait_cams(CAM_LIST_WAIT);
                 if edit.rec.has_cams() {
                     let want = edit.cam_want(&geom);
-                    let wait = (!opts.countdown).then_some(FIRST_PICTURE_WAIT);
-                    bubble = edit.rec.cam.open_now(&want, self.hwnd, wait);
+                    bubble = edit.rec.cam.open_now(&want, self.hwnd);
                 }
+            }
+            // Even an open preview may still show the placeholder just
+            // after switching modes. Give both paths the same first frame.
+            #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+            if !opts.countdown && let Some(b) = &bubble
+                && !b.has_picture() && !b.wait_picture(FIRST_PICTURE_WAIT)
+            {
+                eprintln!("clipit: camera: no picture within {} ms; recording anyway", FIRST_PICTURE_WAIT.as_millis());
             }
             self.start_recording(&cfg, &opts, geom, th, bubble);
             return;
@@ -2565,6 +2569,7 @@ struct RecPop {
 const CAM_LIST_WAIT: Duration = Duration::from_secs(2);
 /// How long a recording started with no countdown waits for the camera's
 /// first picture.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 const FIRST_PICTURE_WAIT: Duration = Duration::from_secs(1);
 
 impl RecPop {
@@ -2843,22 +2848,13 @@ impl CamSlot {
         None
     }
 
-    /// A bubble for a recording started without the popover's: opened
-    /// now; with `wait`, shown once its first picture is in (or `wait`
-    /// is over). None when the camera cannot be opened (said on stderr).
+    /// Open a bubble when recording starts before the preview is available.
     #[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(unused_variables))]
-    fn open_now(&mut self, w: &CamWant, nudge: Hwnd, wait: Option<Duration>) -> Option<crate::cam::Bubble> {
+    fn open_now(&mut self, w: &CamWant, nudge: Hwnd) -> Option<crate::cam::Bubble> {
         #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
         if self.can_open() {
             match self.open(w, nudge) {
-                Ok(b) => {
-                    if let Some(t) = wait
-                        && !b.wait_picture(t)
-                    {
-                        eprintln!("clipit: camera: no picture within {} ms; recording anyway", t.as_millis());
-                    }
-                    return Some(b);
-                }
+                Ok(b) => return Some(b),
                 Err(e) => eprintln!("warning: camera not shown: {e:#}"),
             }
         }
