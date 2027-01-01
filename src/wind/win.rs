@@ -1659,9 +1659,6 @@ mod tests {
             self.fb.as_raw_mut().fill(0x80);
             Some(&mut self.fb)
         }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
         fn on_quit(&mut self) {
             self.quit = true;
         }
@@ -1733,9 +1730,6 @@ mod tests {
         }
         fn frame(&mut self) -> Option<&mut PixBuf> {
             Some(&mut self.fb)
-        }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
         }
     }
 
@@ -1890,9 +1884,6 @@ mod tests {
             fn frame(&mut self) -> Option<&mut PixBuf> {
                 Some(&mut self.fb)
             }
-            fn cursor(&self) -> Cursor {
-                Cursor::Arrow
-            }
         }
         let (ready_tx, ready_rx) = mpsc::channel();
         let mut gos = Vec::new();
@@ -1999,9 +1990,6 @@ mod tests {
                 self.painted = true;
                 Some(&mut self.fb)
             }
-            fn cursor(&self) -> Cursor {
-                Cursor::Arrow
-            }
         }
         let deadline = std::env::var("CLIPIT_TEST_AUTOCLOSE_MS")
             .ok()
@@ -2079,9 +2067,6 @@ mod tests {
             }
             fn frame(&mut self) -> Option<&mut PixBuf> {
                 None
-            }
-            fn cursor(&self) -> Cursor {
-                Cursor::Arrow
             }
         }
         let mut r = Rec(Vec::new());
@@ -2196,9 +2181,6 @@ mod tests {
             self.seen.lock().unwrap().paints += 1;
             Some(&mut self.fb)
         }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
     }
 
     #[test]
@@ -2292,9 +2274,6 @@ mod tests {
         }
         fn frame(&mut self) -> Option<&mut PixBuf> {
             Some(&mut self.fb)
-        }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
         }
     }
 
@@ -2586,9 +2565,6 @@ mod tests {
         fn frame(&mut self) -> Option<&mut PixBuf> {
             Some(&mut self.fb)
         }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
         fn frame_colors(&self) -> Option<FrameColors> {
             Some(FrameColors { dark: true, caption: [0x14, 0x14, 0x14], text: [0xF2, 0xF2, 0xF2], border: [0x14, 0x14, 0x14] })
         }
@@ -2822,9 +2798,6 @@ mod tests {
             self.fb.as_raw_mut().as_chunks_mut::<4>().0.iter_mut().for_each(|p| *p = [r, g, b, 255]);
             Some(&mut self.fb)
         }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
         fn frame_colors(&self) -> Option<FrameColors> {
             Some(Self::colors(self.dark.load(std::sync::atomic::Ordering::SeqCst)))
         }
@@ -2916,9 +2889,6 @@ mod tests {
         }
         fn frame(&mut self) -> Option<&mut PixBuf> {
             Some(&mut self.fb)
-        }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
         }
         fn edited(&self) -> bool {
             self.edited.load(std::sync::atomic::Ordering::SeqCst)

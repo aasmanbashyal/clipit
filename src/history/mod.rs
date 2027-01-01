@@ -33,6 +33,7 @@
 
 pub mod source;
 
+use crate::lock;
 use crate::export::Tm;
 use crate::objects::Obj;
 use crate::objects::json::{self, V};
@@ -1200,10 +1201,6 @@ enum Job {
 static WORKER: Mutex<Option<Sender<Job>>> = Mutex::new(None);
 /// Entries being written: never pruned meanwhile.
 static WRITING: Mutex<Vec<String>> = Mutex::new(Vec::new());
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 fn send(job: Job) {
     let mut w = lock(&WORKER);

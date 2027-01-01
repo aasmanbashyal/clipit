@@ -21,6 +21,7 @@
 //! picture to the bubble and leaves the newest for the window thread,
 //! which paints it at most about 30 times a second.
 
+use crate::lock;
 use super::{CamFrame, CamSource, Look, Template};
 use crate::capture::IRect;
 use crate::rec_ui::x11::{self as xw, Disp, Kind, Win};
@@ -29,7 +30,7 @@ use anyhow::{bail, Context, Result};
 use core::ffi::{c_int, c_short};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use crate::chan::{self as mpsc, Receiver};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// Opens the camera on the camera thread (tests inject their own); the
@@ -50,10 +51,6 @@ const CLOSE_WAIT: Duration = Duration::from_secs(5);
 const FRAME_GAP: Duration = Duration::from_millis(25);
 /// How often the window thread looks for changes when nothing happens.
 const TICK_MS: c_int = 10;
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Where the bubble is and how it looks (shared with the owner).
 struct Geo {

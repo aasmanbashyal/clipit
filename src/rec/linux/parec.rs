@@ -125,6 +125,7 @@ pub use imp::{Ended, ParecSource};
 
 #[cfg(target_os = "linux")]
 mod imp {
+    use crate::lock;
     use super::*;
     use crate::rec::linux::{child, ffmpeg};
     use crate::rec::AudioSource;
@@ -154,10 +155,6 @@ mod imp {
         err_reader: Option<JoinHandle<()>>,
         checked: Instant,
         ended: Ended,
-    }
-
-    fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-        m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     impl ParecSource {

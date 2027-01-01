@@ -5,6 +5,7 @@
 //! controls and tokens, dark and light. Not on macOS (no windows off the
 //! main thread there).
 
+use crate::lock;
 use crate::objects::FRect;
 use crate::pixbuf::PixBuf;
 use crate::qr::{self, Ecl, QrCode};
@@ -184,7 +185,7 @@ mod window {
     use super::*;
     use crate::theme::Theme;
     use crate::ui::{FocusState, Input};
-    use crate::wind::{self, Cursor, Driver, Ev, Hwnd, WindowSpec};
+    use crate::wind::{self, Driver, Ev, Hwnd, WindowSpec};
 
     pub(super) struct Window {
         hwnd: Hwnd,
@@ -305,10 +306,6 @@ mod window {
             Some(wind::cached_frame(&mut self.canvas, &mut self.out))
         }
 
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
-
         fn frame_colors(&self) -> Option<wind::FrameColors> {
             Some(crate::ui::paint::WTok::of(&self.th).frame())
         }
@@ -329,10 +326,6 @@ mod window {
 
 /// The open window's "come to the front".
 static OPEN: Mutex<Option<crate::chan::Sender<()>>> = Mutex::new(None);
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// Whether the window is open in this process (an on-demand run waits
 /// for it before it quits).

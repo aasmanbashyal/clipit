@@ -9,10 +9,6 @@ fn app(sel: Option<FRect>) -> App {
     a
 }
 
-fn hidden(a: &App) -> bool {
-    matches!(a.st, State::Hidden)
-}
-
 fn pointer_pic() -> PixBuf {
     let mut p = PixBuf::new(12, 20);
     for (i, px) in p.as_raw_mut().as_chunks_mut::<4>().0.iter_mut().enumerate() {

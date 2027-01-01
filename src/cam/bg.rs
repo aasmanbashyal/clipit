@@ -28,10 +28,11 @@
 //! why ([`LOADING_BADGE`], [`UNAVAILABLE_BADGE`]). The camera's own
 //! picture is never shown while a blur is chosen.
 
+use crate::lock;
 use super::seg::ops::F4;
 use super::seg::{self, Segment, SegInput, SqMask};
 use super::CamFrame;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Instant;
 
 /// `rec_camera_bg`.
@@ -757,10 +758,6 @@ struct Slot {
 struct Shared {
     slot: Mutex<Slot>,
     cv: Condvar,
-}
-
-fn lock(m: &Mutex<Slot>) -> MutexGuard<'_, Slot> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The segmentation thread (stopped and joined on drop). It makes the

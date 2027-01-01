@@ -3,13 +3,7 @@
 //! selection; without a selection it does nothing.
 
 use super::*;
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-
-fn fr(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
+use super::r as fr;
 
 fn shot() -> Shot {
     let (w, h) = (1200u32, 800u32);
@@ -20,10 +14,6 @@ fn app_with(sel: Option<FRect>) -> App {
     let mut a = preview_app_with(theme::DARK, sel, shot());
     a.focus_tries = u8::MAX;
     a
-}
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
 }
 
 fn click(a: &mut App, x: i32, y: i32) {

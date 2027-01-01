@@ -22,6 +22,7 @@
 //! (tested below). Vtable slots: IUnknown 0-2, IInspectable 3-5, then the
 //! interface's methods from 6 (delegates: Invoke is 3).
 
+use crate::lock;
 use super::{Kind, TITLE};
 use core::ffi::c_void;
 use std::path::Path;
@@ -765,10 +766,6 @@ struct Events {
     chosen: std::sync::Mutex<Option<Instant>>,
     /// Filling the package failed: why (the sheet says so too).
     failed: std::sync::Mutex<Option<String>>,
-}
-
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|p| p.into_inner())
 }
 
 /// Fill the requested package from `c`. A failure is told to the sheet

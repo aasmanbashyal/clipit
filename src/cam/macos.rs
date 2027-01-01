@@ -16,6 +16,7 @@
 //! while it exists. Center Stage and Portrait apply to the feed by
 //! themselves.
 
+use crate::lock;
 use super::{CamDevice, CamFrame, CamSource, Look, Template};
 use crate::capture::IRect;
 use crate::macos_objc as objc;
@@ -27,12 +28,8 @@ use std::cell::RefCell;
 use std::rc::{Rc, Weak};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
 use crate::chan::{self as mpsc, Receiver};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// The cameras.
 pub fn list() -> Vec<CamDevice> {

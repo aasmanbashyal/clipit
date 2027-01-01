@@ -10,11 +10,6 @@ use super::*;
 use crate::objects::{edit as oe, CalloutStyle};
 use crate::wind::key;
 
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
-
 const SEL: FRect = FRect { x: 100.0, y: 80.0, w: 1200.0, h: 760.0 };
 const RED: C4 = C4::rgb(240, 68, 56);
 
@@ -22,52 +17,6 @@ fn app() -> App {
     let mut a = preview_app(theme::DARK, Some(SEL));
     a.focus_tries = u8::MAX;
     a
-}
-
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn down(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-}
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
-}
-fn up(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Up { x, y });
-}
-fn drag(a: &mut App, from: (i32, i32), to: (i32, i32)) {
-    down(a, from.0, from.1);
-    mv(a, (from.0 + to.0) / 2, (from.1 + to.1) / 2);
-    mv(a, to.0, to.1);
-    up(a, to.0, to.1);
-}
-fn click(a: &mut App, x: i32, y: i32) {
-    down(a, x, y);
-    up(a, x, y);
-}
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-fn key(a: &mut App, vk: u32) {
-    key_m(a, vk, NONE);
-}
-fn type_str(a: &mut App, s: &str) {
-    for u in s.encode_utf16() {
-        a.on_event(Ev::Char(u));
-    }
-}
-
-struct Held;
-fn hold(m: Mods) -> Held {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    Held
-}
-impl Drop for Held {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
 }
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Obj {
@@ -562,7 +511,6 @@ fn dirty_rects_cover_object_edits() {
         assert_dirty_covers(&mut a, "typing", |a| ed(a).callout_char('W'));
     }
 }
-
 
 /// The Blur / Invert button: a click picks Blur; a long press opens a
 /// menu with both, and Invert from it picks Invert (the button then shows

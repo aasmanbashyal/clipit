@@ -9,17 +9,6 @@ use super::*;
 #[path = "annotation.rs"]
 mod annotation;
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
 const VK_SHIFT: u32 = 0x10;
 const VK_CONTROL: u32 = 0x11;
 const BIG: FRect = FRect { x: 100.0, y: 80.0, w: 1240.0, h: 700.0 };
@@ -30,25 +19,6 @@ fn app() -> App {
     a
 }
 
-fn down(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-}
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
-}
-fn up(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Up { x, y });
-}
-fn click(a: &mut App, x: i32, y: i32) {
-    down(a, x, y);
-    up(a, x, y);
-}
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-fn key(a: &mut App, vk: u32) {
-    key_m(a, vk, NONE);
-}
 fn key_up(a: &mut App, vk: u32, mods: Mods) {
     a.on_event(Ev::Key { vk, up: true, repeat: false, mods });
 }
@@ -59,18 +29,6 @@ fn act(a: &mut App, act: Act) {
     let mut e = *e;
     a.apply_act(&mut e, act);
     a.st = State::Edit(Box::new(e));
-}
-
-/// Drags see `m` held until the guard drops.
-struct HeldMods;
-fn hold(m: Mods) -> HeldMods {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    HeldMods
-}
-impl Drop for HeldMods {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
 }
 
 /// The toolbar item `f` matches (laid out first).

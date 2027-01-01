@@ -12,6 +12,7 @@
 //! ([`ScreenSource`] for recordings, [`PwCam`] for the camera bubble).
 //! Nothing queues up: a slow reader just sees fewer pictures.
 
+use crate::lock;
 use super::pipewire_pod as pod;
 use super::dl::Lib;
 use crate::capture::IRect;
@@ -20,7 +21,7 @@ use anyhow::{anyhow, bail, Result};
 use core::ffi::{c_char, c_int, c_void};
 use std::os::fd::{IntoRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 #[repr(C)]
@@ -211,10 +212,6 @@ struct Shared {
     /// Format: the peer node unlinked, e.g. the portal closed the session)
     /// and none came back since.
     lost: Mutex<Option<Instant>>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 unsafe extern "C" fn on_state(data: *mut c_void, old: c_int, state: c_int, error: *const c_char) {

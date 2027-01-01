@@ -21,6 +21,7 @@ pub use imp::{available, Sound};
 
 #[cfg(target_os = "linux")]
 mod imp {
+    use crate::lock;
     use super::*;
     use crate::rec::linux::dl::Lib;
     use crate::rec::linux::parec::{Ended, PcmRing, CHANNELS, RATE};
@@ -123,10 +124,6 @@ mod imp {
         reader: Option<JoinHandle<()>>,
         ended: Ended,
         name: String,
-    }
-
-    fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-        m.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     impl PulseSource {

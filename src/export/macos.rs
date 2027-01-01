@@ -150,21 +150,3 @@ pub fn save_dialog(dir: &Path, suggested: &str) -> Option<PathBuf> {
         Some(PathBuf::from(CStr::from_ptr(utf8).to_string_lossy().into_owned()))
     }
 }
-
-/// HTTPS GET via `curl`; a non-2xx status fails (`-f`).
-#[cfg(not(test))]
-pub fn http_get(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<String, String> {
-    use std::process::Command;
-
-    let mut cmd = Command::new("curl");
-    cmd.args(["-fsS", "--max-time", "15"]);
-    for (k, v) in headers {
-        cmd.arg("-H").arg(format!("{k}: {v}"));
-    }
-    cmd.arg(format!("https://{host}{path}"));
-    let out = cmd.output().map_err(|e| format!("spawn curl: {e}"))?;
-    if !out.status.success() {
-        return Err(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim()));
-    }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
-}

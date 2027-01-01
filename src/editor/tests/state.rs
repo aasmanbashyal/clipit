@@ -8,15 +8,6 @@
 use super::*;
 use crate::wind::key;
 
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
-
 /// The preview editor (1440x900 shot, one monitor), never stealing focus.
 fn app(sel: Option<FRect>) -> App {
     quiet(preview_app(theme::DARK, sel))
@@ -27,59 +18,8 @@ fn quiet(mut a: App) -> App {
     a
 }
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn down(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-}
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
-}
-fn up(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Up { x, y });
-}
-/// Press, move halfway, move to `to`, release.
-fn drag(a: &mut App, from: (i32, i32), to: (i32, i32)) {
-    down(a, from.0, from.1);
-    mv(a, (from.0 + to.0) / 2, (from.1 + to.1) / 2);
-    mv(a, to.0, to.1);
-    up(a, to.0, to.1);
-}
-fn click(a: &mut App, x: i32, y: i32) {
-    down(a, x, y);
-    up(a, x, y);
-}
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-fn key(a: &mut App, vk: u32) {
-    key_m(a, vk, NONE);
-}
 fn repeat(a: &mut App, vk: u32) {
     a.on_event(Ev::Key { vk, up: false, repeat: true, mods: NONE });
-}
-fn type_str(a: &mut App, s: &str) {
-    for u in s.encode_utf16() {
-        a.on_event(Ev::Char(u));
-    }
-}
-
-/// Drags see `m` held until the guard drops.
-struct HeldMods;
-fn hold(m: Mods) -> HeldMods {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    HeldMods
-}
-impl Drop for HeldMods {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
-}
-
-fn hidden(a: &App) -> bool {
-    matches!(a.st, State::Hidden)
 }
 
 fn code(a: &App) -> i32 {

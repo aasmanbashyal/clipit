@@ -891,6 +891,8 @@ mod curl;
 pub use curl::download_http_exact;
 #[cfg(not(windows))]
 pub use curl::download_to;
+#[cfg(all(not(windows), not(test)))]
+pub use curl::http_get;
 
 #[cfg(test)]
 mod tests {

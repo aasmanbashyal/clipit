@@ -6,16 +6,9 @@
 //! selection, never in the history's original).
 
 use super::*;
+use super::r as fr;
 use crate::snap::{Node, Snapshot, R};
 use crate::wind::key;
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-
-fn fr(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
 
 /// A white desktop with a blue card at (300, 200) 400 x 250, and a window
 /// at (100, 80) 900 x 600 whose title bar (40 px) has a darker "title" in
@@ -59,14 +52,6 @@ fn app_with(sel: Option<FRect>, s: Shot) -> App {
     let mut a = preview_app_with(theme::DARK, sel, s);
     a.focus_tries = u8::MAX;
     a
-}
-
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
 }
 
 fn click(a: &mut App, x: i32, y: i32) {

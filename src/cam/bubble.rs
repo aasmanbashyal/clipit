@@ -18,6 +18,7 @@
 //! [`Bubble`] stops the camera thread (it releases the camera within a
 //! frame) and destroys the window.
 
+use crate::lock;
 use super::{CamFrame, CamSource, Look, Template};
 use crate::capture::IRect;
 use crate::rec::win::com_init;
@@ -70,10 +71,6 @@ struct Shared {
     /// The window; 0 once it is being destroyed. Posting holds the lock,
     /// so nothing reaches a destroyed (or reused) handle.
     hwnd: Mutex<isize>,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The window's state, on its thread.

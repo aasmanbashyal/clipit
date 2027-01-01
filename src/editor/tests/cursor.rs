@@ -2,50 +2,13 @@
 //! objects up with the drawing tools: hover outline, drag moves (snapping,
 //! one undo step), click selects, Ctrl draws over.
 
-use super::super::tests::{edit_of, preview_app};
+use super::super::tests::{ALT, CTRL, NONE, click, down, drag, ed, hold, mv, preview_app, up};
 use super::super::*;
 use super::Under;
 
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
 const VK_CONTROL: u32 = 0x11;
 const SEL: FRect = FRect { x: 100.0, y: 80.0, w: 1200.0, h: 760.0 };
 const RED: C4 = C4::rgb(240, 68, 56);
-
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-fn down(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-}
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
-}
-fn up(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Up { x, y });
-}
-fn drag(a: &mut App, from: (i32, i32), to: (i32, i32)) {
-    down(a, from.0, from.1);
-    mv(a, (from.0 + to.0) / 2, (from.1 + to.1) / 2);
-    mv(a, to.0, to.1);
-    up(a, to.0, to.1);
-}
-fn click(a: &mut App, x: i32, y: i32) {
-    down(a, x, y);
-    up(a, x, y);
-}
-
-struct Held;
-fn hold(m: Mods) -> Held {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    Held
-}
-impl Drop for Held {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
-}
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Obj {
     Obj::Rect { r: FRect { x, y, w, h }, color: RED, width: 4.0, radius: None }

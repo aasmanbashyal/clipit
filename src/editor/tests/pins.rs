@@ -7,12 +7,6 @@
 use super::*;
 use crate::wind::key;
 
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-
 fn app(sel: FRect, kind: RunKind) -> App {
     let mut a = preview_app(theme::DARK, Some(sel));
     a.focus_tries = u8::MAX;
@@ -20,16 +14,8 @@ fn app(sel: FRect, kind: RunKind) -> App {
     a
 }
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
 fn ctrl(a: &mut App, c: char) {
     a.on_event(Ev::Key { vk: c as u32, up: false, repeat: false, mods: CTRL });
-}
-
-fn hidden(a: &App) -> bool {
-    matches!(a.st, State::Hidden)
 }
 
 /// A fresh temp folder for exports (removed on drop).

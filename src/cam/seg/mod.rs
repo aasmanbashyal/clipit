@@ -20,6 +20,7 @@ mod team;
 #[cfg(test)]
 mod tests;
 
+use crate::lock;
 use super::CamFrame;
 use format::{Act, FormatError, Kind, Model};
 use ops::{dims4, Dim, Geo};
@@ -106,10 +107,6 @@ fn default_helpers() -> usize {
 /// Rows `[n·p/parts, n·(p+1)/parts)`.
 fn split(n: usize, parts: usize, p: usize) -> (usize, usize) {
     (n * p / parts, n * (p + 1) / parts)
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Below this many multiply-adds an operator runs on one thread (waking

@@ -6,7 +6,23 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-/// Download a release asset to `dest`. Only an `release_data::is_safe_download_url`
+/// HTTPS GET via `curl`; a non-2xx status fails (`-f`).
+#[cfg(not(test))]
+pub fn http_get(host: &str, path: &str, headers: &[(&str, &str)]) -> Result<String, String> {
+    let mut cmd = Command::new("curl");
+    cmd.args(["-fsS", "--max-time", "15"]);
+    for (k, v) in headers {
+        cmd.arg("-H").arg(format!("{k}: {v}"));
+    }
+    cmd.arg(format!("https://{host}{path}"));
+    let out = cmd.output().map_err(|e| format!("spawn curl: {e}"))?;
+    if !out.status.success() {
+        return Err(format!("curl: {}", String::from_utf8_lossy(&out.stderr).trim()));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Download a release asset to `dest`. Only a `release_data::is_safe_download_url`
 /// start is accepted; curl follows up to 5 https-only redirects and the final
 /// URL must pass `release_data::is_allowed_download_hop`. Progress is the growing
 /// size of `dest`, polled while curl runs (total unknown); `progress`

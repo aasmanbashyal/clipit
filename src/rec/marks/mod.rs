@@ -23,10 +23,11 @@ mod x11;
 #[cfg(target_os = "macos")]
 mod macos;
 
+use crate::lock;
 use super::{Frame, FrameSource};
 use crate::capture::IRect;
 use std::collections::VecDeque;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The words (one place, for the translations).
@@ -102,10 +103,6 @@ impl MarkOpts {
 /// The options of the next recording (set by the app as it starts one,
 /// taken by the recording worker when its frame source opens).
 static ARMED: Mutex<Option<MarkOpts>> = Mutex::new(None);
-
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
 
 /// The next recording shows `o`.
 pub fn arm(o: MarkOpts) {

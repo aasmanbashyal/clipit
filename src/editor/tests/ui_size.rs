@@ -5,20 +5,7 @@
 
 use super::*;
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
 const BIG: FRect = FRect { x: 240.0, y: 140.0, w: 960.0, h: 540.0 };
-const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false };
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
 
 fn bigger(a: &mut App) {
     key_m(a, wind::key::EQUALS, CTRL);

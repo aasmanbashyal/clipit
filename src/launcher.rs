@@ -13,6 +13,7 @@
 //! (and its countdown) follows there ([`run_here`]).
 #![cfg_attr(target_os = "macos", allow(dead_code))] // no launcher window there yet
 
+use crate::lock;
 use crate::config::Config;
 use crate::editor::Pending;
 use crate::export::Task;
@@ -332,10 +333,6 @@ static START: Mutex<Option<Plan>> = Mutex::new(None);
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn is_open() -> bool {
     lock(&OPEN).is_some()
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn set_daemon(tx: Sender<HotEvent>) {

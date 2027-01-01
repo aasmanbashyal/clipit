@@ -5,14 +5,6 @@
 use super::*;
 use crate::ocr::{Line, Word};
 
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-
 /// The selection the fake recognizer reads.
 const SEL: FRect = FRect { x: 100.0, y: 80.0, w: 600.0, h: 300.0 };
 

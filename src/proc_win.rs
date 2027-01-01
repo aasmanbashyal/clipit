@@ -76,26 +76,28 @@ where
 {
     let wide = |s: &OsStr| s.encode_wide().collect::<Vec<u16>>();
     let upper = |k: &[u16]| k.iter().map(|&c| if (0x61..=0x7a).contains(&c) { c - 0x20 } else { c }).collect::<Vec<u16>>();
-    let mut vars: Vec<(Vec<u16>, Vec<u16>)> = Vec::new();
-    for (k, v) in extra {
+    // Keep the last override or, if absent, the first inherited value.
+    // Stable sorting lets us fold each name just once.
+    let mut vars = Vec::new();
+    for (k, v) in extra.iter().rev() {
         let (k, v) = (wide(k), wide(v));
         // A leading '=' is allowed (the hidden per-drive "=C:" entries).
         if k.is_empty() || k[1..].contains(&(b'=' as u16)) || k.contains(&0) || v.contains(&0) {
             return Err("invalid environment variable".into());
         }
-        vars.retain(|(n, _)| upper(n) != upper(&k));
-        vars.push((k, v));
+        vars.push((upper(&k), k, v));
     }
     for (k, v) in base {
         let (k, v) = (wide(&k), wide(&v));
-        if k.is_empty() || k.contains(&0) || v.contains(&0) || vars.iter().any(|(n, _)| upper(n) == upper(&k)) {
+        if k.is_empty() || k.contains(&0) || v.contains(&0) {
             continue;
         }
-        vars.push((k, v));
+        vars.push((upper(&k), k, v));
     }
-    vars.sort_by_cached_key(|(k, _)| upper(k));
-    let mut block = Vec::new();
-    for (k, v) in vars {
+    vars.sort_by(|a, b| a.0.cmp(&b.0));
+    vars.dedup_by(|a, b| a.0 == b.0);
+    let mut block = Vec::with_capacity(2 + vars.iter().map(|(_, k, v)| k.len() + v.len() + 2).sum::<usize>());
+    for (_, k, v) in vars {
         block.extend(k);
         block.push(b'=' as u16);
         block.extend(v);
@@ -189,7 +191,7 @@ mod tests {
             "/RELAUNCH",
             "ünïcödé ✓",
         ];
-        let exe = Path::new(r"C:\Program Files\rust shot\clipit.exe");
+        let exe = Path::new(r"C:\Program Files\Clipit\clipit.exe");
         let os: Vec<&OsStr> = args.iter().map(OsStr::new).collect();
         let cmd = command_line(exe, &os).unwrap();
         let got = parse(&cmd);
@@ -226,11 +228,12 @@ mod tests {
     fn env_block_is_sorted_double_nul_terminated_and_overrides() {
         let os = |s: &str| OsString::from(s);
         let base = vec![(os("Path"), os(r"C:\x")), (os("b"), os("2")), (os("clipit_test"), os("old")), (os("A"), os("1"))];
-        let block = env_block(base, &[(OsStr::new("CLIPIT_TEST"), OsStr::new("42"))]).unwrap();
+        let extra = [(OsStr::new("Clipit_Test"), OsStr::new("first")), (OsStr::new("CLIPIT_TEST"), OsStr::new("42"))];
+        let block = env_block(base, &extra).unwrap();
         assert_eq!(&block[block.len() - 2..], &[0, 0]);
         let text = String::from_utf16(&block[..block.len() - 2]).unwrap();
         let entries: Vec<&str> = text.split('\0').collect();
-        assert_eq!(entries, ["A=1", "b=2", r"Path=C:\x", "CLIPIT_TEST=42"]);
+        assert_eq!(entries, ["A=1", "b=2", "CLIPIT_TEST=42", r"Path=C:\x"]);
         // An empty environment is still a valid (double-NUL) block.
         assert_eq!(env_block(Vec::new(), &[]).unwrap(), [0, 0]);
         for (k, v) in [("", "v"), ("A=B", "v"), ("A\0", "v"), ("A", "v\0")] {

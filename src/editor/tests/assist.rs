@@ -4,30 +4,14 @@
 //! the hint card's keys and dismissal, repaints that cover every changed
 //! pixel, the preview PNGs and the 4K pointer-move bench.
 
-use super::super::tests::{assert_dirty_covers, assert_tiles_match, edit_of, preview_app, preview_app_with, settled, synthetic_shot};
+use super::super::tests::{ALT, NONE, SHIFT, assert_dirty_covers, assert_tiles_match, ed, hold, key_m, mv, preview_app, preview_app_with, r as fr, settled, synthetic_shot};
 use super::*;
 use crate::wind::key;
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const ALT: Mods = Mods { shift: false, ctrl: false, alt: true };
-
-fn fr(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
 
 fn app(sel: Option<FRect>) -> App {
     let mut a = preview_app(theme::DARK, sel);
     a.focus_tries = u8::MAX;
     a
-}
-
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
 }
 
 fn rdown(a: &mut App, x: i32, y: i32) {
@@ -36,22 +20,6 @@ fn rdown(a: &mut App, x: i32, y: i32) {
 
 fn rup(a: &mut App, x: i32, y: i32) {
     a.on_event(Ev::Right { down: false, x, y });
-}
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-
-/// Drags see `m` held until the guard drops.
-struct Held;
-fn hold(m: Mods) -> Held {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    Held
-}
-impl Drop for Held {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
 }
 
 fn scene(a: &mut App) -> &compose::Scene {

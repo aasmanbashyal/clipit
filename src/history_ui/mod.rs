@@ -20,6 +20,7 @@
 //! windows off the main thread: there the history folder opens instead.
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
+use crate::lock;
 use crate::config::Config;
 use crate::history::{self, Entry, Filter, Store};
 use crate::pixbuf::PixBuf;
@@ -696,10 +697,6 @@ pub fn show_clear() {
 #[cfg_attr(target_os = "macos", allow(dead_code))]
 pub fn is_open() -> bool {
     lock(&OPEN).is_some()
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Open the History window on its own thread, or raise the open one.

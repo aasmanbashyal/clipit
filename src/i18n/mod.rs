@@ -27,6 +27,7 @@ pub mod plural;
 pub mod pseudo;
 mod sys;
 
+use crate::lock;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -777,10 +778,6 @@ fn init() {
             fetch::request(known(i).code);
         }
     });
-}
-
-fn lock<T>(m: &std::sync::Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// The `language` setting in force (empty: the system's).

@@ -36,6 +36,7 @@
 //! so there the config file opens in the default editor instead.
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
+use crate::lock;
 use crate::config::{self, Config};
 use crate::export;
 use crate::i18n::Key;
@@ -47,7 +48,7 @@ use crate::screenclip_win::Handler;
 use crate::theme::Theme;
 use crate::ui::{FocusState, Input, TextState, Ui};
 use crate::uisize::{self, UiSize};
-use crate::wind::{self, Cursor, Driver, Ev, Hwnd, WindowSpec};
+use crate::wind::{self, Driver, Ev, Hwnd, WindowSpec};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use crate::chan::{Receiver, Sender};
@@ -1847,10 +1848,6 @@ pub fn is_open() -> bool {
     lock(&OPEN).is_some()
 }
 
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
-}
-
 /// Register the daemon's event sender (saves make it reload the config).
 pub fn set_daemon(tx: Sender<HotEvent>) {
     *lock(&DAEMON) = Some(tx);
@@ -2413,10 +2410,6 @@ impl Driver for Window {
             return None;
         }
         Some(wind::cached_frame(&mut self.canvas, &mut self.out))
-    }
-
-    fn cursor(&self) -> Cursor {
-        Cursor::Arrow
     }
 
     /// The title bar follows the theme the window shows (a Theme click

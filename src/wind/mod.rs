@@ -436,7 +436,9 @@ pub trait Driver {
         false
     }
     /// Cursor for WM_SETCURSOR.
-    fn cursor(&self) -> Cursor;
+    fn cursor(&self) -> Cursor {
+        Cursor::Arrow
+    }
     /// `run_window` only: the title bar and border colours for the current
     /// theme (asked before every paint, applied when they change), or
     /// `None` for the OS defaults.
@@ -751,9 +753,6 @@ mod tests {
         fn frame(&mut self) -> Option<&mut PixBuf> {
             Some(&mut self.fb)
         }
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
-        }
     }
 
     #[test]
@@ -898,9 +897,6 @@ Xft.dpi:	144
                 }
                 self.painted = true;
                 Some(&mut self.fb)
-            }
-            fn cursor(&self) -> Cursor {
-                Cursor::Arrow
             }
         }
         let deadline = std::env::var("CLIPIT_TEST_AUTOCLOSE_MS")

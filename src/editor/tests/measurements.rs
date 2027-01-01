@@ -3,13 +3,6 @@
 
 use super::*;
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
 const BIG: FRect = FRect { x: 100.0, y: 80.0, w: 1240.0, h: 700.0 };
 const VK_RETURN: u32 = 0x0D;
 const VK_ESCAPE: u32 = 0x1B;
@@ -18,21 +11,6 @@ fn app() -> App {
     let mut a = preview_app(theme::DARK, Some(BIG));
     a.focus_tries = u8::MAX;
     a
-}
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-
-struct HeldMods;
-fn hold(m: Mods) -> HeldMods {
-    FAKE_MODS.with(|c| c.set(Some(m)));
-    HeldMods
-}
-impl Drop for HeldMods {
-    fn drop(&mut self) {
-        FAKE_MODS.with(|c| c.set(Some(Mods::default())));
-    }
 }
 
 fn drag(a: &mut App, from: (i32, i32), to: (i32, i32)) {

@@ -5,30 +5,15 @@
 
 use super::*;
 
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const CTRL_SHIFT: Mods = Mods { shift: true, ctrl: true, alt: false };
-
 fn app(sel: Option<FRect>) -> App {
     let mut a = preview_app(theme::DARK, sel);
     a.focus_tries = u8::MAX;
     a
 }
 
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-
 fn click(a: &mut App, x: i32, y: i32) {
     a.on_event(Ev::Down { x, y });
     a.on_event(Ev::Up { x, y });
-}
-
-fn hidden(a: &App) -> bool {
-    matches!(a.st, State::Hidden)
 }
 
 fn texts(notes: &[crate::notice::Note]) -> Vec<&str> {

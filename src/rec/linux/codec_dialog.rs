@@ -341,7 +341,7 @@ mod imp {
     use crate::rec::linux::openh264;
     use crate::theme::Theme;
     use crate::ui::{FocusState, Input};
-    use crate::wind::{self, Cursor, Driver, Ev, Hwnd, WindowSpec};
+    use crate::wind::{self, Driver, Ev, Hwnd, WindowSpec};
     use std::sync::atomic::{AtomicBool, Ordering};
     use crate::chan::{Receiver, Sender};
     use std::sync::Arc;
@@ -493,10 +493,6 @@ mod imp {
                 return None;
             }
             Some(wind::cached_frame(&mut self.canvas, &mut self.out))
-        }
-
-        fn cursor(&self) -> Cursor {
-            Cursor::Arrow
         }
 
         fn frame_colors(&self) -> Option<wind::FrameColors> {

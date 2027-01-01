@@ -18,6 +18,7 @@
 //! written, so a capture can always be edited again.
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
+use crate::lock;
 use crate::config::Config;
 use crate::editor::host::{Canvas, Request};
 use crate::history::{Entry, Store};
@@ -354,10 +355,6 @@ enum Msg {
     Raise,
     /// The daemon is quitting: ask about unsaved edits, then close.
     Quit,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Open History entry `id` in an Edit window (its own thread), or raise

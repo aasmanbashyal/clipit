@@ -11,6 +11,7 @@
 //! stream stops under us (the display went away, permission revoked) the
 //! recording ends with the reason ([`FrameSource::ended`]).
 
+use crate::lock;
 use super::media::{self, FeedSource, Media, PcmFeed, SampleSink};
 use super::{CMTime, FilterPlan, RectF};
 use crate::capture::{CGPoint, CGRect, CGSize, IRect};
@@ -40,10 +41,6 @@ struct Shared {
     audio: Option<Arc<PcmFeed>>,
     /// `SCStreamFrameInfoStatus` (an NSString key; null if missing).
     status_key: usize,
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Shared {

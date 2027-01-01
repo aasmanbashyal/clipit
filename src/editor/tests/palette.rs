@@ -7,14 +7,6 @@
 use super::*;
 use pick::Part;
 
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn r(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
-
 /// Run `act` as a toolbar press would (without the point).
 fn act(a: &mut App, act: Act) {
     let State::Edit(e) = std::mem::replace(&mut a.st, State::Hidden) else { panic!("no editor") };
@@ -54,16 +46,6 @@ fn click(a: &mut App, p: (i32, i32)) {
 
 fn key(a: &mut App, vk: u32) {
     a.on_event(Ev::Key { vk, up: false, repeat: false, mods: Mods::default() });
-}
-
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
-}
-
-fn type_str(a: &mut App, s: &str) {
-    for u in s.encode_utf16() {
-        a.on_event(Ev::Char(u));
-    }
 }
 
 const BIG: FRect = FRect { x: 240.0, y: 140.0, w: 960.0, h: 540.0 };

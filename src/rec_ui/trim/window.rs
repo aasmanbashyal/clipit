@@ -10,7 +10,7 @@ use crate::theme::Theme;
 use crate::ui::compact::Tok;
 use crate::ui::{FocusState, Input, KeyIn, Ui};
 use crate::uifb::{Fb, C4};
-use crate::wind::{self, Cursor, Driver, Ev, Hwnd, WindowSpec};
+use crate::wind::{self, Driver, Ev, Hwnd, WindowSpec};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -468,10 +468,6 @@ impl Driver for Window {
             return None;
         }
         Some(wind::cached_frame(&mut self.canvas, &mut self.out))
-    }
-
-    fn cursor(&self) -> Cursor {
-        Cursor::Arrow
     }
 
     fn frame_colors(&self) -> Option<wind::FrameColors> {

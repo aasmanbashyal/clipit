@@ -4,6 +4,7 @@
 //! thread works too; `run` returns when every part is done, so the job
 //! may borrow from the caller's stack.
 
+use crate::lock;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 
@@ -33,10 +34,6 @@ struct Inner {
     st: Mutex<State>,
     go: Condvar,
     done: Condvar,
-}
-
-fn lock(m: &Mutex<State>) -> MutexGuard<'_, State> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 impl Inner {

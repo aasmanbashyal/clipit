@@ -7,8 +7,6 @@ use super::*;
 use crate::history::{Store, tests::TempRoot};
 use crate::objects::Pt;
 
-const CTRL: Mods = Mods { shift: false, ctrl: true, alt: false };
-
 fn app(sel: FRect, root: &std::path::Path) -> App {
     let mut a = preview_app(theme::DARK, Some(sel));
     a.focus_tries = u8::MAX;

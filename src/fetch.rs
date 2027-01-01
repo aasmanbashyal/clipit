@@ -23,6 +23,7 @@
 //! from. Downloads stay off until the config says otherwise
 //! ([`set_allowed`]; [`global`] reads it once).
 
+use crate::lock;
 use crate::datadir;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -138,10 +139,6 @@ fn under(d: &Path, rel: &str) -> PathBuf {
     let mut p = d.to_path_buf();
     p.extend(rel.split('/'));
     p
-}
-
-fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
-    m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// How a file is fetched: the guarded release download

@@ -5,15 +5,9 @@
 //! changed pixel.
 
 use super::*;
+use super::r as fr;
 use crate::snap::{Node, Snapshot, R};
 use crate::wind::key;
-
-const NONE: Mods = Mods { shift: false, ctrl: false, alt: false };
-const SHIFT: Mods = Mods { shift: true, ctrl: false, alt: false };
-
-fn fr(x: f32, y: f32, w: f32, h: f32) -> FRect {
-    FRect { x, y, w, h }
-}
 
 fn n(x: i32, y: i32, w: i32, h: i32, kids: Vec<Node>) -> Node {
     Node::new(R::xywh(x, y, w, h), kids)
@@ -43,23 +37,6 @@ fn app() -> App {
     let e = edit_of(&mut a);
     e.snap = Some(snapshot(&e.shot));
     a
-}
-
-fn ed(a: &mut App) -> &mut Edit {
-    edit_of(a)
-}
-
-fn down(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-}
-fn mv(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Move { x, y });
-}
-fn up(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Up { x, y });
-}
-fn key_m(a: &mut App, vk: u32, mods: Mods) {
-    a.on_event(Ev::Key { vk, up: false, repeat: false, mods });
 }
 
 /// What the overlay outlines (and shows plain) now.
