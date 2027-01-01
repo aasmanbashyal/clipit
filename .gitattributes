@@ -8,3 +8,6 @@
 # Data files the app downloads by SHA-256 (src/fetch.rs): the same bytes on every checkout.
 assets/lang/*.txt text eol=lf
 assets/models/*.bin binary
+
+# Annotation fixtures are compared byte for byte with the writer.
+src/objects/json/*.json text eol=lf
