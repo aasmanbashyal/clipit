@@ -1558,11 +1558,15 @@ fn record_panel_bubble_scroll_drag_and_handover() {
     for t in ed(&mut a).toolbar_screen_rects() {
         assert!(!overlaps((pos.0, pos.1, d, d), t), "bubble {pos:?} over the panel {t:?}");
     }
-    // The grip hint: centred under the bubble, 12 px below it.
+    // The grip stays under the camera. A 12 px gap would overlap the
+    // setup panel here, so the hint must move closer to the bubble.
     let m = a.mouse;
     ed(&mut a).prepare(None, m, Instant::now());
-    let grip = ed(&mut a).toolbar.as_ref().unwrap().items.iter().find(|i| i.kind == toolbar::Kind::Grip).expect("the grip hint").r;
-    assert!((grip.x + grip.w / 2.0 - (pos.0 as f32 + d as f32 / 2.0)).abs() < 0.6 && (grip.y - (pos.1 + d as i32 + 12) as f32).abs() < 0.6, "{grip:?} {pos:?}");
+    let tb = ed(&mut a).toolbar.as_ref().unwrap();
+    let grip = tb.items.iter().find(|i| i.kind == toolbar::Kind::Grip).expect("the grip hint").r;
+    let gap = grip.y - (pos.1 + d as i32) as f32;
+    assert!((grip.x + grip.w / 2.0 - (pos.0 as f32 + d as f32 / 2.0)).abs() < 0.6);
+    assert!((0.0..=12.0).contains(&gap) && grip.y1() <= tb.bar.y, "{grip:?} {pos:?}");
     // The wheel: a size up, the panel's choice follows.
     let hwnd = ed(&mut a).rec.cam.bubble.as_ref().unwrap().hwnd();
     unsafe { SendMessageW(hwnd, WM_MOUSEWHEEL, Some(WPARAM((120usize) << 16)), Some(LPARAM(0))) };
@@ -1620,9 +1624,21 @@ fn record_panel_camera_error_is_a_toast() {
     assert_eq!(e.notice.as_ref().map(|n| n.text.as_str()), Some(crate::cam::ACCESS_OFF.get()));
 }
 
-/// Enter in record mode after leaving video mode, with no countdown and
-/// the camera on: the camera opens and the recording starts once its
-/// first picture is in.
+/// The launch shortcut does not override the mode visible to the user.
+#[test]
+fn enter_after_switching_from_record_to_screenshot_saves_a_still() {
+    let mut a = app(Some(r(200., 150., 320., 240.)));
+    let e = ed(&mut a);
+    e.rec = RecPop::new(RecOpts::from_config(&e.cfg), true);
+    let p = Pt::new(210., 160.);
+    e.apply_act(Act::Mode(false), p);
+    e.handle_key(key::RETURN, false, NONE, p);
+    assert!(e.done && !e.rec.open && !e.rec.start);
+    assert!(matches!(e.tasks.as_slice(), [Task::Save { .. }]));
+}
+
+/// Switch back to video, with no countdown and the camera on. The
+/// recording must wait for the camera's first picture.
 #[cfg(windows)]
 #[test]
 fn record_mode_enter_waits_for_the_first_picture() {
@@ -1640,6 +1656,8 @@ fn record_mode_enter_waits_for_the_first_picture() {
     fake_camera(&mut a, None);
     a.pump();
     assert_eq!(ed(&mut a).rec.cam.opened, 0, "no bubble outside video mode");
+    key(&mut a, '2' as u32);
+    assert!(ed(&mut a).rec.open);
     key(&mut a, key::RETURN);
     assert!(hidden(&a));
     assert_eq!(rec_phase(&a), Some(rec_ui::Phase::Recording), "no countdown");
