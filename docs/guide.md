@@ -154,6 +154,9 @@ Use **Numbered rectangle** (<kbd>Shift</kbd>+<kbd>N</kbd>) and drag a box
 around the part you want to highlight. The step number attaches above the
 top-right corner. Near the top of a capture it moves inside the box or
 below a short box. The number moves, resizes and undoes with its box.
+New numbers default to 32 display points (64 pixels on a 2× Retina screen)
+and widen for extra digits. Small captures cap the default size. Change
+**Badge** to choose a fixed size in image pixels.
 
 With **Number** (<kbd>N</kbd>), click to place a standalone step. Hold
 <kbd>Ctrl</kbd> and drag from the number to add a pointer. Both tools
@@ -358,8 +361,9 @@ borderless always-on-top window exactly where it was captured. On a pin:
 Pin as many as you like; they belong to the daemon, and the tray menu
 offers **Close all pins** while any are up (a one-shot `clipit gui` stays
 until its last pin is closed). Pins are not hidden from screenshots. On
-macOS a pin can be dragged and double-clicked closed for now (no zoom or
-menu yet).
+macOS, drag the image to move it. Click **×** at its top-left corner or
+double-click the image to close just that pin. The menu bar offers **Close
+all pins**. Zoom and the pin context menu are available on Windows and Linux.
 
 After a screenshot is copied or saved, a **thumbnail** card appears in the
 bottom-right corner of that monitor for 6 seconds (it waits while the

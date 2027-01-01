@@ -202,6 +202,22 @@ fn compact_controls_clear_tall_strips_on_scaled_displays() {
 }
 
 #[test]
+fn new_numbers_fit_the_display_and_respect_a_manual_size() {
+    let mut a = app();
+    act(&mut a, Act::Tool(Tool::NumberedRect));
+    let e = ed(&mut a);
+    for (scale, px) in [(1., 32.), (1.5, 48.), (2., 64.)] {
+        e.shot.scale = scale;
+        assert_eq!(e.new_step_style().size, px);
+    }
+    e.change_style(Step::BadgeSize, None);
+    assert_eq!(e.new_step_style().size, 72.);
+    e.shot.scale = 1.;
+    assert_eq!(e.new_step_style().size, 72.);
+    assert_eq!(steps::Steps::from_cfg(&e.cfg).style.size, 72.);
+}
+
+#[test]
 fn saved_rectangle_style_includes_square_corners_and_independent_color() {
     let mut a = app();
     act(&mut a, Act::Tool(Tool::NumberedRect));
@@ -211,7 +227,7 @@ fn saved_rectangle_style_includes_square_corners_and_independent_color() {
     e.change_style(Step::BadgeColor, None);
     let cfg = config::parse_config(&config::to_toml(&e.cfg)).unwrap();
     let st = steps::Steps::from_cfg(&cfg).style;
-    assert_eq!((st.radius, st.size), (0.0, 23.0));
+    assert_eq!((st.radius, st.size), (0.0, 33.0));
     assert!(st.color.is_some());
     assert_eq!(st, e.new_step_style());
     assert!(config::parse_config("tool_rect_size = 0").is_err());
@@ -268,7 +284,7 @@ fn badge_drag_and_style_survive_reopening_and_conversion() {
     let expected = e.objects[0].clone();
     let Obj::NumberedRect { r: frame, badge, style: Some(st), width, .. } = expected else { panic!() };
     assert!(st.pinned && st.color.is_some());
-    assert_eq!((st.anchor, st.radius, st.size), (Anchor::Left, 8., 26.));
+    assert_eq!((st.anchor, st.radius, st.size), (Anchor::Left, 8., 40.));
     assert_eq!(badge.x1(), frame.x);
     assert_eq!(frame, r(380., 350., 230., 120.));
     assert_eq!(width, e.mem.size(Tool::Rect));

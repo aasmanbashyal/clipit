@@ -61,7 +61,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { size: 22.0, radius: 4.0, gap: 0.0, color: None, anchor: Anchor::TopRight, pinned: false }
+        Self { size: 32.0, radius: 4.0, gap: 0.0, color: None, anchor: Anchor::TopRight, pinned: false }
     }
 }
 
@@ -87,8 +87,8 @@ impl Style {
     pub fn place(self, r: FRect, n: u32, area: FRect) -> (FRect, f32) {
         let margin = (area.w.min(area.h) / 4.0).clamp(0.0, 1.0);
         let h = self.size.min(area.w.min(area.h) - 2.0 * margin).max(0.0);
-        let extra = n.max(1).ilog10().saturating_sub(1);
-        let w = (h * (1.0 + 0.43 * extra as f32)).min(area.w - 2.0 * margin).max(0.0);
+        let extra = n.max(1).ilog10();
+        let w = (h * (1.0 + 0.48 * extra as f32)).min(area.w - 2.0 * margin).max(0.0);
         if overlap(r, area) <= 0.0 {
             // A cropped-out frame must never leave a floating number behind.
             return (FRect { x: r.x, y: r.y, w: 0.0, h: 0.0 }, 0.0);
@@ -143,20 +143,22 @@ pub fn round_badge(sf: &mut Surf, b: FRect, n: u32, color: C4) {
         return;
     }
     let c = Pt::new(b.x + b.w / 2.0, b.y + b.h / 2.0);
-    if b.w <= b.h {
-        super::counter(sf, c, n, color, b.h, None);
-        return;
-    }
     let pts = [Pt::new(b.x, b.y), Pt::new(b.x1(), b.y1())];
     let ink = super::counter_ink(color);
     let mut m = Mask::around(sf, &pts, 1.0);
-    m.round_box(b, b.h / 2.0);
-    m.blend(sf, color, Blend::Normal);
-    if color.a == 255 {
-        sf.stroke_round_rect(super::grown(b, -0.5), b.h / 2.0, 1.0, ink, Blend::Normal);
-    }
+    // Keep a contrasting edge inside both circles and wider, multi-digit pills.
+    let inner = if color.a == 255 {
+        m.round_box(b, b.h / 2.);
+        m.blend(sf, ink, Blend::Normal);
+        super::grown(b, -(b.h * 0.055).clamp(1., 4.))
+    } else {
+        b
+    };
     let mut m = Mask::around(sf, &pts, 1.0);
-    number_ink(&mut m, c, n, b.h * 0.86, b.w - b.h * 0.32);
+    m.round_box(inner, inner.h / 2.);
+    m.blend(sf, color, Blend::Normal);
+    let mut m = Mask::around(sf, &pts, 1.0);
+    number_ink(&mut m, c, n, b.h * 0.9, b.w - b.h * 0.32);
     m.blend(sf, ink, Blend::Normal);
 }
 
@@ -220,6 +222,19 @@ mod tests {
 
     const AREA: FRect = FRect { x: 100.0, y: 70.0, w: 500.0, h: 280.0 };
     const BOX: FRect = FRect { x: 200.0, y: 150.0, w: 160.0, h: 90.0 };
+
+    #[test]
+    fn step_numbers_grow_wider_from_the_second_digit() {
+        let st = Style::default();
+        let mut width = 0.;
+        for n in [1, 12, 123, 1234, u32::MAX] {
+            let badge = st.place(BOX, n, AREA).0;
+            assert_eq!(badge.h, st.size);
+            assert!(badge.w > width);
+            assert!(badge.x >= AREA.x && badge.x1() <= AREA.x1());
+            width = badge.w;
+        }
+    }
 
     #[test]
     fn top_edge_badge_uses_the_inside_or_the_space_below() {

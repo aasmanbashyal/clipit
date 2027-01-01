@@ -1,8 +1,7 @@
 //! macOS: each pin a borderless, non-activating panel at the floating
 //! level (`wind::Layer`, above other windows, on every Space) on the main
-//! thread. A drag moves it and a double-click closes it, handled on the
-//! daemon driver's ticks ([`tick`]); the wheel, the keyboard and the menu
-//! are not wired up here yet (the panel reports presses only).
+//! thread. Drag to move, click × or double-click to dismiss.
+//! The daemon handles pointer events on its next tick.
 //!
 //! Geometry: the shared code's pixels are points × the backing factor
 //! (`capture::backing`); the panel is placed in points and drawn at that
@@ -12,13 +11,46 @@
 use super::{dragged, is_double, is_drag, render, Frame};
 use crate::pixbuf::PixBuf;
 use crate::theme::Theme;
-use crate::wind::{AuxKind, Layer};
+use crate::raster::Order;
+use crate::uifb::{C4, Fb};
+use crate::wind::{AuxEv, AuxKind, Layer};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Instant;
 
-type Events = Rc<RefCell<Vec<(AuxKind, (f64, f64))>>>;
+type Events = Rc<RefCell<Vec<AuxEv>>>;
+
+/// The control belongs to the panel, never to the captured image.
+struct CloseButton {
+    center: f32,
+    scale: f32,
+}
+
+impl CloseButton {
+    fn new(scale: f32) -> Self {
+        Self { center: Frame::at(scale).inset() as f32 + 2. * scale, scale }
+    }
+
+    fn draw(&self, fb: &mut Fb) {
+        let (c, s) = (self.center, self.scale);
+        let white = C4::rgb(255, 255, 255);
+        fb.fill_circle(c, c, 11.5 * s, white);
+        fb.fill_circle(c, c, 10.25 * s, C4::rgb(33, 35, 39));
+        crate::icon_path::draw_icon(fb, "x", c - 8. * s, c - 8. * s, 16. * s, white);
+    }
+
+    fn hit(&self, local: (f64, f64), backing: f64) -> bool {
+        let x = (local.0 * backing) as f32 - self.center;
+        let y = (local.1 * backing) as f32 - self.center;
+        x * x + y * y <= (14. * self.scale).powi(2)
+    }
+}
+
+enum Press {
+    Close,
+    Move { start: (i32, i32), origin: (i32, i32), moved: bool },
+}
 
 struct Pin {
     layer: Layer,
@@ -27,11 +59,10 @@ struct Pin {
     s: f32,
     /// The image's top-left (pixels).
     origin: (i32, i32),
-    /// Pointer events since the last tick (kind, global points).
+    /// Pointer events since the last tick.
     events: Events,
-    /// A press: where (pixels) and the origin then; and whether it moved.
-    press: Option<((i32, i32), (i32, i32))>,
-    moved: bool,
+    close: CloseButton,
+    press: Option<Press>,
     /// The last click (time, pixels), for a double-click.
     last: Option<(Instant, (i32, i32))>,
 }
@@ -64,11 +95,16 @@ pub fn open(img: Arc<PixBuf>, at: (i32, i32), th: Theme) -> bool {
     };
     let events: Events = Rc::new(RefCell::new(Vec::new()));
     let ev = events.clone();
-    layer.on_pointer(move |e| ev.borrow_mut().push((e.kind, e.global)));
+    layer.on_pointer(move |e| ev.borrow_mut().push(e));
     let k = crate::capture::backing().max(1.0);
     let s = crate::uisize::apply(k as f32);
-    let (w, h, px) = render(&img, &th, s);
-    let mut pin = Pin { layer, k, s, origin: at, events, press: None, moved: false, last: None };
+    let (w, h, mut px) = render(&img, &th, s);
+    if px.is_empty() {
+        return false;
+    }
+    let close = CloseButton::new(s);
+    close.draw(&mut Fb::with_origin(&mut px, w as usize, 0, 0, Order::Bgra));
+    let mut pin = Pin { layer, k, s, origin: at, events, close, press: None, last: None };
     pin.layer.put(pin.position(), k, w, h, px);
     PINS.with(|p| p.borrow_mut().push(pin));
     report();
@@ -81,34 +117,41 @@ pub fn close_all() {
     report();
 }
 
-/// The pins' pointer input since the last tick: drags move them, a
-/// double-click closes one.
+/// Defer dismissal until the panel's pointer callback has returned.
 pub fn tick() {
     let mut closed = Vec::new();
     PINS.with(|p| {
         let Ok(mut pins) = p.try_borrow_mut() else { return };
         for (i, pin) in pins.iter_mut().enumerate() {
             let evs = std::mem::take(&mut *pin.events.borrow_mut());
-            for (kind, g) in evs {
+            for AuxEv { kind, local, global: g } in evs {
                 let at = ((g.0 * pin.k).round() as i32, (g.1 * pin.k).round() as i32);
                 match kind {
                     AuxKind::Down => {
-                        pin.press = Some((at, pin.origin));
-                        pin.moved = false;
+                        pin.press = Some(if pin.close.hit(local, pin.k) {
+                            Press::Close
+                        } else {
+                            Press::Move { start: at, origin: pin.origin, moved: false }
+                        });
                     }
                     AuxKind::Drag => {
-                        if let Some((press, o)) = pin.press
-                            && (pin.moved || is_drag(press, at))
+                        if let Some(Press::Move { start, origin, moved }) = &mut pin.press
+                            && (*moved || is_drag(*start, at))
                         {
-                            pin.moved = true;
-                            pin.origin = dragged(o, press, at);
+                            *moved = true;
+                            pin.last = None;
+                            pin.origin = dragged(*origin, *start, at);
                             pin.layer.move_to(pin.position());
                         }
                     }
                     AuxKind::Up => {
-                        let click = pin.press.take().is_some() && !pin.moved;
-                        if !click {
-                            continue;
+                        match pin.press.take() {
+                            Some(Press::Close) if pin.close.hit(local, pin.k) => {
+                                closed.push(i);
+                                break;
+                            }
+                            Some(Press::Move { moved: false, .. }) => {}
+                            _ => continue,
                         }
                         let now = Instant::now();
                         if let Some((t, p)) = pin.last
@@ -129,5 +172,28 @@ pub fn tick() {
     });
     if !closed.is_empty() {
         report();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn visible_close_button_and_hit_target_scale_together() {
+        for (k, s) in [(1., 1.), (2., 2.), (2., 1.5), (1., 1.25)] {
+            let b = CloseButton::new(s);
+            let p = f64::from(b.center) / k;
+            assert!(b.hit((p, p), k));
+            assert!(b.hit((p + f64::from(13. * s) / k, p), k));
+            assert!(!b.hit((p, p + f64::from(15. * s) / k), k));
+            let mut pixels = vec![0; 128 * 128 * 4];
+            b.draw(&mut Fb::with_origin(&mut pixels, 128, 0, 0, Order::Bgra));
+            let c = b.center as usize;
+            let at = |x| pixels[(c * 128 + x) * 4];
+            assert!(at(c) > 190, "white cross at {s}");
+            assert!(at(c + (7. * s) as usize) < 55, "dark field at {s}");
+            assert_eq!(at(c + (14. * s) as usize), 0);
+        }
     }
 }

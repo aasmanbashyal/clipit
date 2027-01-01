@@ -94,7 +94,9 @@ impl Edit {
         let mut st = self.steps.style;
         if !self.cfg.tool_sizes.contains_key("badge") {
             let area = self.annotation_area();
-            st.size = st.size.min((area.w.min(area.h) * 0.36).round().max(12.0));
+            // Defaults are in display points. Saved sizes are already in image pixels.
+            let limit = (area.w.min(area.h) * 0.36).round().clamp(12., 120.);
+            st.size = (st.size * self.shot.scale.max(1.)).round().min(limit);
         }
         st
     }
@@ -299,7 +301,7 @@ impl Edit {
         use Action::*;
         match action {
             Radius => st.radius = advance(st.radius, &[0., 2., 4., 8., 12., 20.], 0.),
-            BadgeSize => st.size = advance(st.size, &[12., 16., 18., 22., 26., 32., 40., 52.], 10.),
+            BadgeSize => st.size = advance(st.size, &[12., 16., 22., 26., 32., 40., 48., 56., 64., 72., 84., 96., 120.], 10.),
             BadgeColor => {
                 let mut colors = palette_colors(&self.cfg);
                 if colors.is_empty() {
