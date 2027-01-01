@@ -1,0 +1,19 @@
+{"version":1,"objects":[
+ {"type":"pencil","pts":[[1,2],[3.5,-4],[1000000,7.125]],"color":"#f04438","width":3},
+ {"type":"line","a":[0,0],"b":[10,10],"color":"#f04438","width":1.5},
+ {"type":"arrow","a":[5,6],"b":[70,80],"color":"#01020304","width":4},
+ {"type":"rect","r":[10.5,20.25,300,0.1],"color":"#f04438","width":3,"fill":false},
+ {"type":"rect","r":[10.5,20.25,300,0.1],"color":"#f04438","width":3,"fill":true},
+ {"type":"ellipse","r":[10.5,20.25,300,0.1],"color":"#f04438","width":2,"fill":false},
+ {"type":"ellipse","r":[10.5,20.25,300,0.1],"color":"#f04438","width":2,"fill":true},
+ {"type":"marker","a":[1,1],"b":[2,2],"color":"#fadc005a","width":15},
+ {"type":"marker","pts":[[1,1],[9,3]],"color":"#fadc005a","width":15},
+ {"type":"text","pos":[4,5],"text":"Quote \" back\\slash\nnew line\ttab · Привет 你好 😀 \u0001","color":"#f04438","size":16},
+ {"type":"pixelate","r":[10.5,20.25,300,0.1],"cell":12},
+ {"type":"invert","r":[10.5,20.25,300,0.1]},
+ {"type":"number","c":[9,9],"n":3,"color":"#f04438","d":32},
+ {"type":"number","c":[9,9],"n":4,"color":"#f04438","d":32,"tail":[40,50]},
+ {"type":"callout","r":[300,40,240,96],"tail":[320,180],"text":"Move this to the top,\nabove the summary","color":"#f04438","size":17,"style":"cloud","fill":false},
+ {"type":"spotlight","r":[1,2,3,4]},
+ {"type":"magnify","src":[100,100],"dst":[250,40],"radius":60,"zoom":2,"color":"#ffffff","width":3}
+]}

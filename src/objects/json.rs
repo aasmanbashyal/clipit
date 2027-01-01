@@ -28,9 +28,8 @@
 //! text plain. A blur is written after a stand-in pixelate over the same
 //! rect (`"stands_for":"blur"`): an older build skips the blur and draws
 //! the pixelate, so what the blur hides stays hidden there too; this
-//! reader drops the stand-in. (Checked against v0.2.0's own reader,
-//! `v020/json.rs`.) Version 2 documents are read as well (none are
-//! written).
+//! reader drops the stand-in. See the compatibility cases in
+//! `json/legacy.rs`. Version 2 documents are read as well (none written).
 //!
 //! The Edit window's crop is `"crop":[x,y,w,h]` next to `"objects"`
 //! ([`to_json_doc`]): an older build ignores it, so after the objects
@@ -60,7 +59,6 @@ use crate::uifb::C4;
 use anyhow::{anyhow, bail, Result};
 use std::fmt::Write;
 
-#[path = "json_effects.rs"]
 mod effects;
 
 /// The newest format version this build reads.
@@ -1008,6 +1006,9 @@ fn objects_of(top: &[(String, V)]) -> Result<Vec<Obj>> {
 }
 
 #[cfg(test)]
+pub(crate) mod legacy;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
@@ -1102,13 +1103,12 @@ mod tests {
         assert!(!to_json(&every_kind()).contains("\"bold\""), "defaults are not written");
     }
 
-    /// What v0.2.0's own reader (`v020/json.rs`, its code byte for byte)
+    /// What the v0.2.0 object mapping
     /// makes of this build's documents: it reads them (version 1), draws
     /// the texts plain, and covers every blur with a pixelate of its rect
     /// at the blur's place in the stack; nothing else changes.
     #[test]
     fn v0_2_0_reads_the_documents_and_still_redacts() {
-        use crate::objects::v020;
         let mut all = every_kind();
         all.extend(every_v2_kind());
         // A blur on top of a pixelate, and a styled text over a blur.
@@ -1116,30 +1116,30 @@ mod tests {
         all.push(Obj::Blur { r: FRect { x: 0.0, y: 0.0, w: 80.0, h: 60.0 }, sigma: 30.0 });
         all.push(Obj::Text { pos: Pt::new(4.0, 5.0), text: "x".into(), color: C4::rgb(0, 0, 0), size: 12.0, fmt: TextFmt { bold: true, ..Default::default() } });
         let s = to_json(&all);
-        let old = v020::json::from_json(&s).expect("v0.2.0 reads it");
+        let old = legacy::v020(&s).expect("v0.2.0 reads it");
         assert_eq!(old.len(), all.len(), "one object each (a blur's stand-in for the blur)");
         for (new, old) in all.iter().zip(&old) {
             match (new, old) {
-                (Obj::Blur { r, sigma }, v020::Obj::Pixelate { r: q, cell }) => {
+                (Obj::Blur { r, sigma }, Obj::Pixelate { r: q, cell }) => {
                     assert_eq!((r, *cell), (q, stand_in_cell(*sigma)), "the blur's rect is pixelated");
                     assert!(*cell >= 12.0);
                 }
                 (Obj::Blur { .. }, o) => panic!("a blur became {o:?}"),
-                (Obj::Text { pos, text, color, size, .. }, v020::Obj::Text { pos: p, text: t, color: c, size: z }) => {
+                (Obj::Text { pos, text, color, size, .. }, Obj::Text { pos: p, text: t, color: c, size: z, fmt }) => {
+                    assert_eq!(*fmt, TextFmt::default());
                     assert_eq!((pos, text, color, size), (p, t, c, z));
                 }
-                (Obj::Pixelate { r, cell }, v020::Obj::Pixelate { r: q, cell: c }) => assert_eq!((r, cell), (q, c)),
-                (n, o) => assert_eq!(format!("{n:?}").split(' ').next(), format!("{o:?}").split(' ').next(), "same kind"),
+                (Obj::Pixelate { r, cell }, Obj::Pixelate { r: q, cell: c }) => assert_eq!((r, cell), (q, c)),
+                (n, o) => assert_eq!(std::mem::discriminant(n), std::mem::discriminant(o), "same kind"),
             }
         }
     }
 
-    /// A crop round-trips; an older build (v0.2.0's own reader) reads the
+    /// A crop round-trips; v0.2.0 reads the
     /// document and draws opaque fills over every pixel outside it, on
     /// top of the objects, so nothing the crop hides shows there.
     #[test]
     fn crops_round_trip_and_stay_hidden_in_v0_2_0() {
-        use crate::objects::v020;
         let size = (300, 200);
         let crop = FRect { x: 40.0, y: 30.0, w: 150.0, h: 100.0 };
         let mut objs = every_kind();
@@ -1159,24 +1159,19 @@ mod tests {
         assert!(from_json_doc("{\"version\":1,\"crop\":[1,2,0,5],\"objects\":[]}").is_err());
 
         // v0.3.0's reader: every object as written, then the fills on top.
-        let v3 = crate::objects::v030::json::from_json(&s).expect("v0.3.0 reads it");
+        let v3 = legacy::v030(&s).expect("v0.3.0 reads it");
         assert_eq!(&v3[..objs.len()], &objs[..]);
         assert_eq!(&v3[objs.len()..], &doc_stand_ins(&objs, crop, size)[..], "v0.3.0 draws the stand-ins");
-        let old = v020::json::from_json(&s).expect("v0.2.0 reads it");
+        let old = legacy::v020(&s).expect("v0.2.0 reads it");
         let n = objs.len();
         assert_eq!(old.len(), n + doc_stand_ins(&objs, crop, size).len());
         // The crop's own fills (the loupe covers come after them).
-        let fills: Vec<Obj> = old[n..n + crop_stand_ins(crop, size).len()]
-            .iter()
-            .map(|o| match o {
-                v020::Obj::RectFill { r, color, width } => Obj::RectFill { r: *r, color: *color, width: *width, radius: None },
-                o => panic!("a stand-in became {o:?}"),
-            })
-            .collect();
+        let fills = &old[n..n + crop_stand_ins(crop, size).len()];
+        assert!(fills.iter().all(|o| matches!(o, Obj::RectFill { radius: None, .. })));
         // Drawn as an older build draws them (same fill as this build's):
         // every pixel outside the crop is covered, opaque.
         let mut img = crate::pixbuf::PixBuf::from_pixel(size.0, size.1, [255, 255, 255, 255]);
-        for f in &fills {
+        for f in fills {
             f.render(&mut img, None);
         }
         for y in 0..size.1 {
@@ -1262,7 +1257,6 @@ mod tests {
     /// of the secrets either.
     #[test]
     fn older_builds_ignore_transforms_and_still_redact() {
-        use crate::objects::{v020, v030};
         let size = (300u32, 200u32);
         // Secrets: red squares; each covered by an opaque fill.
         let mut pic = crate::pixbuf::PixBuf::from_pixel(size.0, size.1, [255, 255, 255, 255]);
@@ -1287,14 +1281,14 @@ mod tests {
             let s = to_json_full(&objs, crop, &edits, size);
             let plain = to_json_doc(&objs, crop, size);
             // What they read: exactly what they read without the edits.
-            let v3 = v030::json::from_json(&s).expect("v0.3.0 reads it");
-            assert_eq!(v3, v030::json::from_json(&plain).unwrap());
+            let v3 = legacy::v030(&s).expect("v0.3.0 reads it");
+            assert_eq!(v3, legacy::v030(&plain).unwrap());
             assert_eq!(&v3[..objs.len()], &objs[..], "in the original's pixels");
-            let v2 = v020::json::from_json(&s).expect("v0.2.0 reads it");
-            assert_eq!(format!("{v2:?}"), format!("{:?}", v020::json::from_json(&plain).unwrap()));
+            let v2 = legacy::v020(&s).expect("v0.2.0 reads it");
+            assert_eq!(v2, legacy::v020(&plain).unwrap());
             for s in &secrets {
                 assert!(
-                    v2.iter().any(|o| matches!(o, v020::Obj::RectFill { r, .. } if r.x <= s.x && r.y <= s.y && r.x + r.w >= s.x + s.w && r.y + r.h >= s.y + s.h)),
+                    v2.iter().any(|o| matches!(o, Obj::RectFill { r, .. } if r.x <= s.x && r.y <= s.y && r.x + r.w >= s.x + s.w && r.y + r.h >= s.y + s.h)),
                     "v0.2.0 covers {s:?}"
                 );
             }
@@ -1319,7 +1313,6 @@ mod tests {
     #[test]
     fn a_filled_callout_drawn_turned_keeps_covering() {
         use crate::imgedit::{Edits, Orient};
-        use crate::objects::{v020, v030};
         let size = (300u32, 200u32);
         // A tall secret (it reads across once the picture is turned).
         let secret = FRect { x: 120.0, y: 30.0, w: 24.0, h: 130.0 };
@@ -1363,12 +1356,12 @@ mod tests {
             let js = to_json_full(&objs, None, &edits, size);
             assert!(js.contains("\"stands_for\":\"callout\""), "{js}");
             assert_eq!(from_json_doc(&js).unwrap().objects, objs, "the stand-in is dropped here");
-            let v3 = v030::json::from_json(&js).unwrap();
+            let v3 = legacy::v030(&js).unwrap();
             assert_eq!(v3.len(), 2, "the stand-in, then the callout");
             assert!(!any_red(&crate::editor::bake_objects(&pic, &v3, None)), "{o:?}: v0.3 shows the secret");
-            let v2 = v020::json::from_json(&js).unwrap();
-            assert!(matches!(&v2[0], v020::Obj::RectFill { r, color, .. } if *r == *d && color.a == 255), "v0.2.0 gets the stand-in under the callout");
-            assert!(matches!(&v2[1], v020::Obj::Callout { .. }));
+            let v2 = legacy::v020(&js).unwrap();
+            assert!(matches!(&v2[0], Obj::RectFill { r, color, .. } if *r == *d && color.a == 255), "v0.2.0 gets the stand-in under the callout");
+            assert!(matches!(&v2[1], Obj::Callout { .. }));
         }
         // Unturned, outlined or see-through: no stand-in.
         let c = Obj::Callout { r: secret, tail: Pt::new(0.0, 0.0), text: String::new(), color: C4::new(0, 0, 0, 120), size: 14.0, style: CalloutStyle::Rounded, fill: true, fmt: TextFmt::default() };
@@ -1407,7 +1400,7 @@ mod tests {
         }
         // Older builds: their reader, drawn over the whole picture.
         let s = to_json_doc(std::slice::from_ref(&mag), Some(crop), size);
-        for old in [crate::objects::v030::json::from_json(&s).unwrap()] {
+        for old in [legacy::v030(&s).unwrap()] {
             let drawn = crate::editor::bake_objects(&pic, &old, None);
             for y in 0..200 {
                 for x in 100..300 {
@@ -1417,9 +1410,9 @@ mod tests {
                 }
             }
         }
-        let v2 = crate::objects::v020::json::from_json(&s).unwrap();
-        assert!(matches!(v2.last(), Some(crate::objects::v020::Obj::RectFill { .. })), "v0.2.0 gets the loupe's cover last");
-        assert!(matches!(v2.first(), Some(crate::objects::v020::Obj::Magnify { .. })));
+        let v2 = legacy::v020(&s).unwrap();
+        assert!(matches!(v2.last(), Some(Obj::RectFill { .. })), "v0.2.0 gets the loupe's cover last");
+        assert!(matches!(v2.first(), Some(Obj::Magnify { .. })));
         // A magnifier reading inside the crop needs no cover.
         let inside = Obj::Magnify { src: Pt::new(150.0, 100.0), dst: Pt::new(240.0, 100.0), radius: 40.0, zoom: 2.0, color: C4::rgb(0, 0, 255), width: 2.0 };
         assert_eq!(doc_stand_ins(&[inside], crop, size).len(), crop_stand_ins(crop, size).len());

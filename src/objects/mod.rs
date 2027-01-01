@@ -6,10 +6,6 @@
 pub mod blur;
 pub mod callout;
 pub mod edit;
-#[cfg(test)]
-pub(crate) mod v020;
-#[cfg(test)]
-pub(crate) mod v030;
 // The History / Edit window reads and writes annotations.json next.
 #[allow(dead_code)]
 pub mod json;

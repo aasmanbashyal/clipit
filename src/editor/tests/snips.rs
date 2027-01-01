@@ -426,10 +426,10 @@ fn a_freeform_capture_keeps_its_lasso_in_the_history() {
     let orig = st.original(&e).unwrap();
     assert_eq!(orig.get_pixel(5, 395), [255, 255, 255, 0]);
     assert_eq!(orig.get_pixel(200, 100)[3], 255);
-    let old_doc = crate::objects::v030::json::from_json(&std::fs::read_to_string(e.annotations()).unwrap()).unwrap();
+    let old_doc = crate::objects::json::legacy::v030(&std::fs::read_to_string(e.annotations()).unwrap()).unwrap();
     let old_pic = crate::editor::bake_objects(&orig, &old_doc, None);
     assert_eq!(old_pic.get_pixel(5, 395)[3], 0, "v0.3's picture: transparent outside");
-    assert!(crate::objects::v020::json::from_json(&std::fs::read_to_string(e.annotations()).unwrap()).is_ok());
+    assert!(crate::objects::json::legacy::v020(&std::fs::read_to_string(e.annotations()).unwrap()).is_ok());
     // The picture as it opens again: transparent outside.
     let pic = crate::history_ui::picture(&st, &e).unwrap();
     assert_eq!(pic.get_pixel(5, 395)[3], 0);

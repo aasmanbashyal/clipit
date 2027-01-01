@@ -219,8 +219,8 @@ mod tests {
         let line = Obj::Line { a: Pt::new(0.0, 0.0), b: Pt::new(5.0, 5.0), color: C4::rgb(1, 2, 3), width: 2.0 };
         let s = to_json_full(&[line.clone(), c.clone()], None, &Edits::default(), (100, 100));
         assert_eq!(from_json_doc(&s).unwrap().objects, vec![line.clone(), c]);
-        assert_eq!(crate::objects::v020::json::from_json(&s).unwrap().len(), 1, "v0.2.0: the line only");
-        assert_eq!(crate::objects::v030::json::from_json(&s).unwrap(), vec![line]);
+        assert_eq!(crate::objects::json::legacy::v020(&s).unwrap().len(), 1, "v0.2.0: the line only");
+        assert_eq!(crate::objects::json::legacy::v030(&s).unwrap(), vec![line]);
         let bad = "{\"version\":1,\"objects\":[{\"type\":\"cursor\",\"at\":[0,0],\"png\":\"bm90IGEgcG5n\"}]}";
         assert!(from_json_doc(bad).is_err());
         let big = crate::pixbuf::PixBuf::new(300, 2).to_png().unwrap();
@@ -233,7 +233,7 @@ mod tests {
     fn older_builds_ignore_effects() {
         let e = Edits { effects: all(), ..Default::default() };
         let s = to_json_full(&[], None, &e, (100, 100));
-        assert!(crate::objects::v020::json::from_json(&s).is_ok());
-        assert!(crate::objects::v030::json::from_json(&s).is_ok());
+        assert!(crate::objects::json::legacy::v020(&s).is_ok());
+        assert!(crate::objects::json::legacy::v030(&s).is_ok());
     }
 }

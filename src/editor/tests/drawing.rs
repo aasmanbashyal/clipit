@@ -299,7 +299,7 @@ fn numbered_rectangles_draw_edit_undo_and_reopen_as_one_object() {
     let back = crate::objects::from_json(&json).unwrap();
     assert_eq!(back, objects);
     assert_eq!(back.len(), 3);
-    let legacy = crate::objects::v030::json::from_json(&json).unwrap();
+    let legacy = crate::objects::json::legacy::v030(&json).unwrap();
     assert!(matches!(&legacy[0], Obj::Rect { .. }), "old readers retain the outline");
     crate::objects::render_all(&mut original, &back, None);
     assert!(expected.as_raw() == original.as_raw(), "reopening History matches the exported pixels");
