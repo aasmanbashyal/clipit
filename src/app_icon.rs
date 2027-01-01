@@ -86,7 +86,7 @@ mod tests {
         assert_eq!(alpha(18, 18), 255);
         assert_eq!(alpha(4, 31), 0);
         assert_eq!(alpha(31, 4), 0);
-        assert!(mask.chunks_exact(4).all(|p| p[..3] == [0; 3]));
+        assert!(mask.as_chunks::<4>().0.iter().all(|p| p[..3] == [0; 3]));
     }
 
     /// ExtractIcon clients (including Task Manager) need bottom-up,

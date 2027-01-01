@@ -76,22 +76,17 @@ fn icon_pixmaps_are_argb_in_network_order() {
         .map(|i| (i.items()[0].as_i32().unwrap(), i.items()[1].as_i32().unwrap(), i.items()[2].items().len()))
         .collect();
     assert_eq!(sizes, [(22, 22, 22 * 22 * 4), (32, 32, 32 * 32 * 4), (48, 48, 48 * 48 * 4)]);
-    let centre = |v: &Value, k: usize| -> [u8; 4] {
-        let it = &v.items()[k];
-        let n = it.items()[0].as_i32().unwrap() as usize;
-        let b = it.items()[2].items();
-        let i = ((n / 2) * n + n / 2) * 4;
-        std::array::from_fn(|j| match b[i + j] {
-            Value::Byte(x) => x,
-            _ => panic!("bytes"),
-        })
-    };
-    // The centre dot: mint when idle, red when recording (A, R, G, B).
-    assert_eq!(centre(px, 1), [255, 99, 255, 207]);
-    assert_eq!(centre(&icon_pixmaps(true), 2), [255, 255, 76, 83]);
-    // Corners are transparent.
-    let b = px.items()[0].items()[2].items();
-    assert_eq!(b[0], Value::Byte(0));
+    // Verify the application's RGBA pixels in the tray protocol's ARGB order.
+    for (icons, recording) in [(px, false), (&icon_pixmaps(true), true)] {
+        for image in icons.items() {
+            let n = image.items()[0].as_i32().unwrap() as u32;
+            let bytes = image.items()[2].items();
+            let pixels = crate::app_icon::rgba(n, recording);
+            for (argb, rgba) in bytes.as_chunks::<4>().0.iter().zip(pixels.as_chunks::<4>().0) {
+                assert_eq!(argb, &[rgba[3], rgba[0], rgba[1], rgba[2]].map(Value::Byte));
+            }
+        }
+    }
 }
 
 fn labels(layout: &Value) -> Vec<(i32, String)> {
