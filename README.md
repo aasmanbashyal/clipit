@@ -18,10 +18,11 @@ bash packaging/macos/bundle.sh --personal
 
 1. Quit Rustshot so it releases its shortcuts. Move `dist/Clipit.app` to
    Applications and open it.
-2. Choose **Allow Screen Recording…** from the menu bar icon. Enable Clipit
-   in **System Settings → Privacy & Security → Screen & System Audio Recording**
-   and reopen the app if prompted.
-3. Press **⌘⇧X** and drag to select an area. Drag inside it to number steps.
+2. Press **⌘⇧X**. If macOS asks for access, enable Clipit in
+   **System Settings → Privacy & Security → Screen & System Audio Recording**.
+   Choose **Quit & Reopen**, then press **⌘⇧X** again. The menu bar’s
+   **Allow Screen Recording…** command opens the permission settings if needed.
+3. Drag to select an area. Drag inside it to number steps.
    Open **…** on the right for more tools or click the sliders to change badge size.
 4. Press **Return** or **⌘S** to save and copy, **⌘C** to copy only, or **Esc**
    to cancel.

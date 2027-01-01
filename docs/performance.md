@@ -1,6 +1,7 @@
 # macOS measurements
 
-Compared with [the last Rustshot build in this repository](https://github.com/aasmanbashyal/clipit/commit/1e83b68ece7603d6a1ccb3dc68196a5f10b7036a)
+[Clipit d242d05](https://github.com/aasmanbashyal/clipit/commit/d242d054e0f8e72d5e959d8c5fe679a5bd25bb0f)
+was compared with [the last Rustshot build in this repository](https://github.com/aasmanbashyal/clipit/commit/1e83b68ece7603d6a1ccb3dc68196a5f10b7036a)
 on one Apple M6 Mac running macOS 27.3.1, using Rust 1.101.0 and the
 release profile. These numbers describe specific workloads on this machine.
 

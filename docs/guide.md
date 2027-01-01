@@ -958,9 +958,13 @@ working while it is open.
   Set `capture_active_monitor = true` to limit capture to the display
   under the pointer. On Windows, displays with different scaling factors
   automatically use this single-display mode.
-- **macOS 11+.** Choose **Allow Screen Recording…** from Clipit’s menu
-  bar icon and enable Clipit in System Settings › Privacy & Security.
-  A locally signed rebuild may need approval again. macOS asks for
+- **macOS 11+.** Clipit asks for Screen Recording access on the first
+  interactive capture. Choose **Allow Screen Recording…** from its menu
+  bar icon to try again. Enable Clipit in System Settings › Privacy &
+  Security › Screen & System Audio Recording, then quit and reopen Clipit.
+  Locally signed rebuilds may need fresh approval. If the switch is already
+  on but capture fails, quit Clipit, remove only its entry with **−** and
+  add the installed copy with **+**. Open Clipit again. macOS asks for
   microphone and camera access the first time a recording uses them.
   Clipit uses solid controls if **Reduce transparency** or **Increase
   contrast** is enabled in Accessibility › Display. The launcher, History

@@ -1250,7 +1250,8 @@ impl Edit {
             }
         }
         let gap = 6.0*s;
-        let old = m.pop.map_or(m.r, |p| super::toolbar::union(m.r, p));
+        let bounds = |m: &MiniUi| m.pop.map_or(m.r, |p| super::toolbar::union(m.r, p));
+        let mut old = bounds(m);
         // Put the step controls on the same line as the mode switch,
         // opposite the dimensions. Use the regular placement for tight
         // crops, object-specific menus and selections near the top.
@@ -1270,8 +1271,24 @@ impl Edit {
         }
         // For a full-screen capture no slot is outside the image. Keep
         // both sets of controls usable in that case as well.
-        if let Some(to) = super::compact::clear_slot(preferred, area, &avoid, gap)
-            .or_else(|| super::compact::clear_slot(old, area, &avoid[..chrome_len], gap)) {
+        let place = |r, fallback| super::compact::clear_slot(r, area, &avoid, gap)
+            .or_else(|| super::compact::clear_slot(fallback, area, &avoid[..chrome_len], gap));
+        let mut slot = place(preferred, old);
+        // At large UI scales the rail can span nearly the entire display.
+        // Wrap the controls beside it instead of covering Save or Close.
+        if slot.is_none() && let Some(rail) = self.toolbar.as_ref().and_then(|t| t.rail()) {
+            let w = (area.w - rail.w / v.z) / 2.;
+            let mut wrapped = mini::layout(&m.inp, self.annotation_area(), FRect { w, ..area }, s);
+            let b = bounds(&wrapped);
+            let want = FRect { x: old.x, y: old.y, ..b };
+            slot = place(want, want);
+            if slot.is_some() {
+                wrapped.hover = self.obj.mini_hover.filter(|i| *i < wrapped.items.len());
+                *m = wrapped;
+                old = b;
+            }
+        }
+        if let Some(to) = slot {
             super::toolbar::relocate(&mut m.items, old, to);
             for b in std::iter::once(&mut m.r).chain(m.pop.as_mut()) {
                 b.x += to.x - old.x;

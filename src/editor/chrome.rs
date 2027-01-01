@@ -1140,15 +1140,14 @@ fn follow_rect(ui: &Ui, sr: FRect, m: FRect, w: f32, area: FRect, avoid: &[Optio
 }
 
 /// "W × H" (and "x, y" when not dragging) above the selection.
-pub fn size_label(f: &mut Fb, ui: &Ui, sr: FRect, show_pos: bool, area: FRect, at: LabelAt, k: f32) {
+pub fn size_label(f: &mut Fb, ui: &Ui, sr: FRect, show_pos: bool, r: FRect) {
     let (size, pos) = label_texts(sr);
     let pad = ui.px(8.0);
-    let r = size_label_rect(ui, sr, show_pos, area, at);
-    surface(f, ui, r, if r.h >= ui.px(40.) { 13. } else { 6. }, &SMALL_LAYERS, k);
+    surface(f, ui, r, if r.h >= ui.px(40.) { 13. } else { 6. }, &SMALL_LAYERS, 1.);
     let cy = r.y + r.h / 2.0;
-    let x = r.x + pad + text(f, ui, 12.0, &size, r.x + pad, cy, ui.th.text.fade(k));
+    let x = r.x + pad + text(f, ui, 12.0, &size, r.x + pad, cy, ui.th.text);
     if show_pos {
-        text(f, ui, 11.0, &pos, x + pad, cy, ui.th.text_muted.fade(k));
+        text(f, ui, 11.0, &pos, x + pad, cy, ui.th.text_muted);
     }
 }
 
@@ -1625,11 +1624,6 @@ pub fn selection_bounds(ui: &Ui, sr: FRect) -> Vec<FRect> {
     v
 }
 
-pub fn size_label_bounds(ui: &Ui, sr: FRect, show_pos: bool, area: FRect, at: LabelAt) -> FRect {
-    surface_bounds(ui, size_label_rect(ui, sr, show_pos, area, at))
-}
-
-/// The panel plus its texts, which may run past a panel clamped to the area.
 pub fn snap_label_bounds(ui: &Ui, sr: FRect, hint: bool, area: FRect) -> FRect {
     let r = snap_label_rect(ui, sr, hint, area);
     let (size, _) = label_texts(sr);

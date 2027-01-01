@@ -1226,7 +1226,7 @@ fn mode_switch_keys_and_close() {
     let mode = tb.mode.expect("the mode switch shows in screenshot mode too");
     assert!(mode.y1() <= 200.0 - 8.0 + 0.01 && mode.x == 300.0, "above the selection's top-left: {mode:?}");
     let label = ed(&mut a).scene.as_ref().unwrap().label.clone().unwrap();
-    assert_eq!(label.lead, Some(mode), "the size label follows it");
+    assert!(label.r.x > mode.x1() && label.r.y == mode.y, "the size label follows it");
     // Its Video button.
     let (vx, vy) = item(&mut a, |k| matches!(k, toolbar::Kind::Mode { video: true, .. }));
     click(&mut a, vx, vy);

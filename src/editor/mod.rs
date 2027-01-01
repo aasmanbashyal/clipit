@@ -1515,8 +1515,12 @@ impl App {
                 eprintln!("error: capture failed: {e:#}");
                 #[cfg(all(target_os = "macos", not(test)))]
                 if !self.one_shot() {
-                    let msg = if !crate::rec::macos::screen_allowed() && crate::tray::is_visible() {
-                        "Open the Clipit menu and choose “Allow Screen Recording…” to take a screenshot.".to_string()
+                    let msg = if !crate::rec::macos::screen_allowed() {
+                        // Ask on the first interactive capture, never at login or
+                        // during background recording retries. The menu can retry.
+                        static ASK: std::sync::Once = std::sync::Once::new();
+                        ASK.call_once(|| { crate::rec::macos::request_screen_access(); });
+                        "Enable Clipit in Screen & System Audio Recording, then quit and reopen Clipit.".to_string()
                     } else {
                         e.to_string()
                     };

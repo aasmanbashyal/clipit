@@ -202,6 +202,31 @@ fn compact_controls_clear_tall_strips_on_scaled_displays() {
 }
 
 #[test]
+fn expanded_step_controls_clear_the_rail_and_close_button() {
+    for (w, h, scale, crop) in [
+        (1024, 768, 2., r(440., 100., 573., 538.)),
+        (1280, 720, 1.5, r(0., 4., 640., 713.)),
+    ] {
+        let mut a = preview_app(theme::DARK, Some(crop));
+        let e = ed(&mut a);
+        e.shot.monitors = vec![(0, 0, w, h)];
+        e.shot.scale = scale;
+        e.tool = Some(Tool::NumberedRect);
+        for open in [true, false] {
+            tap_action(&mut a, Act::Style);
+            let e = ed(&mut a);
+            assert_eq!(e.steps.details, open);
+            e.prepare(None, (0, 0), Instant::now());
+            let tb = e.toolbar.as_ref().unwrap();
+            let strip = e.scene.as_ref().unwrap().mini.as_ref().unwrap().r;
+            assert!(tb.rail().is_some());
+            assert!(tb.surfaces().all(|p| overlap(p, strip) < 0.1));
+            assert!(e.label_at.is_none_or(|r| tb.surfaces().all(|p| overlap(p, r) < 0.1)));
+        }
+    }
+}
+
+#[test]
 fn new_numbers_fit_the_display_and_respect_a_manual_size() {
     let mut a = app();
     act(&mut a, Act::Tool(Tool::NumberedRect));

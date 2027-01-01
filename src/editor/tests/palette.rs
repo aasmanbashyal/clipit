@@ -575,6 +575,13 @@ fn dirty_rects_cover_the_ring_controls() {
 
 // ---- the camera ring ---------------------------------------------------------
 
+#[cfg(any(windows, target_os = "linux"))]
+fn open_video(a: &mut App) {
+    let rec = item(a, |k| matches!(k, toolbar::Kind::Mode { video: true, .. }));
+    click(a, mid(rec));
+    assert!(ed(a).rec.open);
+}
+
 /// The Ring row: thinner/thicker (0 = none), a palette with the accent
 /// and the rainbow (the picker, back to the popover after); applied to
 /// the bubble's look and remembered.
@@ -582,8 +589,7 @@ fn dirty_rects_cover_the_ring_controls() {
 #[test]
 fn ring_controls_change_the_bubble() {
     let mut a = app_big();
-    let rec = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Record));
-    click(&mut a, mid(rec));
+    open_video(&mut a);
     let cam = item(&mut a, |k| matches!(k, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
     click(&mut a, mid(cam));
     assert!(ed(&mut a).rec.opts.camera);
@@ -661,8 +667,7 @@ fn ring_controls_change_the_bubble() {
 fn ring_picker_closed_unchanged_keeps_the_accent() {
     let mut a = app_big();
     ed(&mut a).cfg.recent_colors = vec!["#123456".into()];
-    let rec = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Record));
-    click(&mut a, mid(rec));
+    open_video(&mut a);
     let cam = item(&mut a, |k| matches!(k, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
     click(&mut a, mid(cam));
     assert_eq!(ed(&mut a).rec.opts.cam_ring, None);
@@ -807,8 +812,7 @@ fn background_choice_reaches_the_bubble_and_is_remembered() {
     use crate::cam::bg::Bg;
     crate::cam::bg::set_available(Some(true));
     let mut a = app_big();
-    let rec = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Record));
-    click(&mut a, mid(rec));
+    open_video(&mut a);
     let cam = item(&mut a, |k| matches!(k, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
     click(&mut a, mid(cam));
     let look = |a: &mut App| {
@@ -829,8 +833,7 @@ fn background_choice_reaches_the_bubble_and_is_remembered() {
     // the note, and Off can still be chosen.
     crate::cam::bg::set_available(Some(false));
     let mut a = app_big();
-    let rec = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Record));
-    click(&mut a, mid(rec));
+    open_video(&mut a);
     let cam = item(&mut a, |k| matches!(k, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
     click(&mut a, mid(cam));
     let strong = item(&mut a, |k| matches!(k, toolbar::Kind::Seg { act: Act::RecBg(Bg::Strong), .. }));
@@ -858,8 +861,7 @@ fn blur_question_at_record_start() {
     };
     let setup = || {
         let mut a = app_big();
-        let rec = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Record));
-        click(&mut a, mid(rec));
+        open_video(&mut a);
         let cam = item(&mut a, |k| matches!(k, toolbar::Kind::Switch { act: Act::RecCamera, .. }));
         click(&mut a, mid(cam));
         let strong = item(&mut a, |k| matches!(k, toolbar::Kind::Seg { act: Act::RecBg(Bg::Strong), .. }));

@@ -176,11 +176,8 @@ pub struct SnapUi {
 pub struct LabelUi {
     pub sr: FRect,
     pub show_pos: bool,
-    pub area: FRect,
-    /// What it keeps off (the toolbar above, Close).
-    pub avoid: [Option<FRect>; 2],
-    /// The mode switch the label follows.
-    pub lead: Option<FRect>,
+    /// One rectangle for hit testing, damage tracking and rendering.
+    pub r: FRect,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -754,23 +751,21 @@ impl Edit {
             .map(|sr| SelUi { sr, draw_only, hot: self.hot_handle, border: border.filter(|_| self.host.is_none() && !self.rec.open).map(|(b,c)| (b * view.z,c)) });
         let snap_r = self.snap_rect();
         let snap = snap_r.map(|r| SnapUi { r, hint: self.cfg.snap_tab_hint && self.hover_win.has_parts(), area });
-        let mut label = self.sel.filter(|_| !draw_only).map(|sr| {
-            // It keeps off the toolbar above and Close, following the mode
-            // switch (or, with no Record button, the freeform toggle).
-            let (avoid, lead) = toolbar::label_keep_off(self.toolbar.as_ref(), sr);
-            LabelUi { sr, show_pos: !interacting, area, avoid, lead }
-        });
-        // The label's menu (Trim to content) hangs off it, part of the
-        // toolbar's popover.
-        self.label_at = label.as_ref().map(|l| {
+        let label = self.sel.filter(|_| !draw_only).and_then(|sr| {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
-            chrome::size_label_rect(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead))
+            let at = toolbar::label_keep_off(self.toolbar.as_ref(), sr);
+            let mut r = chrome::size_label_rect(&ui, sr, !interacting, area, at);
+            let overlaps = |b| crate::objects::numbered::overlap(r, b) > 0.;
+            if let Some(t) = &self.toolbar && t.rail().is_some() && t.surfaces().any(overlaps) {
+                let mut avoid: Vec<_> = t.surfaces().collect();
+                avoid.extend(display);
+                r = super::compact::clear_slot(r, area, &avoid, 6. * s)?;
+            } else if compact && display.is_some_and(overlaps) {
+                return None;
+            }
+            Some(LabelUi { sr, show_pos: !interacting, r })
         });
-        if compact && let Some(l) = self.label_at && let Some(sr) = display
-            && crate::objects::numbered::overlap(l, sr) > 0.0 {
-            self.label_at = None;
-            label = None;
-        }
+        self.label_at = label.as_ref().map(|l| l.r);
         // A menu that cannot open (video mode, another popover) is not
         // left open to swallow the next press.
         if self.size_menu {
@@ -890,7 +885,7 @@ impl Edit {
         });
         let label_r: Vec<FRect> = {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
-            label.iter().map(|l| chrome::size_label_bounds(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead)))
+            label.iter().map(|l| chrome::surface_bounds(&ui, l.r))
                 .chain(hint.iter().map(|h| chrome::hint_bounds(&ui, h.area, &h.parts))).collect()
         };
         let mouse_win = Pt::new(mouse.0 as f32, mouse.1 as f32);
@@ -1033,7 +1028,7 @@ impl Edit {
             El::Label => sc
                 .label
                 .as_ref()
-                .map_or(Vec::new(), |l| one(chrome::size_label_bounds(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead)))),
+                .map_or(Vec::new(), |l| one(chrome::surface_bounds(&ui, l.r))),
             El::Text => sc.text.as_ref().map_or(Vec::new(), |t| {
                 let lw = sc.s.round().max(1.0);
                 let m = lw / 2.0 + 2.0;
@@ -1189,7 +1184,7 @@ impl Edit {
             && hits(El::Label)
         {
             let _p = crate::perf::span(crate::perf::K::Label);
-            chrome::size_label(&mut f, &ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead), 1.0);
+            chrome::size_label(&mut f, &ui, l.sr, l.show_pos, l.r);
         }
         if let Some(t) = &sc.text
             && hits(El::Text)

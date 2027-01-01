@@ -2329,19 +2329,13 @@ mod tests {
     #[test]
     fn frame_colours_are_colorrefs_of_the_design_tokens() {
         assert_eq!(colorref([0x1B, 0x1C, 0x20]), 0x0020_1C1B);
-        let dark = crate::ui::paint::WTok::of(&crate::theme::DARK).frame();
-        assert!(dark.dark);
-        assert_eq!(dark.caption, [0x14, 0x14, 0x14], "the window surface (--win)");
-        // Board 12: BORDER_COLOR = the caption (the 1 px frame vanishes),
-        // TEXT_COLOR = --tx.
-        assert_eq!(dark.border, dark.caption);
-        assert_eq!(dark.text, [0xF2, 0xF2, 0xF2]);
-        assert_eq!(colorref(dark.text), 0x00F2_F2F2);
-        let light = crate::ui::paint::WTok::of(&crate::theme::LIGHT).frame();
-        assert!(!light.dark);
-        assert_eq!(light.caption, [0xFA, 0xFA, 0xFC]);
-        assert_eq!(light.border, light.caption);
-        assert_eq!(light.text, [0x15, 0x17, 0x1E]);
+        for th in [crate::theme::DARK, crate::theme::LIGHT] {
+            let frame = crate::ui::paint::WTok::of(&th).frame();
+            assert_eq!(frame.dark, th.dark);
+            assert_eq!(frame.caption, [th.surface.r, th.surface.g, th.surface.b]);
+            assert_eq!(frame.border, frame.caption);
+            assert_eq!(frame.text, [th.text.r, th.text.g, th.text.b]);
+        }
     }
 
     /// oleacc's STATE_SYSTEM_INVISIBLE (a title bar button not shown).

@@ -488,8 +488,8 @@ mod mac {
         fn CGGetDisplaysWithPoint(p: CGPoint, max: u32, ids: *mut u32, count: *mut u32) -> i32;
     }
 
-    /// Captures and recording retries only check permission. Only a deliberate
-    /// click on the menu-bar permission item may bring up a system prompt.
+    /// Checking access never prompts. The first interactive capture in the
+    /// menu bar app and its permission menu item can request access.
     pub fn screen_allowed() -> bool {
         unsafe { CGPreflightScreenCaptureAccess() }
     }
