@@ -895,7 +895,7 @@ fn primary_button_is_accent_filled() {
         ui.place(r(20.0, 80.0, 100.0, 32.0)).button("s", "Go", false);
     });
     let p = h.img.get_pixel(24, 36);
-    assert_eq!([p[0], p[1], p[2]], [0xDA, 0xDA, 0xDA]);
+    assert_eq!([p[0], p[1], p[2]], [DARK.accent.r, DARK.accent.g, DARK.accent.b]);
     let s = h.img.get_pixel(24, 96);
     assert!(s[2] < 60, "secondary is a faint tint: {s:?}");
 }
@@ -1185,9 +1185,9 @@ fn paragraph_wraps_to_the_width_and_height() {
 #[test]
 fn title_bar_colours_follow_the_theme() {
     let d = crate::ui::paint::WTok::of(&DARK).frame();
-    assert_eq!(d, crate::wind::FrameColors { dark: true, caption: [0x14, 0x14, 0x14], text: [0xF2, 0xF2, 0xF2], border: [0x14, 0x14, 0x14] });
+    assert_eq!(d, crate::wind::FrameColors { dark: true, caption: [0x20, 0x21, 0x2B], text: [0xFB, 0xFB, 0xFF], border: [0x20, 0x21, 0x2B] });
     let l = crate::ui::paint::WTok::of(&LIGHT).frame();
-    assert_eq!(l, crate::wind::FrameColors { dark: false, caption: [0xFA, 0xFA, 0xFC], text: [0x15, 0x17, 0x1E], border: [0xFA, 0xFA, 0xFC] });
+    assert_eq!(l, crate::wind::FrameColors { dark: false, caption: [0xF8, 0xF9, 0xFD], text: [0x16, 0x1D, 0x29], border: [0xF8, 0xF9, 0xFD] });
     // A light desktop does not turn a dark Clipit's bar light.
     let cfg = crate::config::Config { theme: "dark".into(), ..crate::config::Config::default() };
     assert!(crate::ui::paint::WTok::of(&crate::theme::resolve_with(&cfg, || Some(false))).frame().dark);

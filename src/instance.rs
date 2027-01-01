@@ -101,6 +101,9 @@ pub fn signal_capture(slot: usize) -> bool {
     imp::signal_capture(slot)
 }
 
+#[cfg(target_os = "macos")]
+pub use imp::{settings_slot, signal_reload};
+
 /// Held for the daemon's lifetime.
 pub struct Guard(imp::Inner);
 
@@ -460,6 +463,20 @@ mod imp {
 
     impl Inner {
         pub fn listen(&self, tx: Sender<HotEvent>) {
+            self.listen_with(move |message| {
+                match message {
+                    "capture" => return tx.send(HotEvent::Relaunch).is_ok(),
+                    "settings" => crate::settings_ui::show(),
+                    "launcher" => crate::launcher::show(),
+                    #[cfg(target_os = "macos")]
+                    "reload" => return tx.send(HotEvent::ReloadConfig).is_ok(),
+                    _ => {}
+                }
+                true
+            });
+        }
+
+        fn listen_with(&self, handle: impl Fn(&str) -> bool + Send + 'static) {
             let Ok(listener) = self.listener.try_clone() else { return };
             std::thread::spawn(move || {
                 for conn in listener.incoming() {
@@ -476,13 +493,7 @@ mod imp {
                     if BufReader::new(conn).read_line(&mut line).is_err() {
                         continue;
                     }
-                    match line.trim() {
-                        // Sent by a second launch only.
-                        "capture" if tx.send(HotEvent::Relaunch).is_err() => break,
-                        "settings" => crate::settings_ui::show(),
-                        "launcher" => crate::launcher::show(),
-                        _ => {}
-                    }
+                    if !handle(line.trim()) { break; }
                 }
             });
         }
@@ -534,6 +545,24 @@ mod imp {
 
     fn send_line(path: &Path, line: &[u8]) -> bool {
         UnixStream::connect(path).and_then(|mut s| s.write_all(line)).is_ok()
+    }
+
+    // Settings uses its own main thread on macOS. A second request raises
+    // that window, without sending a capture request to the daemon.
+    #[cfg(target_os = "macos")]
+    pub fn settings_slot(raise: impl Fn() -> bool + Send + 'static) -> Option<Instance> {
+        let slot = acquire_at(&default_path().with_extension("prefs"))?;
+        match &slot {
+            Instance::Primary(g) => g.0.listen_with(move |_| raise()),
+            Instance::Signalled => return None,
+            Instance::Solo(_) => {}
+        }
+        Some(slot)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn signal_reload() {
+        send_line(&default_path(), b"reload\n");
     }
 
     pub fn signal_settings() -> bool {

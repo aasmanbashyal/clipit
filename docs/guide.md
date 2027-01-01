@@ -23,6 +23,10 @@ remapped (see [configuration.md](configuration.md#remapping-editor-shortcuts)).
 
 ## Selecting
 
+The first hint appears near the top of the current display. It shows the
+action to take and your shortcuts for copying, saving and canceling. Move
+the pointer or press a key to dismiss it. It also fades after three seconds.
+
 Drag to select a region. Before anything is selected, the window under the
 pointer is outlined (the rest of the screen stays dimmed) with its size,
 e.g. `1280 × 720`; a click (less than 4 px of movement) selects exactly
@@ -142,7 +146,14 @@ another's window, nor on macOS yet.
 
 ![Light appearance of the annotation toolbar](screenshots/overlay-light.png)
 
-The tools: select (<kbd>V</kbd>), pencil (<kbd>P</kbd>), line
+The toolbar opens to the right of the selection. If that edge is too
+close to the screen boundary, Clipit uses the left side or a horizontal
+toolbar. A solid blue fill marks the active tool with the default theme.
+Choose **…** for additional tools, including the ruler and text recognition.
+**Pin**, **Save**, **Copy** and **×** stay together below the capture when
+there’s room. The controls never appear in the exported image.
+
+Use select (<kbd>V</kbd>), pencil (<kbd>P</kbd>), line
 (<kbd>L</kbd>), arrow (<kbd>A</kbd>), rectangle (<kbd>R</kbd>), ellipse
 (<kbd>E</kbd>), marker (<kbd>M</kbd>), text (<kbd>T</kbd>), callout
 (<kbd>K</kbd>), numbered tags (<kbd>N</kbd>), pixelate (<kbd>X</kbd>), blur
@@ -155,8 +166,9 @@ around the part you want to highlight. The step number attaches above the
 top-right corner. Near the top of a capture it moves inside the box or
 below a short box. The number moves, resizes and undoes with its box.
 New numbers default to 32 display points (64 pixels on a 2× Retina screen)
-and widen for extra digits. Small captures cap the default size. Change
-**Badge** to choose a fixed size in image pixels.
+and widen for extra digits. Small captures cap the default size. Click
+the sliders next to **Next** and change **Badge** to choose a fixed size
+in image pixels.
 
 With **Number** (<kbd>N</kbd>), click to place a standalone step. Hold
 <kbd>Ctrl</kbd> and drag from the number to add a pointer. Both tools
@@ -195,8 +207,7 @@ size apply to the selection too. Every edit is one undo step.
   strength. It shares a toolbar button with **invert**: a click picks blur,
   holding the button down opens a menu with both.
 
-**The ruler** (<kbd>U</kbd>; a key only, like invert: the toolbar keeps
-its width) measures what is on screen: drag a line and its label shows the
+**The ruler** (<kbd>U</kbd>) measures what is on screen. Drag a line to see its
 length in px (and in logical px when the display is scaled, e.g. `400 px
 (200 logical)` at 200 %), Δx, Δy and the angle (counterclockwise from the
 right). <kbd>Shift</kbd> snaps the angle to 15° steps; with <kbd>Ctrl</kbd>
@@ -494,7 +505,7 @@ guess.
 
 ## Copy text (OCR)
 
-**Copy text** (the toolbar's T-in-a-frame button, <kbd>O</kbd> or
+**Copy text** (the T-in-a-frame icon under **…**, <kbd>O</kbd> or
 <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>C</kbd> in the overlay and the Edit
 window) recognizes the text in the selection and opens **Text mode**: the
 words it found are tinted over the picture (the rest dimmed a little), the
@@ -853,10 +864,10 @@ set up above.
 
 ## Settings
 
-Open **Settings…** from the tray menu or run `clipit settings`. On
-Windows and Linux, the gear immediately after **Pin to screen** on the
-capture toolbar also opens Settings. Closing Settings restores your
-selection and annotations. Changes apply to the next capture.
+Open **Settings…** from the menu bar or tray, or run `clipit settings`.
+On Windows and Linux you can also choose the gear in **…** or on the
+horizontal toolbar. Closing Settings restores your selection and
+annotations. Changes apply to the next capture.
 
 - **General** includes the theme (System, Dark, Light), accent color,
   *Launch at login*, *Show icon in tray* and *Download language and blur
@@ -902,8 +913,9 @@ Every section fits the window; nothing scrolls.
 **Cancel** (or <kbd>Esc</kbd>) discards. The running daemon picks the new
 settings up at once. On Linux, *Browse…* needs `zenity` or `kdialog`, and
 pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
-`xsel`. On macOS the window is not available yet; `clipit settings` opens
-`config.toml` in your editor instead.
+`xsel`. Use **Open config file** to edit `config.toml` directly.
+On macOS the Settings window runs separately so capture shortcuts keep
+working while it is open.
 
 ## Platform notes
 
@@ -950,4 +962,6 @@ pasting into the text fields needs `wl-paste` (Wayland), `xclip` or
   bar icon and enable Clipit in System Settings › Privacy & Security.
   A locally signed rebuild may need approval again. macOS asks for
   microphone and camera access the first time a recording uses them.
-  The launcher, Settings, History and Edit windows are not available yet.
+  Clipit uses solid controls if **Reduce transparency** or **Increase
+  contrast** is enabled in Accessibility › Display. The launcher, History
+  and Edit windows are unavailable on macOS.

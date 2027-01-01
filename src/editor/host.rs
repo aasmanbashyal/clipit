@@ -528,10 +528,10 @@ impl Canvas {
         }
         // An open popover or picker closes on a press outside it.
         if !self.on_canvas(p) {
-            if self.e.palette_open || self.e.save_menu || self.e.slot_menu || self.e.pick.is_some() {
+            if self.e.palette_open || self.e.save_menu || self.e.tool_menu.is_some() || self.e.pick.is_some() {
                 self.e.palette_open = false;
                 self.e.save_menu = false;
-                self.e.slot_menu = false;
+                self.e.tool_menu = None;
                 self.e.close_picker(true);
                 return true;
             }
@@ -542,7 +542,7 @@ impl Canvas {
             return true;
         }
         self.e.save_menu = false;
-        self.e.slot_menu = false;
+        self.e.tool_menu = None;
         self.e.canvas_press(self.view.to_img(p));
         self.after_input();
         true
@@ -764,13 +764,13 @@ impl Canvas {
             fills: tools::has_fill(cur),
             pick: pv.as_ref(),
             save_menu: e.save_menu.then_some(save_keys.as_slice()),
-            slot_menu: e.slot_menu.then_some(&slot_keys),
+            slot_menu: e.tool_menu.is_some().then_some(&slot_keys),
             copy_menu: None,
             freeform: None,
         };
         e.toolbar = Some(toolbar::layout_docked(&inp, self.bar));
         e.mo.bar.snap(1.0);
-        if e.palette_open || e.pick.is_some() || e.save_menu || e.slot_menu {
+        if e.palette_open || e.pick.is_some() || e.save_menu || e.tool_menu.is_some() {
             e.mo.pop.set(1.0, 100, now);
         } else {
             e.mo.pop.snap(0.0);
@@ -1155,7 +1155,7 @@ impl Canvas {
             && let toolbar::Kind::Btn(act) = it.kind
         {
             let (label, keys) = chrome::act_tip(act, &e.keys);
-            let at = chrome::TipAt { anchor: it.r, area: a, below: false };
+            let at = chrome::TipAt { beside: false, anchor: it.r, area: a, below: false };
             chrome::tooltip(f, &ui, at, label, &keys, anim::ease_out(shown_ms / 80.0));
         }
     }
@@ -1193,7 +1193,7 @@ impl Canvas {
         {
             let (label, keys) = chrome::act_tip(toolbar::slot_act(act, e.tool), &e.keys);
             let in_pop = tb.pop.is_some_and(|p| toolbar::hit(p, Pt::new(it.r.x + 1.0, it.r.y + 1.0)));
-            let at = chrome::TipAt { anchor: it.r, area: self.win, below: !in_pop };
+            let at = chrome::TipAt { beside: false, anchor: it.r, area: self.win, below: !in_pop };
             chrome::tooltip(f, &ui, at, label, &keys, anim::ease_out(shown_ms / 80.0));
         }
     }

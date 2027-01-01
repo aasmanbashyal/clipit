@@ -28,6 +28,8 @@ use std::time::{Duration, Instant};
 mod toolbar;
 mod panel;
 mod chrome;
+mod glass;
+pub(crate) use glass::Cache as GlassCache;
 mod compose;
 mod compact;
 mod steps;
@@ -2267,14 +2269,17 @@ fn cancel_key(edit: &mut Edit) {
         edit.interact = Interact::None;
         return;
     }
-    if edit.save_menu || edit.slot_menu || edit.size_menu {
+    if edit.save_menu || edit.tool_menu.is_some() || edit.size_menu {
         edit.save_menu = false;
-        edit.slot_menu = false;
+        edit.tool_menu = None;
         edit.size_menu = false;
         return;
     }
     if edit.obj.cedit.is_some() {
         edit.finish_callout_edit();
+        return;
+    }
+    if edit.obj.sel.is_empty() && !edit.palette_open && std::mem::take(&mut edit.steps.details) {
         return;
     }
     if !edit.obj.sel.is_empty() {
@@ -2912,6 +2917,7 @@ struct Edit {
     shot: Shot,
     /// The capture (moved out of `shot.image`, which stays empty).
     base: PixBuf,
+    glass: Option<GlassCache>,
     /// `base` with the committed objects baked in; `None` while there are
     /// none (identical to `base`, so no second full-size buffer). Read it
     /// through `composed()`.
@@ -2977,7 +2983,7 @@ struct Edit {
     save_menu: bool,
     /// The Blur / Invert button's menu is open; the button held since
     /// (a long press opens it, a click picks Blur).
-    slot_menu: bool,
+    tool_menu: Option<toolbar::ToolMenu>,
     /// The selection's size label menu is open (Trim to content).
     size_menu: bool,
     /// Where the size label was drawn last (a press there opens its menu).
@@ -3052,6 +3058,7 @@ impl Edit {
             steps: steps::Steps::from_cfg(&cfg),
             shot,
             base,
+            glass: glass::enabled().then(GlassCache::default),
             composed: None,
             frame: PixBuf::default(),
             scene: None,
@@ -3085,7 +3092,7 @@ impl Edit {
             toolbar: None,
             palette_open: false,
             save_menu: false,
-            slot_menu: false,
+            tool_menu: None,
             size_menu: false,
             label_at: None,
             slot_hold: None,

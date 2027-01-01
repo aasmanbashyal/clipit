@@ -1002,7 +1002,7 @@ impl Edit {
             self.snip.copy_menu = true;
             self.palette_open = false;
             self.save_menu = false;
-            self.slot_menu = false;
+            self.tool_menu = None;
         }
     }
 

@@ -823,9 +823,8 @@ fn run() -> Result<()> {
             Ok(())
         }
         Cmd::Settings => {
-            // A running daemon opens it (and reloads after a save);
-            // otherwise the window runs here.
-            if !instance::signal_settings() {
+            // AppKit needs this process's main thread for a separate window.
+            if cfg!(target_os = "macos") || !instance::signal_settings() {
                 settings_ui::run_here();
             }
             Ok(())

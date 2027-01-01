@@ -190,15 +190,17 @@ fn next_event(app: *mut c_void, first: &mut bool, deadline: Option<Instant>) -> 
 /// Shift 1<<17, Control 1<<18, Option 1<<19, Command 1<<20). `Mods` has no
 /// meta field, so Command is folded into `ctrl`.
 pub fn current_mods() -> Mods {
-    unsafe {
-        let f = CGEventSourceFlagsState(1); // kCGEventSourceStateCombinedSessionState
-        Mods {
-            shift: f & (1 << 17) != 0,
-            // ⌘ (bit 20) works like Ctrl so ⌘Z/⌘C/⌘S/⌘U match native apps.
-            ctrl: f & (1 << 18) != 0 || f & (1 << 20) != 0,
-            alt: f & (1 << 19) != 0,
-        }
-    }
+    mods_of(unsafe { CGEventSourceFlagsState(1) })
+}
+
+thread_local! {
+    static KEY_FLAGS: Cell<u64> = const { Cell::new(0) };
+}
+
+pub(super) fn global_ctrl_meta(ctrl: bool) -> (bool, bool) {
+    let flags = KEY_FLAGS.get();
+    let cmd = flags & (1 << 20) != 0;
+    (if cmd { flags & (1 << 18) != 0 } else { ctrl }, cmd)
 }
 
 // --- process-wide state ---------------------------------------------------
@@ -634,9 +636,19 @@ fn with_slot(hwnd: Hwnd, f: impl FnOnce(&mut WinSlot)) -> bool {
 #[cfg_attr(not(test), allow(unused_imports))]
 pub use window::{resize, run_window, scale};
 
-/// The decorated window proper (no caller outside tests until the update
-/// dialog / Settings land, hence the dead-code allowance). Compile-checked
-/// only so far: it has not been run on a Mac yet.
+/// Raise only the current thread's live Settings window.
+pub fn raise(hwnd: Hwnd) {
+    if with_slot(hwnd, |_| {}) {
+        unsafe {
+            let app: *mut c_void = msg0(objc_cls(c"NSApplication"), objc_sel(c"sharedApplication"));
+            let win = hwnd.0 as *mut c_void;
+            let _: () = msg1(app, objc_sel(c"activateIgnoringOtherApps:"), 1i64);
+            let _: () = msg1(win, objc_sel(c"makeKeyAndOrderFront:"), core::ptr::null_mut::<c_void>());
+        }
+    }
+}
+
+/// Titled AppKit windows run on the main thread.
 mod window {
     #![cfg_attr(not(test), allow(dead_code))]
     use super::*;
@@ -1199,14 +1211,17 @@ fn dispatch_key(ev: *mut c_void, driver: &mut dyn Driver, ty: u64) -> bool {
         let mods = mods_of(flags);
         let vk = vk_of_kvk(code);
         if vk != 0 {
+            let old = KEY_FLAGS.replace(flags);
             driver.on_event(Ev::Key {
                 vk,
                 up: ty == KEY_UP,
                 repeat,
                 mods,
             });
+            KEY_FLAGS.set(old);
         }
-        if ty == KEY_UP {
+        // A Command shortcut must not type its letter into a text field.
+        if ty == KEY_UP || flags & (1 << 20) != 0 {
             return true;
         }
         // One Char per UTF-16 unit of `characters` (Win32 WM_CHAR parity);
@@ -1787,6 +1802,19 @@ mod overlay_tests {
     fn bounds(v: Viewport, origin: (i32, i32), main_height: f64) -> (f64, f64, f64, f64) {
         let r = v.frame(origin, main_height);
         (r.origin.x, r.origin.y, r.size.width, r.size.height)
+    }
+
+    #[test]
+    fn settings_records_command_separately_from_control() {
+        for (flags, expected) in [(1 << 20, "Shift+Meta+X"), (1 << 18, "Ctrl+Shift+X"),
+            ((1 << 18) | (1 << 20), "Ctrl+Shift+Meta+X")] {
+            let flags = flags | (1 << 17);
+            KEY_FLAGS.set(flags);
+            let chord = |global| crate::keymap::Chord::recorded(0x58, mods_of(flags), global).display();
+            assert_eq!(chord(true), expected);
+            assert_eq!(chord(false), "Ctrl+Shift+X");
+        }
+        KEY_FLAGS.set(0);
     }
 
     #[test]

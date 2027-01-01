@@ -43,6 +43,24 @@ pub(super) fn drag(a: &mut App, from: (i32, i32), to: (i32, i32)) {
     up(a, to.0, to.1);
 }
 
+/// Locate a visible control in the capture toolbar or its context strip.
+fn control_rect(a: &mut App, action: Act) -> Option<FRect> {
+    let mouse = a.mouse;
+    let e = ed(a);
+    e.prepare(None, mouse, Instant::now());
+    let t = e.toolbar.as_ref()?;
+    let target = toolbar::Kind::Btn(action);
+    t.items.iter().find(|b| b.kind == target).map(|b| b.r).or_else(|| {
+        let item = e.obj.mini.as_ref()?.items.iter().find(|b| b.kind == target)?;
+        Some(e.view().rect(item.r))
+    })
+}
+
+fn tap_action(a: &mut App, action: Act) {
+    let r = control_rect(a, action).unwrap_or_else(|| panic!("missing {action:?}"));
+    click(a, (r.x + r.w / 2.) as i32, (r.y + r.h / 2.) as i32);
+}
+
 pub(super) fn click(a: &mut App, x: i32, y: i32) {
     down(a, x, y);
     up(a, x, y);
@@ -1542,3 +1560,38 @@ fn bench_present_prep(fb: &mut PixBuf) {
 
 #[cfg(windows)]
 mod gdi_path;
+
+/// Isolate steady-state hover and tool changes from screen acquisition.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "benchmark; run in release"]
+fn perf_mac_rail_bench() {
+    let (w, h) = (3840, 2160);
+    let shot = Shot { origin: (0, 0), size: (w, h), scale: 2.,
+        image: PixBuf::from_pixel(w, h, [57, 136, 174, 255]), monitors: vec![(0, 0, w, h)] };
+    let mut a = preview_app_with(theme::DARK, Some(FRect { x: 500., y: 300., w: 2016., h: 1180. }), shot);
+    edit_of(&mut a).assist.dismiss_hint(Instant::now());
+    settled(&mut a);
+    let points = [Tool::NumberedRect, Tool::Arrow, Tool::Path].map(|tool| {
+        let r = control_rect(&mut a, Act::Tool(tool)).unwrap();
+        ((r.x + r.w / 2.) as i32, (r.y + r.h / 2.) as i32)
+    });
+    wind::with_test_display((w, h), || {
+        a.paint_overlay();
+        for action in ["hover", "switch"] {
+            let mut times = Vec::new();
+            for i in 0..126 {
+                let _pool = crate::macos_objc::Pool::new();
+                let (x, y) = points[i % points.len()];
+                let start = Instant::now();
+                a.on_event(Ev::Move { x, y });
+                if action == "switch" { click(&mut a, x, y); }
+                snap_all(&mut a);
+                a.paint_overlay();
+                if i >= 6 { times.push(start.elapsed()); }
+            }
+            times.sort_unstable();
+            println!("BENCH 4K {action} median {:?}, p90 {:?}", times[60], times[108]);
+        }
+    });
+}

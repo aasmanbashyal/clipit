@@ -637,8 +637,7 @@ impl Ui<'_> {
                 *chord = None;
                 recording = false;
             } else if hotkey::key_name(vk).is_some() {
-                let meta = self.allow_meta && crate::wind::meta_down();
-                *chord = Some(Chord { vk, ctrl: m.ctrl, shift: m.shift, alt: m.alt, meta });
+                *chord = Some(Chord::recorded(vk, m, self.allow_meta));
                 recording = false;
             }
         }

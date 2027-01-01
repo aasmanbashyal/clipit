@@ -36,6 +36,9 @@ pub struct Theme {
     pub text: C4,
     pub text_muted: C4,
     pub accent: C4,
+    /// Solid selected control and its contrasting glyph.
+    pub selected: C4,
+    pub selected_ink: C4,
     pub accent_bg: C4,
     pub accent_bg_hover: C4,
     pub accent_ring: C4,
@@ -58,21 +61,23 @@ pub struct Theme {
 
 pub const DARK: Theme = Theme {
     dark: true,
-    surface: rgba(0x141414, 986),
+    surface: rgba(0x20212B, 990),
     border: rgba(0xFFFFFF, 90),
     separator: rgba(0xFFFFFF, 100),
-    icon: rgb(0xB6B6B6),
-    icon_hover: rgb(0xF2F2F2),
+    icon: rgb(0xE1E3ED),
+    icon_hover: rgb(0xFBFBFF),
     bg_hover: rgba(0xFFFFFF, 60),
     bg_pressed: rgba(0xFFFFFF, 110),
     field_bg: rgba(0x000000, 220),
-    text: rgb(0xF2F2F2),
-    text_muted: rgb(0xA5A5A5),
-    accent: rgb(0xDADADA),
-    accent_bg: rgba(0xDADADA, 180),
-    accent_bg_hover: rgba(0xDADADA, 240),
-    accent_ring: rgba(0xDADADA, 300),
-    accent_fg: rgb(0xFAFAFA),
+    text: rgb(0xFBFBFF),
+    text_muted: rgb(0xB8BBCE),
+    accent: rgb(0x63ADFF),
+    selected: rgb(0x0868DA),
+    selected_ink: rgb(0xFFFFFF),
+    accent_bg: rgba(0x63ADFF, 180),
+    accent_bg_hover: rgba(0x63ADFF, 240),
+    accent_ring: rgba(0x63ADFF, 300),
+    accent_fg: rgb(0xB6DDFF),
     tooltip_bg: rgba(0x090909, 970),
     tooltip_text: rgb(0xF7F7F7),
     key_bg: rgba(0xFFFFFF, 140),
@@ -96,21 +101,23 @@ pub const DARK: Theme = Theme {
 
 pub const LIGHT: Theme = Theme {
     dark: false,
-    surface: rgba(0xFAFAFC, 970),
+    surface: rgba(0xF8F9FD, 996),
     border: rgba(0x000000, 80),
     separator: rgba(0x000000, 100),
-    icon: rgb(0x5F6473),
-    icon_hover: rgb(0x15171E),
+    icon: rgb(0x252C3A),
+    icon_hover: rgb(0x161D29),
     bg_hover: rgba(0x000000, 60),
     bg_pressed: rgba(0x000000, 100),
     field_bg: rgb(0xFFFFFF),
-    text: rgb(0x15171E),
-    text_muted: rgb(0x737889),
-    accent: rgb(0x5B63F5),
-    accent_bg: rgba(0x5B63F5, 120),
-    accent_bg_hover: rgba(0x5B63F5, 180),
-    accent_ring: rgba(0x5B63F5, 320),
-    accent_fg: rgb(0x4047D6),
+    text: rgb(0x161D29),
+    text_muted: rgb(0x595F72),
+    accent: rgb(0x0663CB),
+    selected: rgb(0x0868DA),
+    selected_ink: rgb(0xFFFFFF),
+    accent_bg: rgba(0x0663CB, 120),
+    accent_bg_hover: rgba(0x0663CB, 180),
+    accent_ring: rgba(0x0663CB, 320),
+    accent_fg: rgb(0x054B9D),
     tooltip_bg: rgba(0x16171C, 970),
     tooltip_text: rgb(0xF2F3F6),
     key_bg: rgba(0xFFFFFF, 140),
@@ -142,6 +149,8 @@ impl Theme {
             ..c
         };
         self.accent = c;
+        self.selected = c;
+        self.selected_ink = if crate::objects::luminance(c) <= 0.179 { rgb(0xFFFFFF) } else { rgb(0) };
         self.accent_bg = tint(bg);
         self.accent_bg_hover = tint(hover);
         self.accent_ring = tint(ring);
@@ -307,14 +316,20 @@ mod tests {
     }
 
     #[test]
-    fn dark_defaults_are_neutral_and_light_keeps_its_accent() {
-        let th = resolve_with(&cfg("dark", ""), || None);
-        for c in [th.surface, th.icon, th.icon_hover, th.text, th.text_muted, th.accent, th.accent_bg,
-                  th.accent_fg, th.accent_ring, th.tooltip_bg, th.tooltip_text, th.key_text] {
-            assert_eq!((c.r, c.b), (c.g, c.g), "{c:?}");
+    fn light_and_dark_controls_have_contrasting_ink() {
+        for (name, accent) in [("dark", 0x63ADFF), ("light", 0x0663CB)] {
+            let th = resolve_with(&cfg(name, ""), || None);
+            assert_eq!(th.accent, rgb(accent));
+            let contrast = |a: C4, b: C4| {
+                let (l, r) = (crate::objects::luminance(a), crate::objects::luminance(b));
+                (l.max(r) + 0.05) / (l.min(r) + 0.05)
+            };
+            for ink in [th.text, th.text_muted, th.icon, th.accent_fg] {
+                assert!(contrast(ink, th.surface) >= 4.5, "{name} {ink:?}");
+            }
+            assert!(contrast(th.selected, th.selected_ink) >= 4.5);
+            assert!(contrast(th.accent, crate::objects::counter_ink(th.accent)) >= 4.5);
         }
-        assert!(th.surface.r <= 20 && th.text_muted.r >= 155);
-        assert_eq!(resolve_with(&cfg("light", ""), || None).accent, C4::rgb(0x5B, 0x63, 0xF5));
     }
 
     #[test]

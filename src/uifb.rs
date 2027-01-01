@@ -56,6 +56,8 @@ pub struct Fb<'a> {
     /// pre-flipped within their own boxes (they read normally after the
     /// flip, while their places mirror).
     pub mirror: bool,
+    /// Immutable source for frosted panels, independent of this damage tile.
+    pub backdrop: Option<(&'a crate::pixbuf::PixBuf, &'a crate::editor::GlassCache)>,
 }
 
 impl<'a> Fb<'a> {
@@ -73,6 +75,7 @@ impl<'a> Fb<'a> {
             oy,
             order,
             mirror: false,
+            backdrop: None,
         }
     }
 
@@ -350,6 +353,39 @@ impl<'a> Fb<'a> {
             col.a = ((c.a as f32 * cov) as u32).min(255) as u8;
             self.blend_px(sx, sy, col);
         })
+    }
+
+    /// A soft drop shadow. Sweep just the exposed perimeter instead of
+    /// filling the entire panel repeatedly. Straight runs share a coverage.
+    pub fn panel_shadow(&mut self, r: FRect, radius: f32, s: f32, layers: &[usize], ink: C4) {
+        let Some(&last) = layers.last() else { return };
+        let blur = ((last as f32 * 2. + 3.) * s).max(1.);
+        let radius = radius.min(r.w.min(r.h) * 0.5).max(0.);
+        let (left, right) = (r.x + radius, r.x1() - radius);
+        let (top, bottom) = (r.y + radius, r.y1() - radius);
+        let (x0, y0, x1, y1) = self.bounds();
+        let start = ((r.x - blur).floor() as i32).max(x0);
+        let end = ((r.x1() + blur).ceil() as i32).min(x1);
+        if start >= end { return; }
+        let l = (left.round() as i32).clamp(start, end);
+        let h = (right.round() as i32).clamp(l, end);
+        let tint = |d: f32| ink.fade((1. - d.max(0.) / blur).max(0.).powi(2));
+        let dy = blur * 0.36;
+        for y in ((r.y + dy - blur).floor() as i32).max(y0)..((r.y1() + dy + blur).ceil() as i32).min(y1) {
+            let py = y as f32 + 0.5;
+            let v = (top - py + dy).max(py - dy - bottom).max(0.);
+            if py < r.y || py >= r.y1() {
+                self.blend_span(y, l, h, tint(v - radius));
+            }
+            for x in (start..l).chain(h..end) {
+                let px = x as f32 + 0.5;
+                let u = (left - px).max(px - right);
+                let dist = if v > 0. { (u * u + v * v).sqrt() } else { u };
+                if dist + dy + 1. >= radius {
+                    self.blend_px(x, y, tint(dist - radius));
+                }
+            }
+        }
     }
 
     /// Anti-aliased filled circle.

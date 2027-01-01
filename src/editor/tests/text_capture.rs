@@ -11,11 +11,6 @@ fn app(sel: Option<FRect>) -> App {
     a
 }
 
-fn click(a: &mut App, x: i32, y: i32) {
-    a.on_event(Ev::Down { x, y });
-    a.on_event(Ev::Up { x, y });
-}
-
 fn texts(notes: &[crate::notice::Note]) -> Vec<&str> {
     notes.iter().map(|n| n.text.as_str()).collect()
 }
@@ -81,10 +76,8 @@ fn copy_text_button_says_why_it_failed() {
     let (_, copied, shown) = daemon_ocr(
         |_| Err(crate::ocr::OcrError::NoTesseract),
         |a| {
-            let _ = a.frame(); // lays the toolbar out
-            let tb = edit_of(a).toolbar.as_ref().expect("toolbar");
-            let b = tb.items.iter().find(|i| i.kind == toolbar::Kind::Btn(Act::CopyText)).expect("Copy text button").r;
-            click(a, (b.x + b.w / 2.0) as i32, (b.y + b.h / 2.0) as i32);
+            tap_action(a, Act::More);
+            tap_action(a, Act::CopyText);
         },
     );
     assert!(copied.is_empty());

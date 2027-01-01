@@ -56,11 +56,12 @@ pub(crate) fn ring(f: &mut Fb, ui: &Ui, r: FRect, radius: f32, c: C4) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn panel(f: &mut Fb, ui: &Ui, r: FRect, radius: f32, layers: &[usize], bg: C4, border: C4, k: f32) {
     let r = round(r);
-    let rad = ui.px(radius);
-    for &i in layers.iter().rev() {
-        let (dy, sp) = (ui.px(SHADOW[i].0), ui.px(SHADOW[i].1));
-        let sr = FRect { x: r.x - sp, y: r.y + dy - sp, w: r.w + 2.0 * sp, h: r.h + 2.0 * sp };
-        fill(f, round(sr), rad + sp, ui.th.shadow[i].fade(k));
+    let glass = f.backdrop.is_some() && bg == ui.th.surface && radius >= 10.;
+    let rad = if glass && r.w.min(r.h) <= ui.px(54.) { r.w.min(r.h) * 0.5 } else { ui.px(radius) };
+    f.panel_shadow(r, rad, ui.s, layers, ui.th.shadow[0].fade(k));
+    if glass {
+        super::glass::draw(f, ui, r, rad, k);
+        return;
     }
     fill(f, r, rad, bg.fade(k));
     ring(f, ui, r, rad, border.fade(k));
@@ -88,6 +89,8 @@ pub(super) fn tw(ui: &Ui, size: f32, s: &str) -> f32 {
 pub fn act_icon(a: Act) -> &'static str {
     match a {
         Act::Step(_) => "numbered-rect",
+        Act::More => "more",
+        Act::Style => "set-sliders",
         Act::Tool(t) => match t {
             Tool::Path => "pencil",
             Tool::Line => "line",
@@ -209,7 +212,7 @@ pub struct BarState<'a> {
 pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
     // Video mode: the bar is the setup panel (14 px corners).
     if !tb.docked {
-        surface(f, ui, tb.bar, if tb.video { 14.0 } else { 12.0 }, &ALL_LAYERS, k);
+        surface(f, ui, tb.bar, 14.0, &ALL_LAYERS, k);
     }
     if let Some(pop) = tb.pop {
         // Opaque: the annotations under a popover never show through it.
@@ -218,7 +221,17 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
     }
     let kp = k * st.pop_k;
     let focus = st.pick.and_then(|p| p.focus);
+    let rail = tb.rail().is_some();
+    let (x0, y0, x1, y1) = f.bounds();
     for (i, it) in tb.items.iter().enumerate() {
+        // An isolated button repaint needs the rail under it, but none
+        // of the icons or text on distant controls.
+        if rail && matches!(it.kind, Kind::Btn(_) | Kind::Mode { .. } | Kind::Toggle { .. })
+            && (it.r.x1() + 2. < x0 as f32 || it.r.x - 2. > x1 as f32
+                || it.r.y1() + 2. < y0 as f32 || it.r.y - 2. > y1 as f32)
+        {
+            continue;
+        }
         let hovered = st.hover == Some(i) && !it.disabled;
         let pressed = st.pressed == Some(i) && !it.disabled;
         // Popover items fade with the popover.
@@ -268,16 +281,14 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
                 text(f, ui, 12.5, label, bx.x1() + ui.px(8.0), cy, fg.fade(kp));
             }
             Kind::Toggle { on, icon, .. } => {
+                if rail {
+                    mode_btn(f, ui, it.r, "", icon, on, hovered, k);
+                    continue;
+                }
                 let r = round(it.r);
                 panel(f, ui, r, 8.0, &ALL_LAYERS, ui.th.surface, ui.th.border, k);
-                if on {
-                    fill(f, r, ui.px(8.0), ui.th.accent_bg.fade(k));
-                    ring(f, ui, r, 8.0, ui.th.accent_ring.fade(k));
-                } else if hovered {
-                    fill(f, r, ui.px(8.0), ui.th.bg_hover.fade(k));
-                }
                 let isz = ui.px(16.0);
-                let fg = if on { ui.th.accent_fg } else if hovered { ui.th.icon_hover } else { ui.th.icon };
+                let fg = choice(f, ui, r, ui.px(8.), on, hovered, k);
                 draw_icon(f, icon, r.x + (r.w - isz) / 2.0, r.y + (r.h - isz) / 2.0, isz, fg.fade(k));
             }
             Kind::SegTrack => {
@@ -304,9 +315,9 @@ pub fn toolbar(f: &mut Fb, ui: &Ui, tb: &Toolbar, st: &BarState, k: f32) {
                 dev_box(f, ui, it.r, name, open || hovered, kp);
             }
             Kind::Meter { lit, clip } => meter(f, ui, it.r, lit, clip, kp),
-            Kind::ModeTrack => {
-                let r = round(it.r);
-                panel(f, ui, r, 9.0, &ALL_LAYERS, ui.th.surface, ui.th.border, k);
+            Kind::ModeTrack | Kind::Rail => {
+                let rad = if rail { it.r.w.min(it.r.h) / (2. * ui.s) } else { 13. };
+                surface(f, ui, round(it.r), rad, &ALL_LAYERS, k);
             }
             Kind::Mode { video, on } => {
                 let (label, icon) = if video { (tr!("tip.video"), "video") } else { (tr!("tip.screenshot"), "camera") };
@@ -630,20 +641,26 @@ pub(super) fn seg_text_size(ui: &Ui, r: FRect, label: &str, icon: &str) -> f32 {
     size
 }
 
-/// One segment of a segmented control: the accent tint when chosen; an
+/// The selection is solid. Hovering an inactive choice only tints it.
+fn choice(f: &mut Fb, ui: &Ui, r: FRect, rad: f32, on: bool, hovered: bool, k: f32) -> C4 {
+    if on {
+        fill(f, r, rad, ui.th.selected.fade(k));
+        ui.th.selected_ink
+    } else if hovered {
+        fill(f, r, rad, ui.th.bg_hover.fade(k));
+        ui.th.icon_hover
+    } else {
+        ui.th.icon
+    }
+}
+
+/// One segment of a segmented control: filled when chosen; an
 /// icon (16 px) and / or a label (12 px), centred, 6 px apart.
 #[allow(clippy::too_many_arguments)]
 fn segment(f: &mut Fb, ui: &Ui, r: FRect, label: &str, icon: &str, on: bool, hovered: bool, k: f32) {
-    let th = ui.th;
     let r = round(r);
-    let rad = ui.px(6.0);
-    if on {
-        fill(f, r, rad, th.accent_bg.fade(k));
-        ring(f, ui, r, rad, th.accent_ring.fade(k));
-    } else if hovered {
-        fill(f, r, rad, th.bg_hover.fade(k));
-    }
-    let fg = if on { th.accent_fg } else if hovered { th.icon_hover } else { th.icon };
+    let rad = if f.backdrop.is_some() { r.h / 2. } else { ui.px(6.0) };
+    let fg = choice(f, ui, r, rad, on, hovered, k);
     let size = seg_text_size(ui, r, label, icon);
     let isz = if icon.is_empty() { 0.0 } else { ui.px(16.0) };
     let gap = if icon.is_empty() || label.is_empty() { 0.0 } else { ui.px(6.0) };
@@ -724,16 +741,15 @@ fn meter(f: &mut Fb, ui: &Ui, r: FRect, lit: u8, clip: bool, k: f32) {
 /// A mode of the mode switch: icon (14 px) and label (11.5 px).
 #[allow(clippy::too_many_arguments)]
 fn mode_btn(f: &mut Fb, ui: &Ui, r: FRect, label: &str, icon: &str, on: bool, hovered: bool, k: f32) {
-    let th = ui.th;
     let r = round(r);
-    let rad = ui.px(6.0);
-    if on {
-        fill(f, r, rad, th.accent_bg.fade(k));
-        ring(f, ui, r, rad, th.accent_ring.fade(k));
-    } else if hovered {
-        fill(f, r, rad, th.bg_hover.fade(k));
+    let icon_only = r.w < ui.px(48.);
+    let rad = if icon_only || f.backdrop.is_some() { r.w.min(r.h) / 2. } else { ui.px(6.) };
+    let fg = choice(f, ui, r, rad, on, hovered, k);
+    if icon_only {
+        let size = ui.px(19.);
+        draw_icon(f, icon, r.x + (r.w - size) / 2., r.y + (r.h - size) / 2., size, fg.fade(k));
+        return;
     }
-    let fg = if on { th.accent_fg } else if hovered { th.icon_hover } else { th.icon };
     let (isz, gap) = (ui.px(14.0), ui.px(6.0));
     let x = r.x + ui.px(10.0);
     let cy = r.y + r.h / 2.0;
@@ -826,11 +842,10 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
     let danger = act == Act::Exit;
     let copy = act == Act::Copy;
     let k = if it.disabled { k * 0.34 } else { k };
-    let rad = ui.px(8.0);
-    let bg = if copy {
-        Some(if pressed { th.text_muted } else if hovered { th.icon_hover } else { th.text })
-    } else if active {
-        Some(if hovered { th.accent_bg_hover } else { th.accent_bg })
+    let rad = if f.backdrop.is_some() { r.h.min(r.w) / 2. } else { ui.px(if r.h >= ui.px(36.) { 10. } else { 8. }) };
+    let solid = copy || active;
+    let bg = if solid {
+        Some(if pressed { th.selected.fade(0.8) } else { th.selected })
     } else if pressed {
         Some(th.bg_pressed)
     } else if hovered {
@@ -841,10 +856,8 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
     if let Some(bg) = bg {
         fill(f, r, rad, bg.fade(k));
     }
-    let fg = if copy {
-        th.surface
-    } else if active {
-        th.accent_fg
+    let fg = if solid {
+        th.selected_ink
     } else if danger && hovered {
         th.danger_fg
     } else if hovered || pressed {
@@ -862,6 +875,18 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
             let icon = ui.px(14.0);
             draw_icon(f, "chevron", cx - icon / 2.0, cy - icon / 2.0, icon, fg);
         }
+        Act::Copy if r.w > ui.px(60.) => {
+            let (icon, gap) = (ui.px(19.), ui.px(7.));
+            let label = tr!("tip.copy");
+            let w = tw(ui, 14., label);
+            if w + icon + gap <= r.w - ui.px(10.) {
+                let x = cx - (icon + gap + w) / 2.;
+                draw_icon(f, "copy", x, cy - icon / 2., icon, fg);
+                text(f, ui, 14., label, x + icon + gap, cy, fg);
+            } else {
+                draw_icon(f, "copy", cx - icon / 2., cy - icon / 2., icon, fg);
+            }
+        }
         Act::Accept => {
             let (icon, gap) = (ui.px(20.0), ui.px(6.0));
             let x0 = cx - (icon + gap + tw(ui, 12.0, tr!("common.ok"))) / 2.0;
@@ -869,7 +894,7 @@ fn button(f: &mut Fb, ui: &Ui, it: &Item, act: Act, (hovered, pressed): (bool, b
             text(f, ui, 12.0, tr!("common.ok"), x0 + icon + gap, cy, fg);
         }
         _ => {
-            let icon = ui.px(if pressed { 19.2 } else { 20.0 });
+            let icon = ui.px(if pressed { 19. } else if r.h >= ui.px(36.) { 22. } else { 20. });
             draw_icon(f, act_icon(act), cx - icon / 2.0, cy - icon / 2.0, icon, fg);
         }
     }
@@ -1090,7 +1115,7 @@ pub type LabelAt = ([Option<FRect>; 2], Option<FRect>);
 /// corner handle), else right of what it ran into, else left of the
 /// switch. Never over the toolbar while any of these fits.
 fn follow_rect(ui: &Ui, sr: FRect, m: FRect, w: f32, area: FRect, avoid: &[Option<FRect>; 2]) -> FRect {
-    let h = ui.px(22.0);
+    let h = if m.h >= ui.px(40.) { m.h } else { ui.px(22.) };
     let hits = |a: &FRect, r: &FRect| r.x < a.x1() && a.x < r.x1() && r.y < a.y1() && a.y < r.y1();
     let fits = |r: &FRect| r.x >= area.x && r.x1() <= area.x1() && r.y >= area.y && r.y1() <= area.y1() && !avoid.iter().flatten().any(|a| hits(a, r));
     let y = m.y + (m.h - h) / 2.0;
@@ -1119,7 +1144,7 @@ pub fn size_label(f: &mut Fb, ui: &Ui, sr: FRect, show_pos: bool, area: FRect, a
     let (size, pos) = label_texts(sr);
     let pad = ui.px(8.0);
     let r = size_label_rect(ui, sr, show_pos, area, at);
-    surface(f, ui, r, 6.0, &SMALL_LAYERS, k);
+    surface(f, ui, r, if r.h >= ui.px(40.) { 13. } else { 6. }, &SMALL_LAYERS, k);
     let cy = r.y + r.h / 2.0;
     let x = r.x + pad + text(f, ui, 12.0, &size, r.x + pad, cy, ui.th.text.fade(k));
     if show_pos {
@@ -1151,7 +1176,7 @@ pub fn snap_label(f: &mut Fb, ui: &Ui, sr: FRect, hint: bool, area: FRect, k: f3
     let (size, _) = label_texts(sr);
     let pad = ui.px(8.0);
     let r = snap_label_rect(ui, sr, hint, area);
-    surface(f, ui, r, 6.0, &SMALL_LAYERS, k);
+    surface(f, ui, r, if r.h >= ui.px(40.) { 13. } else { 6. }, &SMALL_LAYERS, k);
     let cy = r.y + r.h / 2.0;
     let x = r.x + pad + text(f, ui, 12.0, &size, r.x + pad, cy, ui.th.text.fade(k));
     if hint {
@@ -1307,6 +1332,8 @@ pub fn act_tip(a: Act, km: &Keymap) -> (&'static str, Vec<String>) {
         Act::SaveAs => tr!("tip.save_as"),
         Act::SaveDesktop => tr!("tip.save_to_desktop"),
         Act::Step(action) => action.tip(),
+        Act::More => tr!("history.more"),
+        Act::Style => tr!("settings.section.keys_tools"),
         Act::OpenWith => tr!("tip.open_with"),
         Act::Share => tr!("tip.share"),
         Act::Pin => tr!("tip.pin_to_screen"),
@@ -1358,6 +1385,8 @@ pub struct TipAt {
     pub area: FRect,
     /// Below the anchor (else above it, below only when there is no room).
     pub below: bool,
+    /// Keep the neighbouring buttons in a vertical rail visible.
+    pub beside: bool,
 }
 
 /// Dark label + key caps, 8 above the anchor (below if no room, or when
@@ -1382,19 +1411,27 @@ pub fn tooltip(f: &mut Fb, ui: &Ui, at: TipAt, label: &str, keys: &[String], k: 
 
 /// Where `tooltip` puts its panel.
 pub(crate) fn tooltip_rect(ui: &Ui, at: TipAt, label: &str, keys: &[String]) -> FRect {
-    let TipAt { anchor, area, below } = at;
+    let TipAt { anchor, area, below, beside } = at;
     let (h, gap, kgap) = (ui.px(26.0), ui.px(8.0), ui.px(4.0));
     let keys_w: f32 = keys.iter().map(|s| key_w(ui, s)).sum::<f32>() + kgap * keys.len().saturating_sub(1) as f32;
     let mut w = ui.px(9.0) + tw(ui, 12.0, label) + ui.px(if keys.is_empty() { 9.0 } else { 6.0 });
     if !keys.is_empty() {
         w += gap + keys_w;
     }
-    let x = (anchor.x + anchor.w / 2.0 - w / 2.0).clamp(area.x, (area.x1() - w).max(area.x));
-    let mut y = anchor.y - ui.px(8.0) - h;
-    if below || y < area.y {
-        y = anchor.y1() + ui.px(8.0);
+    let cy = anchor.y + (anchor.h - h) / 2.;
+    let fit_y = |y: f32| y.clamp(area.y, (area.y1() - h).max(area.y));
+    if beside {
+        let pad = ui.px(14.);
+        for x in [anchor.x1() + pad, anchor.x - pad - w] {
+            if x >= area.x && x + w <= area.x1() {
+                return FRect { x, y: fit_y(cy), w, h };
+            }
+        }
     }
-    FRect { x, y, w, h }
+    let x = (anchor.x + (anchor.w - w) / 2.).clamp(area.x, (area.x1() - w).max(area.x));
+    let (up, down) = (anchor.y - gap - h, anchor.y1() + gap);
+    let y = if up < area.y || (below && down + h <= area.y1()) { down } else { up };
+    FRect { x, y: fit_y(y), w, h }
 }
 
 /// One piece of the overlay's hint line: words, or a key cap.
@@ -1411,49 +1448,68 @@ fn hint_part_w(ui: &Ui, p: &HintPart) -> f32 {
     }
 }
 
-/// Total width of the hint line (texts, key caps and 6 px gaps).
-fn hint_width(ui: &Ui, parts: &[HintPart]) -> f32 {
-    parts.iter().map(|p| hint_part_w(ui, p)).sum::<f32>() + ui.px(6.0) * parts.len().saturating_sub(1) as f32
+/// Separate the immediate instruction from the optional shortcuts. Keep
+/// the middle of the display clear so a first drag can start there.
+pub const HINT_DOT: &str = "\u{b7}";
+
+struct HintLayout<'a> {
+    panel: FRect,
+    title: &'a str,
+    title_width: f32,
+    keys: &'a [HintPart],
+    keys_width: f32,
 }
 
-/// The first-open hint card ("Drag to select · Ctrl+C copy · …", the
-/// keys as the keymap has them), centred in the active monitor on a
-/// faint panel: over a window outlined while snapping (shown plain, not
-/// dimmed) the words still read.
+fn hint_layout<'a>(ui: &Ui, area: FRect, parts: &'a [HintPart]) -> HintLayout<'a> {
+    let title = match parts.first() { Some(HintPart::T(s)) => s.as_str(), _ => "" };
+    let title_width = tw(ui, 15., title) + ui.px(32.);
+    let mut keys = parts.get(2..).unwrap_or_default();
+    let width = |keys: &[HintPart]| keys.iter().map(|p| hint_part_w(ui, p)).sum::<f32>()
+        + ui.px(6.) * keys.len().saturating_sub(1) as f32;
+    // In a narrow work area omit complete groups from the right.
+    while !keys.is_empty() && width(keys) + ui.px(52.) > area.w {
+        let n = keys.iter().rposition(|p| matches!(p, HintPart::T(t) if t == HINT_DOT)).unwrap_or(0);
+        keys = &keys[..n];
+    }
+    let keys_width = width(keys);
+    let w = title_width.max(keys_width) + ui.px(36.);
+    let h = ui.px(if keys.is_empty() { 46. } else { 80. });
+    let panel = FRect {
+        x: area.x + (area.w - w) * 0.5,
+        y: area.y + (area.h * 0.09).min(ui.px(76.)).min((area.h - h).max(0.)),
+        w, h,
+    };
+    HintLayout { panel, title, title_width, keys, keys_width }
+}
+
 pub fn hint(f: &mut Fb, ui: &Ui, area: FRect, k: f32, parts: &[HintPart]) {
-    let sp = ui.px(6.0);
-    let total = hint_width(ui, parts);
-    let (mut x, cy) = (area.x + (area.w - total) / 2.0, area.y + area.h / 2.0);
-    let k = k * HINT_ALPHA;
-    surface(f, ui, hint_panel(ui, x, cy, total), 16.0, &SMALL_LAYERS, k);
-    for p in parts {
+    let HintLayout { panel, title, title_width, keys, keys_width } = hint_layout(ui, area, parts);
+    surface(f, ui, panel, 20., &ALL_LAYERS, k);
+    let mid = panel.x + panel.w * 0.5;
+    let x = mid - title_width * 0.5;
+    let cy = panel.y + ui.px(if keys.is_empty() { 23. } else { 24. });
+    f.fill_circle(x + ui.px(11.), cy, ui.px(11.), ui.th.selected.fade(k));
+    draw_icon(f, "region", x + ui.px(4.), cy - ui.px(7.), ui.px(14.), ui.th.selected_ink.fade(k));
+    text(f, ui, 15., title, x + ui.px(32.), cy, ui.th.text.fade(k));
+    let mut x = mid - keys_width * 0.5;
+    let cy = panel.y + ui.px(56.);
+    for p in keys {
         let w = hint_part_w(ui, p);
         match p {
             HintPart::T(s) => {
-                let c = if s == HINT_DOT { ui.th.text_muted } else { ui.th.text };
-                text(f, ui, 13.0, s, x, cy, c.fade(k));
+                let color = if s == HINT_DOT { ui.th.text_muted } else { ui.th.text };
+                text(f, ui, 13., s, x, cy, color.fade(k));
             }
             HintPart::K(s) => {
-                let h = ui.px(18.0);
-                let r = round(FRect { x, y: cy - h / 2.0, w, h });
-                fill(f, r, ui.px(4.0), ui.th.bg_pressed.fade(k));
-                text(f, ui, 11.0, s, x + (w - tw(ui, 11.0, s)) / 2.0, cy, ui.th.text.fade(k));
+                let h = ui.px(21.);
+                let r = round(FRect { x, y: cy - h / 2., w, h });
+                fill(f, r, ui.px(6.), ui.th.accent_bg.fade(k));
+                ring(f, ui, r, ui.px(6.), ui.th.accent_ring.fade(k));
+                text(f, ui, 11., s, x + (w - tw(ui, 11., s)) / 2., cy, ui.th.accent_fg.fade(k));
             }
         }
-        x += w + sp;
+        x += w + ui.px(6.);
     }
-}
-
-/// The separator between the hint's phrases.
-pub const HINT_DOT: &str = "\u{b7}";
-
-/// The hint card's opacity at its fullest ("faint").
-const HINT_ALPHA: f32 = 0.92;
-
-/// The hint's panel around a line `total` wide at `x`, `cy`.
-fn hint_panel(ui: &Ui, x: f32, cy: f32, total: f32) -> FRect {
-    let (m, h) = (ui.px(12.0), ui.px(32.0));
-    FRect { x: x - m, y: cy - h / 2.0, w: total + 2.0 * m, h }
 }
 
 /// The eyedropper's loupe: [`LOUPE_N`]² pixels around the pointer, each
@@ -1542,7 +1598,7 @@ fn union(a: FRect, b: FRect) -> FRect {
 /// 9 px sideways and reaches 12 + 9 px below.
 pub(super) fn surface_bounds(ui: &Ui, r: FRect) -> FRect {
     let (sp, dy) = (ui.px(SHADOW[3].1), ui.px(SHADOW[3].0));
-    grow4(r, sp + 1.0 + AA, 1.0 + AA, sp + 1.0 + AA, dy + sp + 1.0 + AA)
+    grow4(r, sp + 1.0 + AA, sp + 1.0 + AA, sp + 1.0 + AA, dy + sp + 1.0 + AA)
 }
 
 /// The [`outline`]'s border strips (three 1 px lines): top, bottom,
@@ -1606,11 +1662,7 @@ pub fn tooltip_bounds(ui: &Ui, at: TipAt, label: &str, keys: &[String]) -> FRect
 }
 
 pub fn hint_bounds(ui: &Ui, area: FRect, parts: &[HintPart]) -> FRect {
-    let total = hint_width(ui, parts);
-    let (x, cy) = (area.x + (area.w - total) / 2.0, area.y + area.h / 2.0);
-    let m = ui.px(13.0);
-    let line = FRect { x: x - m - AA, y: cy - ui.px(14.0) - AA, w: total + 2.0 * (m + AA), h: ui.px(28.0) + 2.0 * AA };
-    union(line, surface_bounds(ui, hint_panel(ui, x, cy, total)))
+    surface_bounds(ui, hint_layout(ui, area, parts).panel)
 }
 
 #[cfg(test)]
@@ -1754,8 +1806,9 @@ mod tests {
         let r = FRect { x: 10.0, y: 10.0, w: 40.0, h: 20.0 };
         surface(&mut Fb::new(&mut d, 60), &ui(), r, 6.0, &ALL_LAYERS, 1.0);
         let c = px(&d, 60, 30, 20);
-        let expected = (u32::from(DARK.surface.r) * u32::from(DARK.surface.a) / 255) as u8;
-        assert!(c[..3].iter().all(|&v| v.abs_diff(expected) <= 1), "{c:?}");
+        let expected = [DARK.surface.r, DARK.surface.g, DARK.surface.b]
+            .map(|v| (u32::from(v) * u32::from(DARK.surface.a) / 255) as u8);
+        assert_eq!(c[..3], expected);
         assert!(px(&d, 60, 10, 20)[0] > c[0] + 10, "1px inner border is lighter");
 
         let mut w = buf(60, 50, 255);
@@ -1765,14 +1818,41 @@ mod tests {
     }
 
     #[test]
-    fn active_tool_gets_accent_tint() {
+    fn selected_camera_is_round_and_distinct_from_hover() {
+        for th in [&DARK, &crate::theme::LIGHT] {
+            for scale in [1usize, 2] {
+                let s = scale as f32;
+                let ui = Ui { th, s, font: None };
+                let w = 42 * scale;
+                let render = |on| {
+                    let mut d = buf(w, w, 0);
+                    let r = FRect { x: 4. * s, y: 4. * s, w: 34. * s, h: 34. * s };
+                    mode_btn(&mut Fb::new(&mut d, w), &ui, r, "", "camera", on, true, 1.);
+                    d
+                };
+                let (active, hovered) = (render(true), render(false));
+                for d in [&active, &hovered] {
+                    for (x, y) in [(7, 7), (34, 7), (7, 34), (34, 34)] {
+                        assert_eq!(px(d, w, x * scale, y * scale)[..3], [0; 3], "square corner");
+                    }
+                }
+                let at = |d| px(d, w, 8 * scale, 21 * scale);
+                assert_ne!(at(&active), at(&hovered));
+                assert_eq!(at(&active)[..3], [th.selected.r, th.selected.g, th.selected.b]);
+                assert!(active.as_chunks::<4>().0.iter().any(|p| p[..3] == [255; 3]));
+            }
+        }
+    }
+
+    #[test]
+    fn active_tool_gets_solid_accent() {
         let (d, tb) = bar(Some(Tool::Arrow), true);
         let a = btn_rect(&tb, Act::Tool(Tool::Arrow));
         let p = btn_rect(&tb, Act::Tool(Tool::Path));
         let active = px(&d, 800, a.x as usize + 3, a.y as usize + 16);
         let idle = px(&d, 800, p.x as usize + 3, p.y as usize + 16);
-        assert!(active[0] > idle[0] + 20, "{active:?} vs {idle:?}");
-        assert_eq!(active[..3], [active[0]; 3]);
+        assert!(active[2] > idle[2] + 20, "{active:?} vs {idle:?}");
+        assert_eq!(active[..3], [DARK.selected.r, DARK.selected.g, DARK.selected.b]);
     }
 
     #[test]
@@ -1803,7 +1883,9 @@ mod tests {
         let sr = FRect { x: 20.0, y: 20.0, w: 60.0, h: 40.0 };
         selection(&mut Fb::new(&mut d, 100), &ui(), sr, None, 1.0);
         let line = px(&d, 100, 19, 30);
-        assert!(line[..3].iter().all(|&v| v.abs_diff(DARK.accent.r) <= 2), "selection edge: {line:?}");
+        for (v, expected) in line.iter().zip([DARK.accent.r, DARK.accent.g, DARK.accent.b]) {
+            assert!(v.abs_diff(expected) <= 2, "selection edge: {line:?}");
+        }
         assert_eq!(px(&d, 100, 20, 20)[0], 255, "handle centre is white");
     }
 

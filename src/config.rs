@@ -557,7 +557,6 @@ fn read_text(path: &std::path::Path) -> Result<Option<String>, String> {
 
 /// Write `cfg` to `path` (normally [`config_path`]; its directory is
 /// created): the whole file, as [`to_toml`] renders it, atomically.
-#[cfg_attr(target_os = "macos", allow(dead_code))] // macOS: no Settings window yet
 pub fn save_at(path: &std::path::Path, cfg: &Config) -> std::io::Result<()> {
     with_config_lock(path, || {
         if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {

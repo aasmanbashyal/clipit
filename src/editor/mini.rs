@@ -14,9 +14,9 @@ use crate::objects::{CalloutStyle, FRect, Pt};
 use crate::text::{Align, Family, TextFmt};
 use crate::uifb::{Fb, C4};
 
-const H: f32 = 32.0;
-const BTN: f32 = 26.0;
-const PAD: f32 = 3.0;
+const H: f32 = 40.0;
+const BTN: f32 = 32.0;
+const PAD: f32 = 4.0;
 const GAP: f32 = 2.0;
 const SEP_GAP: f32 = 2.0;
 const SEP_LEN: f32 = 14.0;
@@ -40,9 +40,18 @@ const ROUND: f32 = 8.0;
 /// Dashed box: 4 on, 3 off.
 const DASH: (f32, f32) = (4.0, 3.0);
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ToolControls {
+    pub tool: super::Tool,
+    pub next: u32,
+    pub open: bool,
+}
+
 /// What the mini-toolbar shows for the selection.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MiniIn {
+    /// Drawing tool settings on the capture rail, collapsed or expanded.
+    pub details: Option<ToolControls>,
     pub(super) controls: Vec<super::steps::Control>,
     /// The color (`None`: no color, or a mix without one).
     pub color: Option<C4>,
@@ -107,21 +116,27 @@ fn fmt_on(act: Act, f: Option<TextFmt>) -> bool {
 pub fn layout(inp: &MiniIn, sel: FRect, area: FRect, s: f32) -> MiniUi {
     let mut groups: Vec<Vec<(Kind, f32)>> = Vec::new();
     let mut g = Vec::new();
+    let tool = inp.details.is_some();
     if inp.color.is_some() {
-        g.push((Kind::Btn(Act::ObjColor), BTN));
+        g.push((Kind::Btn(if tool { Act::Palette } else { Act::ObjColor }), BTN));
     }
-    if inp.fill.is_some() && inp.count == 1 {
-        g.push((Kind::Btn(Act::ObjFill), BTN));
+    if inp.fill.is_some() && (tool || inp.count == 1) {
+        g.push((Kind::Btn(if tool { Act::Fill } else { Act::ObjFill }), BTN));
     }
     if !g.is_empty() {
         groups.push(g);
     }
-    if inp.size.is_some() && inp.count == 1 {
-        groups.push(vec![(Kind::Btn(Act::ObjSize(-1)), BTN), (Kind::Value, VALUE_W), (Kind::Btn(Act::ObjSize(1)), BTN)]);
+    if inp.size.is_some() && (tool || inp.count == 1) {
+        let size = |d| Kind::Btn(if tool { Act::Size(d) } else { Act::ObjSize(d) });
+        let value = if tool { super::toolbar::VALUE_W } else { VALUE_W };
+        groups.push(vec![(size(-1), BTN), (Kind::Value, value), (size(1), BTN)]);
     }
     for ctrl in &inp.controls {
-        let w = crate::uifb::text_width(crate::fonts::ui_font(), 11.5, &ctrl.label);
+        let w = crate::uifb::text_width(crate::fonts::ui_font(), 13., &ctrl.label);
         groups.push(vec![(Kind::Btn(Act::Step(ctrl.action)), (w.ceil() + 16.0).max(BTN))]);
+    }
+    if tool {
+        groups.push(vec![(Kind::Btn(Act::Style), BTN)]);
     }
     if inp.fmt.is_some() {
         let mut g = vec![(Kind::Btn(Act::ObjFontMenu), FONT_W)];
@@ -204,7 +219,7 @@ pub fn bounds(ui: &Ui, m: &MiniUi) -> FRect {
 /// Draw the mini-toolbar.
 pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
     let th = ui.th;
-    chrome::surface(f, ui, m.r, 9.0, &[0, 1, 2], 1.0);
+    chrome::surface(f, ui, m.r, 12.0, &[0, 1, 2], 1.0);
     if let Some(p) = m.pop {
         chrome::panel(f, ui, chrome::round(p), 8.0, &chrome::SMALL_LAYERS, th.surface.with_alpha(255), th.border, 1.0);
     }
@@ -221,8 +236,8 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
                 if let Some(color) = c.color {
                     chrome::swatch_r(f, ui, cx, cy, ui.px(8.0), color, 1.0);
                 } else {
-                    let tw = chrome::tw(ui, 11.5, &c.label);
-                    chrome::text(f, ui, 11.5, &c.label, cx - tw / 2.0, cy, if c.active { th.accent_fg } else { th.text });
+                    let tw = chrome::tw(ui, 13., &c.label);
+                    chrome::text(f, ui, 13., &c.label, cx - tw / 2.0, cy, if c.active { th.accent_fg } else { th.text });
                 }
                 continue;
             }
@@ -248,7 +263,12 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
             Kind::Value => {
                 let v = m.inp.size.unwrap_or(0.0).round() as i32;
                 let num = v.to_string();
-                if m.inp.text {
+                if let Some(t) = m.inp.details {
+                    let b = chrome::preview_box(ui, r);
+                    let x = r.x + (ui.px(34.) - chrome::tw(ui, 12., &num)) / 2.;
+                    chrome::text(f, ui, 12., &num, x, cy, th.text);
+                    chrome::size_preview(f, ui, b, (t.tool, v as f32), m.inp.color.unwrap_or(th.icon), t.next, 1.);
+                } else if m.inp.text {
                     let (nw, uw) = (chrome::tw(ui, 12.0, &num), chrome::tw(ui, 10.5, "px"));
                     let x0 = cx - (nw + ui.px(3.0) + uw) / 2.0;
                     chrome::text(f, ui, 12.0, &num, x0, cy, th.text);
@@ -265,19 +285,19 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
             }
             Kind::Btn(act) => {
                 let on = match act {
-                    Act::ObjFill => m.inp.fill == Some(true),
+                    Act::ObjFill | Act::Fill => m.inp.fill == Some(true),
+                    Act::Style => m.inp.details.is_some_and(|t| t.open),
                     Act::ObjStyle(st) => m.inp.style == Some(st),
                     a => fmt_on(a, m.inp.fmt),
                 };
-                let rad = ui.px(6.0);
+                let rad = if f.backdrop.is_some() { r.h / 2. } else { ui.px(6.0) };
                 if on {
-                    chrome::fill(f, r, rad, if hovered { th.accent_bg_hover } else { th.accent_bg });
-                    chrome::ring(f, ui, r, rad, th.accent_ring);
+                    chrome::fill(f, r, rad, th.selected);
                 } else if hovered {
                     chrome::fill(f, r, rad, if act == Act::ObjDelete { th.danger_bg } else { th.bg_hover });
                 }
                 let fg = if on {
-                    th.accent_fg
+                    th.selected_ink
                 } else if hovered && act == Act::ObjDelete {
                     th.danger_fg
                 } else if hovered {
@@ -286,7 +306,11 @@ pub fn draw(f: &mut Fb, ui: &Ui, m: &MiniUi) {
                     th.icon
                 };
                 match act {
-                    Act::ObjColor => chrome::swatch_r(f, ui, cx, cy, ui.px(8.0), m.inp.color.unwrap_or(th.text), 1.0),
+                    Act::Fill => {
+                        let ellipse = m.inp.details.is_some_and(|t| t.tool == super::Tool::Ellipse);
+                        chrome::fill_icon(f, ui, cx, cy, ellipse, on, fg);
+                    }
+                    Act::Palette | Act::ObjColor => chrome::swatch_r(f, ui, cx, cy, ui.px(8.0), m.inp.color.unwrap_or(th.text), 1.0),
                     _ => {
                         let sz = ui.px(16.0);
                         crate::icon_path::draw_icon(f, chrome::act_icon(act), cx - sz / 2.0, cy - sz / 2.0, sz, fg);
@@ -453,6 +477,7 @@ mod tests {
     #[test]
     fn a_long_bar_wraps_to_fit_the_screen() {
         let inp = MiniIn {
+            details: None,
             controls: Vec::new(),
             color: Some(C4::rgb(240, 68, 56)),
             fill: Some(true),

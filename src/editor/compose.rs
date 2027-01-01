@@ -234,21 +234,12 @@ pub struct LoupeUi {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct TipUi {
-    pub anchor: FRect,
+    pub at: chrome::TipAt,
     pub act: Act,
     pub label: &'static str,
-    /// Key caps of the first chord bound to `act`.
+    /// Key caps of the first chord bound to the action.
     pub keys: Vec<String>,
-    pub area: FRect,
-    /// Below the anchor (the Camera row's: never over the rows above).
-    pub below: bool,
     pub k: f32,
-}
-
-impl TipUi {
-    fn at(&self) -> chrome::TipAt {
-        chrome::TipAt { anchor: self.anchor, area: self.area, below: self.below }
-    }
 }
 
 /// The selected objects' chrome: dashed boxes (one per object, or the
@@ -684,7 +675,7 @@ impl Edit {
             }
         });
         let cur = self.cur_tool();
-        let slot_keys = self.slot_menu.then(|| toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &self.keys).1.join("+")));
+        let slot_keys = (self.tool_menu == Some(toolbar::ToolMenu::Blur)).then(|| toolbar::SLOT_MENU.map(|(a, _)| chrome::act_tip(a, &self.keys).1.join("+")));
         let copy_menu = self.copy_menu_view();
         Some(toolbar::layout_capture(&toolbar::Input {
             sel,
@@ -707,7 +698,7 @@ impl Edit {
             slot_menu: slot_keys.as_ref(),
             copy_menu: copy_menu.as_ref(),
             freeform: (!busy && self.host.is_none()).then_some(self.snip.freeform),
-        }, compact))
+        }, compact, self.tool, self.tool_menu == Some(toolbar::ToolMenu::More)))
     }
 
     /// Resolve this frame: toolbar layout, tweens, area, toast, caret,
@@ -741,7 +732,7 @@ impl Edit {
         } else {
             self.mo.bar.snap(0.0);
         }
-        if self.palette_open || self.pick.is_some() || self.slot_menu || self.snip.copy_menu || self.size_menu {
+        if self.palette_open || self.pick.is_some() || self.tool_menu.is_some() || self.snip.copy_menu || self.size_menu {
             self.mo.pop.set(1.0, 100, now);
         } else {
             self.mo.pop.snap(0.0);
@@ -837,19 +828,25 @@ impl Edit {
                 match it.kind {
                     toolbar::Kind::Btn(act) | toolbar::Kind::Rainbow(act) | toolbar::Kind::Swatch { act: act @ toolbar::Act::RingPalette, .. } => {
                         let (label, keys) = chrome::act_tip(toolbar::slot_act(act, self.tool), &self.keys);
-                        tip = Some(TipUi { anchor: it.r, act, label, keys, area, below: pop_below, k });
+                        let at = chrome::TipAt {
+                            anchor: it.r, area, below: pop_below,
+                            beside: tb.rail().is_some_and(|rail| toolbar::hit(rail, c)),
+                        };
+                        tip = Some(TipUi { at, act, label, keys, k });
                     }
                     // Why the Camera row does nothing: below its switch,
                     // clear of the Microphone row above.
                     toolbar::Kind::Switch { act: act @ toolbar::Act::RecCamera, .. } if it.disabled && !looking => {
                         let sw = 40.0 * s;
                         let anchor = FRect { x: it.r.x1() - sw, y: it.r.y, w: sw, h: it.r.h };
-                        tip = Some(TipUi { anchor, act, label: crate::cam::NO_CAMERA.get(), keys: Vec::new(), area, below: true, k });
+                        let at = chrome::TipAt { anchor, area, below: true, beside: false };
+                        tip = Some(TipUi { at, act, label: crate::cam::NO_CAMERA.get(), keys: Vec::new(), k });
                     }
                     // Why MP4 is off (Linux without ffmpeg, or still asking it).
                     toolbar::Kind::Seg { act: act @ toolbar::Act::RecFormat(crate::rec::RecFormat::Mp4), .. } if it.disabled => {
                         let label = if self.rec.mp4 == crate::rec_ui::Mp4::Checking { crate::rec_ui::CHECKING_MP4 } else { crate::rec_ui::NO_MP4 };
-                        tip = Some(TipUi { anchor: it.r, act, label: label.get(), keys: Vec::new(), area, below: pop_below, k });
+                        let at = chrome::TipAt { anchor: it.r, area, below: pop_below, beside: false };
+                        tip = Some(TipUi { at, act, label: label.get(), keys: Vec::new(), k });
                     }
                     _ => {}
                 }
@@ -893,7 +890,8 @@ impl Edit {
         });
         let label_r: Vec<FRect> = {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
-            label.iter().map(|l| chrome::size_label_bounds(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead))).collect()
+            label.iter().map(|l| chrome::size_label_bounds(&ui, l.sr, l.show_pos, l.area, (l.avoid, l.lead)))
+                .chain(hint.iter().map(|h| chrome::hint_bounds(&ui, h.area, &h.parts))).collect()
         };
         let mouse_win = Pt::new(mouse.0 as f32, mouse.1 as f32);
         let (cross, mag, ring) = self.assist_scene(mouse_win, s, &label_r);
@@ -905,7 +903,7 @@ impl Edit {
                 // The monitor under the pointer (the eyedropper can pick on
                 // any monitor, not only the selection's), clear of the bar.
                 let mon = super::monitor_at(&self.shot.monitors, mouse_win).unwrap_or(area);
-                let avoid: Vec<FRect> = self.toolbar.iter().flat_map(|t| std::iter::once(t.bar).chain(t.pop)).collect();
+                let avoid: Vec<FRect> = self.toolbar.iter().flat_map(Toolbar::surfaces).collect();
                 Some(LoupeUi { r: chrome::loupe_rect(&ui, mouse_win, mon, &avoid), px: self.loupe_pixels(p) })
             }
             _ => None,
@@ -943,14 +941,15 @@ impl Edit {
             let shown_ms = now.saturating_duration_since(self.hover_at).as_secs_f32() * 1000.0 - 400.0;
             if shown_ms >= 0.0 {
                 let (label, keys) = chrome::act_tip(act, &self.keys);
-                tip = Some(TipUi { anchor: it.r, act, label, keys, area, below: false, k: anim::ease_out(shown_ms / 80.0) });
+                let at = chrome::TipAt { anchor: it.r, area, below: false, beside: false };
+                tip = Some(TipUi { at, act, label, keys, k: anim::ease_out(shown_ms / 80.0) });
             }
         }
         if compact && let Some(r) = display && let Some(t) = &mut tip {
             let ui = Ui { th: &self.th, s, font: self.ui_font };
-            let clashes = |t: &TipUi| crate::objects::numbered::overlap(r, chrome::tooltip_bounds(&ui, t.at(), t.label, &t.keys)) > 0.0;
+            let clashes = |t: &TipUi| crate::objects::numbered::overlap(r, chrome::tooltip_bounds(&ui, t.at, t.label, &t.keys)) > 0.0;
             if clashes(t) {
-                t.below = !t.below;
+                t.at.below = !t.at.below;
                 if clashes(t) { tip = None; }
             }
         }
@@ -1050,7 +1049,7 @@ impl Edit {
             El::Toast => sc.toast.as_ref().map_or(Vec::new(), |t| one(chrome::toast_bounds(&ui, &t.text, t.area, t.k))),
             El::Bar => sc.bar.as_ref().map_or(Vec::new(), |b| chrome::toolbar_bounds(&ui, &b.tb).into_iter().map(px_bounds).collect()),
             El::Tip => sc.tip.as_ref().map_or(Vec::new(), |t| {
-                one(chrome::tooltip_bounds(&ui, t.at(), t.label, &t.keys))
+                one(chrome::tooltip_bounds(&ui, t.at, t.label, &t.keys))
             }),
             El::Hint => sc.hint.as_ref().map_or(Vec::new(), |h| one(chrome::hint_bounds(&ui, h.area, &h.parts))),
             El::Loupe => sc.loupe.as_ref().map_or(Vec::new(), |l| one(chrome::loupe_bounds(&ui, l.r))),
@@ -1125,6 +1124,9 @@ impl Edit {
             }
         }
         let mut f = Fb::with_origin(out, w, r.x0, r.y0, order);
+        if self.host.is_none() && !self.base.as_raw().is_empty() {
+            f.backdrop = self.glass.as_ref().map(|c| (&self.base, c));
+        }
         let ui = self.ui(sc);
         if let Some(u) = &sc.snip
             && hits(El::Snip)
@@ -1244,7 +1246,7 @@ impl Edit {
         if let Some(t) = &sc.tip
             && hits(El::Tip)
         {
-            chrome::tooltip(&mut f, &ui, t.at(), t.label, &t.keys, t.k);
+            chrome::tooltip(&mut f, &ui, t.at, t.label, &t.keys, t.k);
         }
         if let Some(h) = &sc.hint
             && hits(El::Hint)
@@ -1327,23 +1329,31 @@ fn sel_dirty(prev: &Scene, now: &Scene, out: &mut Vec<PxRect>) -> bool {
     true
 }
 
-/// A toolbar that changed only in its size readout (the number and the
-/// size preview: a wheel notch, a +/- press): the readout's rects, a
-/// couple of pixels out; `None` when anything else changed.
-fn bar_value_dirty(prev: &Scene, now: &Scene) -> Option<Vec<PxRect>> {
+/// Keep the other floating controls intact when the pointer moves along
+/// the rail. A layout change, popover or transition still repaints in full.
+fn bar_dirty(prev: &Scene, now: &Scene) -> Option<Vec<PxRect>> {
     let (a, b) = (prev.bar.as_ref()?, now.bar.as_ref()?);
+    let m = 2. * now.s;
+    let bounds = |r: FRect| px_bounds(FRect { x: r.x - m, y: r.y - m, w: r.w + 2. * m, h: r.h + 2. * m });
+    if b.tb.rail().is_some() && a.k == b.k && a.tb == b.tb && b.tb.pop.is_none() {
+        let mut changes = Vec::with_capacity(4);
+        for (i, it) in b.tb.items.iter().enumerate() {
+            let active = |bar: &BarUi| match it.kind {
+                toolbar::Kind::Btn(act) => Some(toolbar::slot_act(act, bar.tool)) == bar.tool.map(Act::Tool),
+                _ => false,
+            };
+            if [a.hover, b.hover, a.pressed, b.pressed].contains(&Some(i)) || active(a) != active(b) {
+                changes.push(bounds(it.r));
+            }
+        }
+        return Some(changes);
+    }
+    // In the horizontal toolbar, a wheel notch changes only the readout.
     let same = BarUi { value: b.value.clone(), size: b.size, next_counter: b.next_counter, ..a.clone() };
     if same != *b {
         return None;
     }
-    let m = 2.0 * now.s;
-    Some(
-        b.tb.items
-            .iter()
-            .filter(|it| it.kind == toolbar::Kind::Value)
-            .map(|it| px_bounds(FRect { x: it.r.x - m, y: it.r.y - m, w: it.r.w + 2.0 * m, h: it.r.h + 2.0 * m }))
-            .collect(),
-    )
+    Some(b.tb.items.iter().filter(|it| it.kind == toolbar::Kind::Value).map(|it| bounds(it.r)).collect())
 }
 
 /// Rects (clipped to the image, possibly overlapping) covering every pixel
@@ -1389,7 +1399,7 @@ pub fn dirty_rects(prev: Option<&Scene>, now: &Scene, font: Option<&crate::text:
             continue;
         }
         if e == El::Bar
-            && let Some(v) = bar_value_dirty(prev, now)
+            && let Some(v) = bar_dirty(prev, now)
         {
             out.extend(v);
             continue;

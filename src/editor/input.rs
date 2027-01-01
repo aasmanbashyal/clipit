@@ -351,7 +351,7 @@ impl Edit {
                 .is_some_and(|it| it.kind == toolbar::Kind::Btn(Act::Tool(Tool::Blur)));
             if slot && !self.rec.open {
                 self.pressed = idx;
-                self.slot_menu = false;
+                self.tool_menu = None;
                 self.slot_hold = Some(Instant::now());
                 return true;
             }
@@ -457,8 +457,8 @@ impl Edit {
                 return; // already dragging
             }
             self.save_menu = false;
-            if std::mem::take(&mut self.slot_menu) {
-                return; // a press outside the Blur / Invert menu closes it
+            if self.tool_menu.take().is_some() {
+                return; // a press outside the tool menu closes it
             }
             if std::mem::take(&mut self.snip.copy_menu) {
                 return; // and outside the Copy text menu
@@ -673,7 +673,7 @@ impl Edit {
     pub(super) fn slot_long_press(&mut self, now: Instant) {
         if self.slot_hold.is_some_and(|t| now.saturating_duration_since(t) >= Self::SLOT_HOLD) {
             self.slot_hold = None;
-            self.slot_menu = true;
+            self.tool_menu = Some(toolbar::ToolMenu::Blur);
             self.palette_open = false;
             self.save_menu = false;
         }
@@ -718,7 +718,7 @@ impl Edit {
         }
         self.size_menu = false;
         // A pick from the Blur / Invert menu picks (never toggles off).
-        let from_menu = std::mem::take(&mut self.slot_menu);
+        let menu = self.tool_menu.take();
         // The Copy text menu closes on a pick (a kind's checkbox keeps it).
         self.snip.copy_menu = false;
         // A tool, video mode or a new selection mode ends Text mode and
@@ -728,6 +728,11 @@ impl Edit {
             self.snip.crop_mode = None;
         }
         match act {
+            Act::More => {
+                self.palette_open = false;
+                self.tool_menu = (menu != Some(toolbar::ToolMenu::More)).then_some(toolbar::ToolMenu::More);
+            }
+            Act::Style => self.steps.details = !self.steps.details,
             Act::Step(action) => self.step_action(action),
             Act::Crop => self.toggle_crop(),
             Act::Redact => self.redact(),
@@ -748,8 +753,9 @@ impl Edit {
             }
             // Video mode draws nothing (the recording is live).
             Act::Tool(_) if self.rec.open => {}
-            Act::Tool(t) if from_menu && self.tool == Some(t) => {}
+            Act::Tool(t) if menu.is_some() && self.tool == Some(t) => {}
             Act::Tool(t) => {
+                self.steps.details = false;
                 self.finish_callout_edit();
                 // The Edit window always has a tool: off again is Select.
                 self.tool = if self.tool == Some(t) { self.host.as_ref().map(|_| Tool::Select) } else { Some(t) };

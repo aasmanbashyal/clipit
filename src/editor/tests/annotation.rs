@@ -252,6 +252,7 @@ fn custom_numbers_insert_close_gaps_and_undo_without_spending_a_slip() {
     act(&mut a, Act::Undo);
     assert_eq!(values(&mut a), [12, 13]);
     act(&mut a, Act::Redo);
+    tap_action(&mut a, Act::Style);
     tap(&mut a, Step::Renumber);
     assert_eq!(values(&mut a), [2, 3, 1]);
     act(&mut a, Act::Undo);

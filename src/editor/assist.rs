@@ -411,7 +411,7 @@ impl Edit {
         let mui = Ui { th: &self.th, s: ms, font: self.ui_font };
         let cap_w = cap_width(&mui, &text);
         let area = monitor_at(&self.shot.monitors, mouse).unwrap_or(FRect { x: 0.0, y: 0.0, w: self.shot.size.0 as f32, h: self.shot.size.1 as f32 });
-        let mut avoid: Vec<FRect> = self.toolbar.iter().flat_map(|t| std::iter::once(t.bar).chain(t.pop)).collect();
+        let mut avoid: Vec<FRect> = self.toolbar.iter().flat_map(|t| t.surfaces()).collect();
         avoid.extend_from_slice(avoid_more);
         let (r, cap) = mag_rect(mouse, area, ms, cap_w, &avoid);
         let (cell, rim) = mag_geom(ms);

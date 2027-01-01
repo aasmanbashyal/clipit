@@ -10,6 +10,14 @@ use crate::objects::{FRect, Pt};
 use crate::rec::RecFormat;
 use crate::uifb::C4;
 
+mod rail;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum ToolMenu {
+    Blur,
+    More,
+}
+
 pub const BTN: f32 = 32.0;
 pub const PAD: f32 = 6.0;
 pub const MARGIN: f32 = 12.0;
@@ -19,7 +27,7 @@ const IN_GAP: f32 = 2.0;
 const GROUP_GAP: f32 = 6.0;
 const SEP_LEN: f32 = 16.0;
 /// The size readout: the number, then a preview drawn at the size.
-const VALUE_W: f32 = 76.0;
+pub(super) const VALUE_W: f32 = 76.0;
 /// The Save split button's chevron (its menu: Save As, Save to Desktop).
 const SAVE_MENU_W: f32 = 16.0;
 /// The save menu: its width and row height (logical px).
@@ -71,6 +79,8 @@ pub fn slot_act(act: Act, tool: Option<Tool>) -> Act {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Act {
     Step(super::steps::Action),
+    More,
+    Style,
     Tool(Tool),
     Undo,
     Redo,
@@ -240,6 +250,8 @@ pub enum Kind {
     Meter { lit: u8, clip: bool },
     /// The mode switch's track and its two modes.
     ModeTrack,
+    /// The independent, vertical drawing toolbar.
+    Rail,
     Mode { video: bool, on: bool },
     /// Video mode's Close button above the selection.
     Close,
@@ -473,8 +485,8 @@ fn groups(inp: &Input) -> [Group; 4] {
         (Kind::Btn(Act::CopyText), false, BTN),
         (Kind::Btn(Act::Pin), false, BTN),
     ];
-    // macOS opens the config in an external editor, with no Settings
-    // window whose close we can observe to restore the overlay.
+    // The macOS Settings window lives in its own process. Only pause
+    // an overlay when we can observe the close and restore it here.
     if !cfg!(target_os = "macos") {
         out.push((Kind::Btn(Act::Settings), false, BTN));
     }
@@ -529,9 +541,10 @@ fn place_row(gs: &[Group], x0: f32, y: f32, items: &mut Vec<Item>) {
     }
 }
 
+/// The horizontal and video layouts are also exercised independently.
 #[cfg(test)]
 pub fn layout(inp: &Input) -> Toolbar {
-    layout_capture(inp, false)
+    if let Some(rv) = inp.rec { super::panel::layout(inp, rv) } else { layout_strip(inp, false) }
 }
 
 /// A tall strip may have room for controls only to one side. Fit the
@@ -548,10 +561,37 @@ pub(super) fn compact_scale(sel: FRect, area: FRect, scale: f32) -> f32 {
     s.min((side / row).max(0.65))
 }
 
-pub fn layout_capture(inp: &Input, compact: bool) -> Toolbar {
+pub fn layout_capture(inp: &Input, compact: bool, tool: Option<Tool>, more: bool) -> Toolbar {
     if let Some(rv) = inp.rec {
         return super::panel::layout(inp, rv);
     }
+    if !inp.busy && let Some(tb) = rail::layout(inp, tool, more) {
+        return tb;
+    }
+    layout_strip(inp, compact)
+}
+
+fn capture_popover(inp: &Input, bar: FRect, above: bool, items: &mut Vec<Item>) -> (Option<FRect>, Vec<String>) {
+    let mut texts = Vec::new();
+    let pop = match (inp.pick, inp.palette) {
+        (Some(pv), _) => Some(place_picker(pv, bar, above, items, inp)),
+        (None, Some(colors)) => Some(place_palette(colors, bar, above, items, inp)),
+        (None, None) => match (inp.slot_menu, inp.copy_menu) {
+            (Some(keys), _) => {
+                texts.extend(keys.iter().cloned());
+                Some(place_slot_menu(bar, above, items, inp))
+            }
+            (None, Some(cm)) => {
+                texts.extend(cm.keys.iter().cloned());
+                Some(place_copy_menu(cm, bar, above, items, inp))
+            }
+            (None, None) => None,
+        },
+    };
+    (pop, texts)
+}
+
+fn layout_strip(inp: &Input, compact: bool) -> Toolbar {
     let s = inp.s;
     let gs = groups(inp);
     let area = inp.area;
@@ -605,22 +645,7 @@ pub fn layout_capture(inp: &Input, compact: bool) -> Toolbar {
         bar = to;
     }
     let pop_start = items.len();
-    let mut texts = Vec::new();
-    let mut pop = match (inp.pick, inp.palette) {
-        (Some(pv), _) => Some(place_picker(pv, bar, above, &mut items, inp)),
-        (None, Some(colors)) => Some(place_palette(colors, bar, above, &mut items, inp)),
-        (None, None) => match (inp.slot_menu, inp.copy_menu) {
-            (Some(keys), _) => {
-                texts.extend(keys.iter().cloned());
-                Some(place_slot_menu(bar, above, &mut items, inp))
-            }
-            (None, Some(cm)) => {
-                texts.extend(cm.keys.iter().cloned());
-                Some(place_copy_menu(cm, bar, above, &mut items, inp))
-            }
-            (None, None) => None,
-        },
-    };
+    let (mut pop, texts) = capture_popover(inp, bar, above, &mut items);
     // The mode switch above the selection (recording works here).
     if compact && let Some(p) = pop && let Some(to) = super::compact::clear_slot(p, area, &[sel, bar], gap) {
         relocate(&mut items[pop_start..], p, to);
@@ -1003,6 +1028,14 @@ pub fn layout_picker(pv: &PickView, at: Pt, area: FRect, s: f32) -> Toolbar {
 }
 
 impl Toolbar {
+    pub fn rail(&self) -> Option<FRect> {
+        self.items.iter().find(|it| it.kind == Kind::Rail).map(|it| it.r)
+    }
+
+    pub fn surfaces(&self) -> impl Iterator<Item = FRect> + '_ {
+        std::iter::once(self.bar).chain(self.pop).chain(self.extra.iter().copied())
+    }
+
     /// Index of the item under `p` (popover dots win over the bar).
     pub fn index_at(&self, p: Pt) -> Option<usize> {
         self.items.iter().rposition(|it| hit(it.r, p))
@@ -1036,6 +1069,7 @@ impl Toolbar {
             | Kind::Label(_)
             | Kind::Caption(_)
             | Kind::Meter { .. }
+            | Kind::Rail
             | Kind::ModeTrack
             | Kind::Grip
             | Kind::DevList
@@ -1143,6 +1177,51 @@ mod tests {
             copy_menu: None,
             freeform: None,
         }
+    }
+
+    #[test]
+    fn rail_keeps_actions_clear_on_either_side_and_falls_back_at_full_width() {
+        use crate::objects::numbered::overlap;
+        for s in [1., 1.5, 2.] {
+            for left in [false, true] {
+                let sel = r(if left { 1190. } else { 220. }, 200., 720., 550.);
+                let mut input = inp(sel);
+                input.record = true;
+                input.freeform = Some(false);
+                input.s = s;
+                let tb = layout_capture(&input, false, Some(Tool::Rect), true);
+                let rail = tb.rail().unwrap();
+                assert!(if left { rail.x1() < sel.x } else { rail.x > sel.x1() });
+                for panel in tb.surfaces() {
+                    assert!(panel.x >= 0. && panel.y >= 0. && panel.x1() <= AREA.w && panel.y1() <= AREA.h);
+                    if Some(panel) != tb.pop {
+                        assert_eq!(overlap(panel, sel), 0.);
+                        assert_eq!(overlap(panel, tb.pop.unwrap()), 0.);
+                    }
+                }
+                for it in &tb.items {
+                    if let Kind::Btn(a) = it.kind {
+                        let p = Pt::new(it.r.x + it.r.w / 2., it.r.y + it.r.h / 2.);
+                        assert_eq!(tb.act_at(p), Some(a));
+                    }
+                }
+            }
+        }
+        let full = layout_capture(&inp(AREA), false, None, false);
+        assert!(full.rail().is_none());
+        assert!(full.items.iter().any(|i| i.kind == Kind::Btn(Act::Copy)));
+    }
+
+    #[test]
+    fn palette_stays_near_the_swatch_above_the_selection() {
+        let mut input = inp(r(200., 240., 800., 480.));
+        input.record = true;
+        let colors = [C4::rgb(255, 0, 0), C4::rgb(0, 0, 255)];
+        input.palette = Some(&colors);
+        let tb = layout_capture(&input, false, Some(Tool::NumberedRect), false);
+        let pop = tb.pop.unwrap();
+        assert!(pop.y1() < tb.mode.unwrap().y);
+        assert_eq!(pop.x1(), input.sel.x1());
     }
 
     #[test]
@@ -1541,7 +1620,7 @@ mod tests {
                     for it in &tb.items {
                         let Kind::Btn(a) = it.kind else { continue };
                         let (label, keys) = crate::editor::chrome::act_tip(a, &km);
-                        let at = crate::editor::chrome::TipAt { anchor: it.r, area: small, below: false };
+                        let at = crate::editor::chrome::TipAt { beside: false, anchor: it.r, area: small, below: false };
                         let t = crate::editor::chrome::tooltip_rect(&ui, at, label, &keys);
                         assert!(t.x >= small.x && t.x1() <= small.x1() + 0.5 && t.y >= small.y && t.y1() <= small.y1(), "{lang} {a:?} at {s}: {t:?}");
                     }

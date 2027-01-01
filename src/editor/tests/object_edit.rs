@@ -218,7 +218,7 @@ fn color_and_size_go_to_the_selection() {
         Act::ObjColor, Act::ObjFill, Act::ObjSize(-1), Act::ObjSize(1), Act::Step(steps::Action::Radius),
         Act::ObjFront, Act::ObjBack, Act::ObjDup, Act::ObjDelete,
     ]);
-    assert_eq!(m.r.h, 32.0);
+    assert_eq!(m.r.h, 40.0);
     let fr = e.osel_frame().unwrap();
     assert_eq!(fr.y, 300.0 - 2.5 - 4.0, "the frame clears the stroke by 4 px");
     assert_eq!(m.r.y1(), fr.y - 8.0, "8 px above the selection");
@@ -529,20 +529,20 @@ fn the_blur_button_holds_invert_too() {
     ed(&mut a).slot_hold = Some(Instant::now() - Duration::from_millis(500));
     ed(&mut a).prepare(None, (0, 0), Instant::now());
     up(&mut a, bx, by);
-    assert!(ed(&mut a).slot_menu && ed(&mut a).tool == Some(Tool::Blur), "the release picks nothing");
+    assert!(ed(&mut a).tool_menu.is_some() && ed(&mut a).tool == Some(Tool::Blur), "the release picks nothing");
     ed(&mut a).prepare(None, (0, 0), Instant::now());
     let tb = ed(&mut a).toolbar.clone().unwrap();
     let row = tb.items.iter().find(|i| matches!(i.kind, toolbar::Kind::MenuItem { act: Act::Tool(Tool::Invert), .. })).expect("an Invert row").r;
     assert!(tb.items.iter().any(|i| matches!(i.kind, toolbar::Kind::MenuItem { act: Act::Tool(Tool::Blur), .. })));
     click(&mut a, (row.x + row.w / 2.0) as i32, (row.y + row.h / 2.0) as i32);
     assert_eq!(ed(&mut a).tool, Some(Tool::Invert));
-    assert!(!ed(&mut a).slot_menu);
+    assert!(ed(&mut a).tool_menu.is_none());
     assert_eq!(toolbar::slot_act(Act::Tool(Tool::Blur), ed(&mut a).tool), Act::Tool(Tool::Invert), "it shows Invert");
     assert_eq!(chrome::act_tip(toolbar::slot_act(Act::Tool(Tool::Blur), Some(Tool::Invert)), &ed(&mut a).keys).0, "Invert");
     // Open again, then a press on the capture only closes it.
-    ed(&mut a).slot_menu = true;
+    ed(&mut a).tool_menu = Some(toolbar::ToolMenu::Blur);
     click(&mut a, 700, 500);
-    assert!(!ed(&mut a).slot_menu && ed(&mut a).objects.is_empty());
+    assert!(ed(&mut a).tool_menu.is_none() && ed(&mut a).objects.is_empty());
 }
 
 /// The text style: the mini-toolbar of a text has the font box, B / I /

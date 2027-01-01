@@ -383,7 +383,7 @@ fn counter_tail(c: Pt, d: f32, tail: Option<Pt>) -> Option<[Pt; 3]> {
     Some([at(th - a), t, at(th + a)])
 }
 
-fn luminance(c: C4) -> f32 {
+pub(crate) fn luminance(c: C4) -> f32 {
     let lin = |v: u8| {
         let s = v as f32 / 255.0;
         if s <= 0.04045 { s / 12.92 } else { ((s + 0.055) / 1.055).powf(2.4) }

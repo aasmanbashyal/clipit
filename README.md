@@ -5,7 +5,7 @@ Select part of your screen, draw numbered steps, then copy or save the result.
 Clipit is a native Rust app for macOS, Windows and Linux, based on
 [Rustshot by PowerNapps](https://github.com/nappsllc/rustshot).
 
-![A sample window with two numbered annotations and the compact capture toolbar](docs/screenshots/overlay-dark.png)
+![Clipit’s right-side tools and two numbered annotations on a sample window](docs/screenshots/overlay-dark.png)
 
 ## On your Mac
 
@@ -22,6 +22,7 @@ bash packaging/macos/bundle.sh --personal
    in **System Settings → Privacy & Security → Screen & System Audio Recording**
    and reopen the app if prompted.
 3. Press **⌘⇧X** and drag to select an area. Drag inside it to number steps.
+   Open **…** on the right for more tools or click the sliders to change badge size.
 4. Press **Return** or **⌘S** to save and copy, **⌘C** to copy only, or **Esc**
    to cancel.
 
@@ -48,11 +49,16 @@ A new build may need permission again.
 - Record MP4 or GIF, with optional microphone, camera and input indicators.
 - See the [user guide](docs/guide.md) for [recording options](docs/guide.md#recording),
   [editing](docs/guide.md#annotating) and [platform differences](docs/guide.md#platform-notes).
-  macOS opens `config.toml` for Settings. The separate History, Edit, launcher
-  and QR creation windows and scrolling capture are unavailable on macOS.
+  The separate History, Edit, launcher and QR creation windows and scrolling
+  capture are unavailable on macOS.
   Capture history can be listed with `clipit history --list`.
 
 ## Settings and privacy
+
+Open **Settings…** from the menu bar or tray to change the theme, accent
+and shortcuts. **Open config file** opens the underlying TOML file. On Mac,
+click **×** at the upper left of a pin to remove it, or choose **Close all
+pins** in the menu bar.
 
 Clipit saves locally. It has no telemetry, built-in uploader or app updater.
 **History keeps an unredacted original** alongside annotations by default.

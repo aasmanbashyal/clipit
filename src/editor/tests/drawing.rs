@@ -376,14 +376,18 @@ fn tag_size_and_color_are_remembered() {
     assert_eq!(ed(&mut a).size_label(), "36", "32 a step up");
     assert_eq!(ed(&mut a).pending.get("tool_counter_size"), Some(&Some("36".to_string())));
     assert_eq!(ed(&mut a).pending.get("tool_counter_color"), Some(&Some("\"#3b82f6\"".to_string())));
-    // The preview: the tag's color in the readout's box.
+    // The style controls preview the next tag in its selected color.
+    tap_action(&mut a, Act::Style);
     let img = settled_frame(&mut a);
-    let v = item(&mut a, |k| *k == toolbar::Kind::Value);
+    let m = ed(&mut a).obj.mini.as_ref().unwrap();
+    let v = *m.items.iter().find(|it| it.kind == toolbar::Kind::Value).unwrap();
     let th = ed(&mut a).th;
     let ui = chrome::Ui { th: &th, s: 1.0, font: None };
     let b = chrome::preview_box(&ui, v.r);
     let (cx, cy) = ((b.x + b.w / 2.0) as u32, (b.y + 3.0) as u32);
     assert_eq!(img.get_pixel(cx, cy), [59, 130, 246, 255], "the disc's top in the box");
+    key(&mut a, wind::key::ESCAPE);
+    assert!(!ed(&mut a).steps.details && ed(&mut a).tool == Some(Tool::Counter));
     close(&mut a);
     assert_eq!(a.cfg.tool_sizes.get("counter"), Some(&36.0));
     assert_eq!(a.cfg.tool_colors.get("counter").map(String::as_str), Some("#3b82f6"));
@@ -402,13 +406,13 @@ fn the_fill_toggle_draws_filled_shapes() {
     let mut a = app();
     a.kind = RunKind::Daemon;
     key(&mut a, 'L' as u32);
-    assert!(item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Fill)).disabled, "a line has no fill");
+    tap_action(&mut a, Act::Style);
+    assert!(control_rect(&mut a, Act::Fill).is_none(), "a line has no fill");
     act(&mut a, Act::Fill);
     assert!(!ed(&mut a).mem.fill(Tool::Line) && ed(&mut a).pending.is_empty());
     key(&mut a, 'R' as u32);
-    let b = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Fill));
-    assert!(!b.disabled);
-    click(&mut a, mid(b.r).0, mid(b.r).1);
+    tap_action(&mut a, Act::Style);
+    tap_action(&mut a, Act::Fill);
     assert!(ed(&mut a).mem.fill(Tool::Rect) && !ed(&mut a).mem.fill(Tool::Ellipse));
     assert!(ed(&mut a).objects.is_empty(), "the press was the button's");
     let half = C4::new(250, 220, 0, 128);
@@ -544,17 +548,28 @@ fn new_buttons_have_tooltips_and_shortcuts() {
     for action in [Act::SaveAs, Act::SaveDesktop, Act::SaveMenu] {
         assert!(!tb.items.iter().any(|i| i.kind == toolbar::Kind::Btn(action)));
     }
-    assert_eq!(at(Act::Pin), at(Act::CopyText) + 1);
+    assert_eq!(at(Act::Save), at(Act::Pin) + 1);
+    assert_eq!(at(Act::Exit), at(Act::Copy) + 1);
+    assert!(tb.rail().is_some());
+    assert!(tb.pop.is_none());
+    tap_action(&mut a, Act::More);
+    assert!(control_rect(&mut a, Act::CopyText).is_some());
     if !cfg!(target_os = "macos") {
-        assert_eq!(at(Act::Settings), at(Act::Pin) + 1);
+        assert!(control_rect(&mut a, Act::Settings).is_some());
         assert_eq!(chrome::act_tip(Act::Settings, &km), (tr!("tray.settings"), vec![]));
         assert!(crate::icon_path::ICONS.iter().any(|(n, _)| *n == chrome::act_icon(Act::Settings)));
     }
     assert_eq!(chrome::act_tip(Act::Share, &km).0, "Share\u{2026}");
     assert_eq!(chrome::act_icon(Act::Share), "share");
     assert!(crate::icon_path::ICONS.iter().any(|(n, _)| *n == "share"));
-    assert!(tb.pop.is_none());
-    assert_eq!(at(Act::Fill), at(Act::Size(1)) + 1, "next to the size");
-    assert_eq!(at(Act::Tool(Tool::Callout)), at(Act::Tool(Tool::Text)) + 1);
-    assert_eq!(at(Act::Tool(Tool::Counter)), at(Act::Tool(Tool::Callout)) + 1);
+    for tool in toolbar::TOOL_ORDER.into_iter().chain([Tool::Invert, Tool::Ruler]) {
+        assert!(control_rect(&mut a, Act::Tool(tool)).is_some(), "unreachable {tool:?}");
+    }
+    tap_action(&mut a, Act::Tool(Tool::Callout));
+    assert_eq!(ed(&mut a).tool, Some(Tool::Callout));
+    assert!(ed(&mut a).tool_menu.is_none());
+    assert!(control_rect(&mut a, Act::Tool(Tool::Callout)).is_some());
+    tap_action(&mut a, Act::Style);
+    assert!(control_rect(&mut a, Act::Size(1)).is_some());
+    assert!(control_rect(&mut a, Act::Fill).is_some());
 }

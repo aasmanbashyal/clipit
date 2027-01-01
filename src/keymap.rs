@@ -362,6 +362,11 @@ pub struct Chord {
 }
 
 impl Chord {
+    pub fn recorded(vk: u32, m: Mods, global: bool) -> Self {
+        let (ctrl, meta) = if global { crate::wind::global_ctrl_meta(m.ctrl) } else { (m.ctrl, false) };
+        Self { vk, ctrl, shift: m.shift, alt: m.alt, meta }
+    }
+
     /// `"Ctrl+Shift+S"`, `"Del"`, `"F5"`, `"Meta+X"` (case-insensitive).
     pub fn parse(s: &str) -> Option<Chord> {
         // Win32 modifier flags from parse_hotkey: ALT=1, CONTROL=2, SHIFT=4, WIN=8.

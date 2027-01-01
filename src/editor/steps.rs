@@ -10,6 +10,7 @@ use std::time::Instant;
 #[derive(Default)]
 pub(super) struct Steps {
     pub style: Style,
+    pub details: bool,
     pub next: Option<u32>,
     pub input: Option<String>,
 }
@@ -412,7 +413,9 @@ impl Edit {
             }
             let (q, shift) = proposed.place(r, n, area);
             let cover = occupied.iter().map(|b| overlap(*b, q)).sum::<f32>();
-            let mut cost = rank as f32 + shift + 6.0 * cover + proposed.gap;
+            // Keep the first corner consistent across quiet backgrounds.
+            // A label over text or another step can still move out of its way.
+            let mut cost = rank as f32 * 32. + shift * 8. + 6.0 * cover + proposed.gap;
             if cost >= best.0 {
                 continue;
             }

@@ -70,8 +70,8 @@ impl WTok {
             common(WTok {
                 dark: true,
                 win: th.surface.with_alpha(255),
-                rail: hex(0x0E0E0E),
-                cv: hex(0x090909),
+                rail: hex(0x191A23),
+                cv: hex(0x11121B),
                 bd: rgba(0xFFFFFF, 90),
                 sep: rgba(0xFFFFFF, 80),
                 ic: th.icon,
@@ -85,14 +85,14 @@ impl WTok {
                 acfg,
                 tx: th.text,
                 tx2: th.text_muted,
-                tx3: hex(0x868686),
+                tx3: hex(0x9D9FB4),
                 er: hex(0xFF7A7A),
                 erbg: rgba(0xFF6B6B, 160),
                 errg: rgba(0xFF6B6B, 300),
                 chk1: hex(0x202020),
                 chk2: hex(0x282828),
                 rim: rgba(0xFFFFFF, 220),
-                s: [rgba(0, 260), rgba(0, 150), rgba(0, 80), rgba(0, 40)],
+                s: th.shadow,
                 mark: rgba(0xFFC532, 280),
                 solid: hex(0xE5484D),
                 scrim: rgba(0x050505, 450),
@@ -109,13 +109,13 @@ impl WTok {
         } else {
             common(WTok {
                 dark: false,
-                win: hex(0xFAFAFC),
-                rail: hex(0xF2F3F6),
-                cv: hex(0xE4E6EC),
+                win: th.surface.with_alpha(255),
+                rail: hex(0xEEF0F7),
+                cv: hex(0xDFE3EF),
                 bd: rgba(0, 80),
                 sep: rgba(0, 80),
-                ic: hex(0x5F6473),
-                ich: hex(0x15171E),
+                ic: th.icon,
+                ich: th.icon_hover,
                 hv: rgba(0, 60),
                 sf2: rgba(0, 40),
                 ac,
@@ -123,16 +123,16 @@ impl WTok {
                 acbg_hover: acbg,
                 acrg,
                 acfg,
-                tx: hex(0x15171E),
-                tx2: hex(0x5F6473),
-                tx3: hex(0x8A8F9C),
+                tx: th.text,
+                tx2: th.text_muted,
+                tx3: hex(0x696F83),
                 er: hex(0xC62828),
                 erbg: rgba(0xC62828, 100),
                 errg: rgba(0xC62828, 300),
                 chk1: hex(0xE9EAEF),
                 chk2: hex(0xF3F4F7),
                 rim: rgba(0, 180),
-                s: [rgba(0, 140), rgba(0, 90), rgba(0, 50), rgba(0, 25)],
+                s: th.shadow,
                 mark: rgba(0xFFC532, 450),
                 solid: hex(0xE5484D),
                 scrim: rgba(0x07080B, 300),
@@ -196,11 +196,7 @@ pub fn outer_ring(f: &mut Fb, r: FRect, radius: f32, gap: f32, w: f32, c: C4) {
 pub fn shadow(f: &mut Fb, t: &WTok, r: FRect, radius: f32, k: f32, layers: &[usize]) {
     #[cfg(test)]
     crate::ui::preview::note_cover(Some(r));
-    for &i in layers.iter().rev() {
-        let (dy, sp) = (crate::theme::SHADOW[i].0 * k, crate::theme::SHADOW[i].1 * k);
-        let s = FRect { x: (r.x - sp).round(), y: (r.y + dy - sp).round(), w: (r.w + 2.0 * sp).round(), h: (r.h + 2.0 * sp).round() };
-        fill(f, s, radius + sp, t.s[i]);
-    }
+    f.panel_shadow(r, radius, k, layers, t.s[0]);
 }
 
 /// A raised panel: shadow, fill, 1 px border.

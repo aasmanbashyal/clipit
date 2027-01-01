@@ -255,15 +255,11 @@ fn readout_follows_the_tool() {
     key(&mut a, 'I' as u32);
     let e = ed(&mut a);
     e.prepare(None, (0, 0), Instant::now());
-    let tb = e.toolbar.as_ref().unwrap();
-    let dis = |k: toolbar::Kind| tb.items.iter().find(|i| i.kind == k).unwrap().disabled;
-    assert!(dis(toolbar::Kind::Btn(Act::Size(1))) && dis(toolbar::Kind::Value) && dis(toolbar::Kind::Btn(Act::Palette)));
+    assert!(e.obj.mini.is_none(), "Invert has no size or color");
     key(&mut a, 'X' as u32);
-    let e = ed(&mut a);
-    e.prepare(None, (0, 0), Instant::now());
-    let tb = e.toolbar.as_ref().unwrap();
-    let dis = |k: toolbar::Kind| tb.items.iter().find(|i| i.kind == k).unwrap().disabled;
-    assert!(!dis(toolbar::Kind::Btn(Act::Size(1))) && dis(toolbar::Kind::Btn(Act::Palette)));
+    tap_action(&mut a, Act::Style);
+    assert!(control_rect(&mut a, Act::Size(1)).is_some());
+    assert!(control_rect(&mut a, Act::Palette).is_none(), "Pixelate has no color");
     // Deselected: the last tool's settings stay on show.
     key(&mut a, 'X' as u32);
     assert_eq!((ed(&mut a).tool, ed(&mut a).cur_tool()), (None, Tool::Pixelate));
@@ -354,9 +350,8 @@ fn picker_drags_live_esc_reverts_enter_keeps() {
     assert_eq!(ed(&mut a).objects.len(), objs, "no line drawn");
     // A tool button closes it and acts.
     open_picker(&mut a);
-    let rect = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Tool(Tool::Rect)));
-    click(&mut a, mid(rect));
-    assert!(ed(&mut a).pick.is_none() && ed(&mut a).tool == Some(Tool::Rect));
+    tap_action(&mut a, Act::Tool(Tool::Arrow));
+    assert!(ed(&mut a).pick.is_none() && ed(&mut a).tool == Some(Tool::Arrow));
 }
 
 #[test]
@@ -458,8 +453,8 @@ fn eyedropper_samples_the_screenshot() {
     assert!(ed(&mut a).pick.as_ref().is_some_and(|p| !p.eyedrop) && ed(&mut a).loupe.is_none());
     click(&mut a, mid(eye));
     // Outside the selection the pixel is taken undimmed.
-    mv(&mut a, (1250, 420));
-    click(&mut a, (1250, 420));
+    mv(&mut a, (1300, 420));
+    click(&mut a, (1300, 420));
     let p = ed(&mut a).pick.clone().unwrap();
     assert!(!p.eyedrop);
     assert_eq!(p.color().with_alpha(255), C4::rgb(245, 246, 248), "the window's white");
@@ -755,11 +750,31 @@ fn no_palette_for_pixelate_and_invert() {
     assert!(ed(&mut a).palette_open);
 }
 
+#[test]
+fn rail_tips_open_beside_the_buttons() {
+    let mut a = app_big();
+    let r = item(&mut a, |k| *k == toolbar::Kind::Btn(Act::Tool(Tool::Arrow)));
+    let e = ed(&mut a);
+    let tb = e.toolbar.as_ref().unwrap();
+    let rail = tb.rail().unwrap();
+    e.hover = tb.items.iter().position(|it| it.r == r);
+    e.hover_at = Instant::now() - Duration::from_secs(2);
+    e.prepare(None, mid(r), Instant::now());
+    let tip = e.scene.as_ref().unwrap().tip.as_ref().expect("tooltip");
+    let ui = chrome::Ui { th: &e.th, s: e.ui_scale(), font: e.ui_font };
+    let bounds = chrome::tooltip_rect(&ui, tip.at, tip.label, &tip.keys);
+    assert!(bounds.x1() < rail.x || bounds.x > rail.x1());
+    assert!(bounds.x >= tip.at.area.x && bounds.x1() <= tip.at.area.x1());
+}
+
 /// A popover below the bar puts its controls' tooltips below them, never
 /// over the bar.
 #[test]
 fn popover_tips_stay_off_the_bar() {
     let mut a = app_big();
+    // With neither side free, use the horizontal toolbar.
+    let w = ed(&mut a).shot.size.0 as f32;
+    ed(&mut a).sel = Some(FRect { x: 0., w, ..BIG });
     act(&mut a, Act::Palette);
     let rb = item(&mut a, |k| matches!(k, toolbar::Kind::Rainbow(_)));
     let (bar, pop) = {
@@ -774,13 +789,13 @@ fn popover_tips_stay_off_the_bar() {
     let p = mid(rb);
     e.prepare(None, p, Instant::now());
     let tip = e.scene.as_ref().unwrap().tip.clone().expect("tooltip");
-    assert!(tip.below, "below the swatch");
+    assert!(tip.at.below, "below the swatch");
     // A bar button's tip stays above it.
     let copy = e.toolbar.as_ref().unwrap().items.iter().position(|it| it.kind == toolbar::Kind::Btn(Act::Copy)).unwrap();
     e.hover = Some(copy);
     e.hover_at = Instant::now() - Duration::from_secs(2);
     e.prepare(None, p, Instant::now());
-    assert!(!e.scene.as_ref().unwrap().tip.clone().expect("tooltip").below);
+    assert!(!e.scene.as_ref().unwrap().tip.clone().expect("tooltip").at.below);
 }
 
 /// The panel's Background row: a choice goes to the bubble's look at

@@ -130,7 +130,9 @@ fn live_relayout_keeps_the_toolbar_placed() {
     }
     let b = bar(&mut a);
     assert!(b.bar.x >= 0.0 && b.bar.x1() <= 1440.0 && b.bar.y >= 0.0 && b.bar.y1() <= 900.0, "{:?}", b.bar);
-    assert!(b.wrapped, "two rows at 200 % on a narrow selection");
+    let rail = b.rail().expect("a side rail fits at 200 %");
+    assert!(rail.x >= 0. && rail.x1() < 1180. && rail.y >= 0. && rail.y1() <= 900.);
+    assert!(b.surfaces().all(|r| crate::objects::numbered::overlap(r, ed(&mut a).sel.unwrap()) == 0.));
 }
 
 /// A scale change repaints the whole frame (the scene's scale differs);

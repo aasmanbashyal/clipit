@@ -1,9 +1,7 @@
 # Configuration reference
 
-Most people never need this page: the **Settings** window (tray menu ›
-*Settings…*, or `clipit settings`) edits everything below. On macOS,
-where the Settings window is not available yet, `clipit settings` opens
-`config.toml` in your editor.
+Open **Settings…** from the menu bar or tray, or run `clipit settings`.
+To edit the file directly, choose **Open config file** in that window.
 
 ## Where the file lives
 

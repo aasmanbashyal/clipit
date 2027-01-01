@@ -1,5 +1,5 @@
 #![cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))] // no pin window elsewhere
-#![cfg_attr(target_os = "macos", allow(dead_code))] // macOS pins: drag and double-click only, for now
+#![cfg_attr(target_os = "macos", allow(dead_code))] // macOS pins have no zoom or opacity menu
 //! Pin to screen: the annotated selection as a borderless always-on-top
 //! window where it was captured, with a 1 px accent border and the
 //! surfaces' soft shadow (Spec "Shadow"). Drag moves it, the wheel zooms
@@ -18,7 +18,7 @@
 //!   (`pin/x11.rs`): an override-redirect window would never get the
 //!   keyboard (Esc) and the window manager could not move it.
 //! - macOS: a floating, non-activating panel (`wind::Layer`, the floating
-//!   level) on the main thread (`pin/macos.rs`): drag and double-click.
+//!   level) on the main thread (`pin/macos.rs`): drag, close button and double-click.
 
 use crate::objects::FRect;
 use crate::pixbuf::PixBuf;

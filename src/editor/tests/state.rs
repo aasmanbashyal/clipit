@@ -699,10 +699,12 @@ fn button(a: &mut App, act: Act) -> (i32, i32) {
 fn toolbar_settings_pauses_and_restores_the_same_capture() {
     let sel = r(100.0, 100.0, 600.0, 400.0);
     let mut a = app(Some(sel));
+    tap_action(&mut a, Act::More);
     let (x, y) = button(&mut a, Act::Tool(Tool::Rect));
     click(&mut a, x, y);
     drag(&mut a, (190, 180), (360, 310));
     assert_eq!(ed(&mut a).objects.len(), 1);
+    tap_action(&mut a, Act::More);
     let (x, y) = button(&mut a, Act::Settings);
     let before = SETTINGS_OPENED.with(|n| n.get());
     // Look between the press and the next timer tick. In tests the
@@ -726,13 +728,15 @@ fn toolbar_settings_pauses_and_restores_the_same_capture() {
 #[test]
 fn toolbar_buttons_act_and_consume_the_press() {
     let mut a = app(Some(r(100.0, 100.0, 600.0, 400.0)));
+    tap_action(&mut a, Act::More);
     let (x, y) = button(&mut a, Act::Tool(Tool::Rect));
     down(&mut a, x, y);
     assert_eq!(ed(&mut a).tool, Some(Tool::Rect));
     assert!(ed(&mut a).pressed.is_some() && matches!(ed(&mut a).interact, Interact::None), "no drag starts");
     up(&mut a, x, y);
     assert!(ed(&mut a).pressed.is_none());
-    // Hovering a button is tracked (tooltip).
+    // A tool chosen from More is now visible on the rail.
+    let (x, y) = button(&mut a, Act::Tool(Tool::Rect));
     mv(&mut a, x, y);
     assert!(ed(&mut a).hover.is_some());
     mv(&mut a, 5, 5);
@@ -743,11 +747,10 @@ fn toolbar_buttons_act_and_consume_the_press() {
     assert!(ed(&mut a).objects.is_empty() && matches!(ed(&mut a).interact, Interact::None));
     // Size buttons and the palette button.
     let line = ed(&mut a).mem.size(Tool::Rect);
-    let (sx, sy) = button(&mut a, Act::Size(1));
-    click(&mut a, sx, sy);
+    tap_action(&mut a, Act::Style);
+    tap_action(&mut a, Act::Size(1));
     assert_eq!(ed(&mut a).mem.size(Tool::Rect), line + 1.0);
-    let (px, py) = button(&mut a, Act::Palette);
-    click(&mut a, px, py);
+    tap_action(&mut a, Act::Palette);
     assert!(ed(&mut a).palette_open);
     // A press on the bar commits an open text draft first.
     let mut a = typing("note");
@@ -1150,7 +1153,7 @@ fn rec_phase(a: &App) -> Option<rec_ui::Phase> {
 fn record_panel_choices_start_a_recording() {
     let mut a = app(Some(r(100.0, 100.0, 600.0, 400.0)));
     a.kind = RunKind::Daemon;
-    let (x, y) = button(&mut a, Act::Record);
+    let (x, y) = item(&mut a, |k| matches!(k, toolbar::Kind::Mode { video: true, .. }));
     click(&mut a, x, y);
     assert!(ed(&mut a).rec.open && !ed(&mut a).palette_open);
     let m = a.mouse;
@@ -1488,7 +1491,7 @@ fn record_panel_without_a_camera() {
     ed(&mut a).hover_at = Instant::now() - Duration::from_secs(2);
     let m = a.mouse;
     ed(&mut a).prepare(None, m, Instant::now());
-    let tip = ed(&mut a).scene.as_ref().and_then(|s| s.tip.as_ref()).map(|t| (t.label, t.below));
+    let tip = ed(&mut a).scene.as_ref().and_then(|s| s.tip.as_ref()).map(|t| (t.label, t.at.below));
     assert_eq!(tip, Some((crate::cam::NO_CAMERA.get(), true)));
     rec_ui::FAKE_CAMS.with(|c| *c.borrow_mut() = rec_ui::fake_cams());
 }

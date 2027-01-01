@@ -32,8 +32,8 @@
 //! thread, one window at a time: another request brings it to the front.
 //! A hotkey the daemon could not register after a save is reported in the
 //! open window ([`notify`]) and noted under its row while it stays
-//! unregistered; Apply then asks the daemon to try again. macOS opens windows only on the main thread,
-//! so there the config file opens in the default editor instead.
+//! unregistered; Apply then asks the daemon to try again. On macOS, a
+//! separate process owns the AppKit window and signals saves over IPC.
 #![cfg_attr(target_os = "macos", allow(dead_code))]
 
 use crate::lock;
@@ -1857,6 +1857,9 @@ pub fn set_daemon(tx: Sender<HotEvent>) {
 fn reload_daemon() {
     if let Some(d) = lock(&DAEMON).as_ref() {
         let _ = d.send(HotEvent::ReloadConfig);
+    } else {
+        #[cfg(target_os = "macos")]
+        crate::instance::signal_reload();
     }
 }
 
@@ -1969,7 +1972,14 @@ static START_NOTE: Mutex<Option<(String, Option<String>)>> = Mutex::new(None);
 /// Open the window on its own thread, or bring the open one to the front.
 pub fn show() {
     #[cfg(target_os = "macos")]
-    std::thread::spawn(crate::actions::open_config); // never block the caller
+    std::thread::spawn(|| {
+        // The daemon must keep servicing shortcuts and screen recordings
+        // while Settings runs its AppKit event loop on a main thread.
+        let status = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("settings").status());
+        if !status.is_ok_and(|s| s.success()) {
+            crate::actions::open_config();
+        }
+    });
     #[cfg(not(target_os = "macos"))]
     if let Some(rx) = claim() {
         std::thread::spawn(move || run(rx));
@@ -1989,10 +1999,14 @@ pub fn run_tray_off_notice() {
 /// `clipit settings` with no daemon running: the window on this thread
 /// (returns when it closes).
 pub fn run_here() {
-    #[cfg(target_os = "macos")]
-    crate::actions::open_config();
-    #[cfg(not(target_os = "macos"))]
     if let Some(rx) = claim() {
+        #[cfg(target_os = "macos")]
+        let Some(_slot) = crate::instance::settings_slot(|| {
+            lock(&OPEN).as_ref().is_some_and(|tx| tx.send(Msg::Raise).is_ok())
+        }) else {
+            *lock(&OPEN) = None;
+            return;
+        };
         run(rx);
     }
 }
@@ -2043,6 +2057,8 @@ fn run(rx: Receiver<Msg>) {
     let spec = WindowSpec { title: tr!("settings.window_title").into(), w: W, h: win_h(), resizable: false, min: (W, win_h()), controls: wind::Controls::MinClose };
     if let Err(e) = wind::run_window(spec, &mut w) {
         eprintln!("clipit: settings window: {e:#}");
+        #[cfg(target_os = "macos")]
+        crate::actions::open_config();
     }
     let mut open = lock(&OPEN);
     let mut late = false;
@@ -2335,7 +2351,7 @@ impl Driver for Window {
                     }
                 }
                 if raise {
-                    #[cfg(windows)]
+                    #[cfg(any(windows, target_os = "macos"))]
                     wind::raise(self.hwnd);
                 }
                 // The UI size changed elsewhere (the overlay's Ctrl+=).

@@ -1130,7 +1130,7 @@ impl Edit {
             self.obj.font_menu = false;
         }
         let font_open = self.obj.font_menu;
-        let controls = self.step_controls();
+        let mut controls = self.step_controls();
         // Let a long object toolbar wrap down the side of a tall capture.
         let area = if self.compact_selection() {
             let sr = self.annotation_area();
@@ -1145,6 +1145,7 @@ impl Edit {
             let sel = &self.obj.sel;
             let one = (sel.len() == 1).then(|| &self.objects[sel[0]]);
             let inp = MiniIn {
+                details: None,
                 controls: controls.clone(),
                 color: self.sel_color(),
                 fill: one.and_then(oe::fill),
@@ -1174,6 +1175,7 @@ impl Edit {
             let tf = self.text_font();
             let b = super::text_box_rect(self.shot.size.0 as f32, td, self.mem.size(Tool::Text), tf.as_ref(), s);
             let inp = MiniIn {
+                details: None,
                 controls: Vec::new(),
                 color: None,
                 fill: None,
@@ -1191,9 +1193,24 @@ impl Edit {
             Some(m)
         });
         let mut mini = mini.or_else(|| {
-            if !idle || controls.is_empty() { return None; }
+            if !idle { return None; }
+            let tool = self.cur_tool();
+            let rail = self.toolbar.as_ref().and_then(|t| t.rail()).is_some()
+                && self.obj.sel.is_empty() && self.tool.is_some() && tools::has_size(tool)
+                && self.snip.text.is_none() && self.snip.crop_mode.is_none() && self.pick.is_none();
+            if !rail && controls.is_empty() { return None; }
+            let expanded = rail && self.steps.details;
+            if rail && !expanded {
+                use super::steps::Action::*;
+                controls.retain(|c| matches!(c.action, Number | Zoom | Padding));
+            }
             let inp = MiniIn {
-                controls, color: None, fill: None, size: None, text: false, style: None,
+                details: rail.then(|| mini::ToolControls { tool, next: self.next_counter(), open: expanded }),
+                controls,
+                color: (rail && tools::has_color(tool)).then(|| self.color()),
+                fill: (expanded && tools::has_fill(tool)).then(|| self.mem.fill(tool)),
+                size: expanded.then(|| self.mem.size(tool)),
+                text: tools::has_fmt(tool), style: None,
                 count: 0, fmt: None, align: false, draft: true, font_open: false,
             };
             let target = self.annotation_area();
@@ -1217,7 +1234,7 @@ impl Edit {
         let mut avoid = Vec::new();
         let v = self.view();
         if self.host.is_none() && let Some(t) = &self.toolbar {
-            for r in std::iter::once(t.bar).chain(t.pop).chain(t.mode).chain(self.label_at) {
+            for r in t.surfaces().chain(self.label_at) {
                 let p = v.to_img(Pt::new(r.x, r.y));
                 avoid.push(FRect { x: p.x, y: p.y, w: r.w / v.z, h: r.h / v.z });
             }
@@ -1239,7 +1256,7 @@ impl Edit {
         // crops, object-specific menus and selections near the top.
         let mut preferred = old;
         if self.host.is_none() && !self.compact_selection() && m.inp.count == 0
-            && !m.inp.controls.is_empty() && m.pop.is_none()
+            && (m.inp.details.is_some() || !m.inp.controls.is_empty()) && m.pop.is_none()
             && let Some(mode) = self.toolbar.as_ref().and_then(|t| t.mode)
         {
             let crop = self.annotation_area();

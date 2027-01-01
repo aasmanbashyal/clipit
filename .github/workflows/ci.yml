@@ -31,7 +31,7 @@ jobs:
             https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
           "$RUNNER_TEMP/fcg-venv/bin/python" "$RUNNER_TEMP/fcg.py" Cargo.lock -o "$RUNNER_TEMP/cargo-sources.json"
           diff -u packaging/flatpak/cargo-sources.json "$RUNNER_TEMP/cargo-sources.json" \
-            || { echo "::error::regenerate packaging/flatpak/cargo-sources.json (see docs/STORES.md)"; exit 1; }
+            || { echo "::error::regenerate packaging/flatpak/cargo-sources.json (see docs/packaging.md)"; exit 1; }
       - name: Test
         run: cargo test
       # X11 under Xvfb: the live capture tests read the virtual screen; the
