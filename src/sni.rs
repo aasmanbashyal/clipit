@@ -4,7 +4,7 @@
 //! against a scripted bus): the objects' properties, method calls and
 //! signals, the menu layout from the shared model (`tray::menu`), and the
 //! registration with `org.kde.StatusNotifierWatcher`. The thread that runs
-//! it on the session bus is `tray_linux`.
+//! it on the session bus is `tray/linux.rs`.
 //!
 //! - The item is `/StatusNotifierItem` (interface
 //!   `org.kde.StatusNotifierItem`), the menu `/MenuBar`.

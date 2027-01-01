@@ -178,5 +178,5 @@ impl Edit {
 }
 
 #[cfg(test)]
-#[path = "cursor_tests.rs"]
-mod cursor_tests;
+#[path = "tests/cursor.rs"]
+mod tests;

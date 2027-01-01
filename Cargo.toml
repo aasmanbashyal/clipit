@@ -20,7 +20,7 @@ ab_glyph = "0.2"
 ab_glyph = "0.2"
 
 # Tests compare the baked font against ab_glyph's own layout and coverage,
-# and the hand-rolled PNG codec (src/pngfile.rs) against the png crate.
+# and the hand-rolled PNG codec (src/pngfile/mod.rs) against the png crate.
 [dev-dependencies]
 ab_glyph = "0.2"
 png = "0.17"

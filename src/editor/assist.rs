@@ -899,5 +899,5 @@ pub fn ring_bounds(ui: &Ui, r: &RingUi) -> FRect {
 }
 
 #[cfg(test)]
-#[path = "assist_tests.rs"]
-mod assist_tests;
+#[path = "tests/assist.rs"]
+mod tests;

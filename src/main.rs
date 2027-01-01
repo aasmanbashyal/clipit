@@ -87,12 +87,6 @@ mod hdr;
 mod hidden;
 mod trim;
 mod tray;
-#[cfg(target_os = "linux")]
-mod tray_linux;
-#[cfg(target_os = "macos")]
-mod tray_macos;
-#[cfg(windows)]
-mod tray_win;
 mod ui;
 // UI strings the baked font lacks glyphs for, drawn by the OS text stack.
 mod uitext;

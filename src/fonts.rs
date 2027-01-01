@@ -3,7 +3,7 @@
 //! outlines) and rasterised with [`Coverage`]: no font parser at run time.
 //! Layout and coverage match what ab_glyph produced from the TTF (no
 //! hinting; `px` is the ascent-to-descent height, as `ab_glyph::PxScale`).
-//! Annotation text, which may be in any script, is in `text.rs`.
+//! Annotation text, which may be in any script, is in `text/mod.rs`.
 
 use crate::objects::Pt;
 use crate::raster::Coverage;

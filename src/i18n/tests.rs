@@ -369,12 +369,12 @@ fn no_untranslated_ui_literals() {
     const NOT_COPY: &[(&str, &str)] = &[
         ("desktop.rs", "fn name("),
         ("history/mod.rs", "fn kind_name("),
-        ("hotkey.rs", "fn key_name("),
+        ("hotkey/mod.rs", "fn key_name("),
         ("rec/marks/mod.rs", "fn key_label("),
-        ("text_win.rs", "fn face_name("),
-        ("text_win.rs", "fn family_label("),
-        ("text_macos.rs", "fn family_label("),
-        ("text_macos.rs", "fn new("),
+        ("text/win.rs", "fn face_name("),
+        ("text/win.rs", "fn family_label("),
+        ("text/macos.rs", "fn family_label("),
+        ("text/macos.rs", "fn new("),
         ("instance.rs", "fn mutex_name("),
     ];
     let copy_like = |s: &str| {

@@ -211,7 +211,7 @@ mod imp {
                 }
             }
             *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            crate::tray_win::clear();
+            crate::tray::clear();
         }
     }
 
@@ -222,7 +222,7 @@ mod imp {
                 let cs = &*(l.0 as *const CREATESTRUCTW);
                 SetWindowLongPtrW(h, GWLP_USERDATA, cs.lpCreateParams as isize);
             }
-            if let Some(r) = crate::tray_win::handle(h, m, w, l) {
+            if let Some(r) = crate::tray::handle(h, m, w, l) {
                 return r;
             }
             if m == WM_CAPTURE {
@@ -289,7 +289,7 @@ mod imp {
                 let _ = TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
-            crate::tray_win::remove(hwnd);
+            crate::tray::remove(hwnd);
             let _ = DestroyWindow(hwnd);
             drop(slot); // only now: the window reads it until destroyed
         });
